@@ -9,6 +9,7 @@ import { dressLawn } from './lawn.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
 import { createMemory } from './memory.js';
+import { createMapBoard } from './mapboard.js';
 import { createHouseExterior } from './houseexterior.js';
 import { PLATEAU } from './hill.js';
 import { KART_TRACK, groundHeight as kartGround } from './karttrack.js';
@@ -1257,6 +1258,7 @@ export function createWorld(renderer, scene, {
     const play = currentPlay(plays);
     memory?.notePlay(play);
     memory?.noteRally(catchGame?.stats?.rally);
+    mapBoard?.update(dt, { ready: character.body.loaded, day: themeKey === 'day' });
     // ポケバイは下で動かす（女の子が見ていないあいだもラップを数える）
     if (play === 'catch') catchGame?.update(dt);
     else if (play && play !== 'bike') plays[play].update(dt);
@@ -1534,6 +1536,13 @@ export function createWorld(renderer, scene, {
     beach.group.add(beachLow);
     belowCliff.userData.parts = [beachLow];
   }
+  // あそびの地図（mapboard.js。ROADMAP 10）。家の東の壁、ソファーの上。シーンを真上から描いた地図に遊びの場所の札
+  const mapBoard = camera ? createMapBoard({
+    renderer, scene, parent: room.group,
+    at: { x: ROOM.maxX - 0.015, y: 1.58, z: 0.35, yaw: -Math.PI / 2 },
+    hide: () => [character.group, ...scene.children.filter((c) => c.name === 'corgi' || c.name === 'player')],
+    show: () => [belowCliff, ...belowCliff.userData.parts],
+  }) : null;
   // 環境音（ambience.js）：風・遠い波・小鳥・ひぐらし・虫。家の中ではこもる
   const ambience = camera ? createAmbience() : null;
   const ambienceEye = new THREE.Vector3();
@@ -1579,6 +1588,7 @@ export function createWorld(renderer, scene, {
     bounds: regions,
     ambience,
     memory,
+    mapBoard,
     /** いま女の子を使っている遊びの名前（plays.js。'catch' はキャッチボール・ふだんのとき） */
     get currentPlay() { return currentPlay(plays); },
     /** プレイヤーの歩ける範囲（VR・PC・スマホの移動が使う）。女の子の体の中へは入らない */

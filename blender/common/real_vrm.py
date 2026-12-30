@@ -21,7 +21,9 @@ CFG = {
                       strands=dict(mat="X_Hair_M", long=(0.235, 0.995, 0.955), bang=(0.01, 0.205, 0.955), n=(70, 0))),
     "swim": dict(lidpaint=1.0, corner=True, canthus=-.0022, bend=(.040, .016), sides=(.20, .42), skin=("X_Skin",), hair={"X_HairWavy_M": 1.0}, lips={"X_Lip": 0.42}, cheek=0.3, streak=0.16, slim=0.12, wisp=(0.212, 1.0),
                  bob=dict(style="short", mat="X_HairWavy_M", color=(.52, .41, .315)), strands=dict(mat="X_HairWavy_M", long=(0.235, 0.995, 0.955), bang=(0.01, 0.205, 0.955), n=(60, 0))),
-    "street": dict(lidpaint=.35, sides=(.12, .30), skin=("X_Skin",), hair={"X_HairPony_M": 1.4}, lips={"X_Lip": 0.42}, cheek=0.0),
+    "street": dict(lidpaint=1.0, iron=(None, .12, None, .15), strip=True, sides=(.12, .30),
+                   brow=dict(x=(.0135, .0560), y=(.0170, .0203, .0160), h=.0056, color=(.20, .135, .11)),      # 眉：眉頭と眉尻の横の位置、眉頭・山・眉尻の高さ（目の中心から）、板の幅、毛の色
+                   skin=("X_Skin",), hair={"X_HairPony_M": 1.4}, lips={"X_Lip": 0.42}, cheek=0.0, specks=True),
 }[NAME]
 D = os.path.join(ROOT, "blender", "girl-"+NAME, "export"); OUT = os.path.join(D, "real"); os.makedirs(OUT, exist_ok=True)
 SRC = os.path.join(D, "girl-%s-before-real.vrm" % NAME)
@@ -119,6 +121,7 @@ if CFG.get("sides"): slim_sides(*CFG["sides"]); CFG.get("corner") and flat_corne
 if CFG.get("lids"): flat_corner(EC[0]/.030)
 if CFG.get("face"): set_mat("LashStrand", factor=.95)
 if LID and not CFG.get("corner"): smooth_corner(EC[0]/.030, *(() if CFG.get("face") else (.0024, 18)))
+if CFG.get("brow"): shape_brow(**CFG["brow"])
 if CFG.get("iron"): iron_plate(EC[0]/.030)
 if CFG.get("strip"): add_crease(EC[0]/.030)
 if NAME == "swim":                                                           # 口の中の部品が、「い」などの口の形のとき下あごを突き抜けるので、下半分を縮めて奥へ
@@ -150,7 +153,7 @@ for nm in CFG["skin"]:
         xk, yk = np.abs(q[:, 0])/K, (q[:, 1]-EC[1])/K; lw = np.maximum(lw, ss((xk-.043)/.005)*(1-ss((xk-.068)/.014))*(1-ss((yk-.014)/.014))*(1-ss((-yk+.002)/.012))*(q[:, 2] > EC[2]-.05*K))      # 目尻の外：画像の継ぎ目の線を消す
         lw = (lw.reshape(H, W)*M)[..., None]; C[..., :3] = C[..., :3]*(1-lw)+md*lw
     if CFG.get("iron"):                                                     # 下まぶたのすぐ下に描かれた細い線を、まわりの肌の色でぼかして消す
-        q = P.reshape(-1, 3); xk, yk = np.abs(q[:, 0])/K, (q[:, 1]-EC[1])/K; lo, hi, cy, _ = LID[1]; lr = lower_rim_f(xk); lw = ss((lr-yk-.0006)/.0009)*(1-ss((lr-yk-.010)/.006))*ss((xk-lo/K+.006)/.004)*(1-ss((xk-hi/K-.010)/.006))*(q[:, 2] > EC[2]-.03*K); lw = (lw.reshape(H, W)*M)[..., None]
+        q = P.reshape(-1, 3); xk, yk = np.abs(q[:, 0])/K, (q[:, 1]-EC[1])/K; md = np.median(C[M, :3], 0); lo, hi, cy, _ = LID[1]; lr = lower_rim_f(xk); lw = ss((lr-yk-.0006)/.0009)*(1-ss((lr-yk-.010)/.006))*ss((xk-lo/K+.006)/.004)*(1-ss((xk-hi/K-.010)/.006))*(q[:, 2] > EC[2]-.03*K); lw = (lw.reshape(H, W)*M)[..., None]
         rb = max(6, W//90); wt = M*np.clip(1-(lin(C[..., :3]).mean(2) < .30), 0, 1); num = C[..., :3]*wt[..., None]; den = wt.astype(np.float64)
         for _ in range(2): num, den = boxf(num, rb), boxf(den, rb)
         bl = np.where(den[..., None] > 1e-3, num/np.maximum(den, 1e-6)[..., None], md); C[..., :3] = C[..., :3]*(1-lw)+bl*lw; print("under lid painted px", int((lw > .5).sum()))
@@ -162,6 +165,10 @@ for nm in CFG["skin"]:
         xk, yk = np.abs(q[:, 0])/K, (q[:, 1]-EC[1])/K; lw = np.maximum(lw, ss((xk-.045)/.004)*(1-ss((xk-.066)/.014))*(1-ss((yk-.014)/.014))*(1-ss((-yk+.002)/.012))*(q[:, 2] > EC[2]-.05*K))      # 目尻の線も消す
         if CFG.get("corner"): lw = np.maximum(lw, ss((xk-.034)/.006)*(1-ss((xk-.060)/.014))*(1-ss((yk-.010)/.010))*(1-ss((-yk-.007)/.009))*(q[:, 2] > EC[2]-.03*K))      # 下まぶたの外側に描かれたしわも消す
         lw = (lw.reshape(H, W)*M)[..., None]; C[..., :3] = C[..., :3]*(1-lw)+bl*lw
+    if CFG.get("specks"):                                                   # 口のまわりとあごの下に焼き付いた、小さな暗い点を消す（鼻の穴は残す）
+        q = P.reshape(-1, 3); xk, yk = np.abs(q[:, 0])/K, (q[:, 1]-EC[1])/K; rb = max(6, W//60); wt = M.astype(np.float64); num = C[..., :3]*wt[..., None]; den = wt
+        for _ in range(2): num, den = boxf(num, rb), boxf(den, rb)
+        bl = num/np.maximum(den, 1e-6)[..., None]; dk = ss((bl.mean(2)-C[..., :3].mean(2)-.012)/.02); a = (yk < -.030)*(yk > -.145)*(xk < .075)*~((xk < .017) & (yk > -.056)); lw = (dk*a.reshape(H, W)*M)[..., None]; C[..., :3] = C[..., :3]*(1-lw)+bl*lw; print("specks px", int((lw > .5).sum()))
     c = lin(C[M][:, :3]); lum = c.mean(1)
     def mult(f, tint):
         global c
@@ -283,6 +290,7 @@ if CFG.get("bob"):
         print("bob", len(pv), "verts", len(idx)//3, "tris")
 
 if CFG.get("fit"): fit_hair(CFG["fit"])
+if CFG.get("brow"): set_mat("X_Brows_M", add_tex("brow_hair", brow_tex(CFG["brow"]["color"], 1024, 128), jpg=False), factor=.9); J["materials"][mat_i("X_Brows_M")].update(alphaMode="BLEND"); J["materials"][mat_i("X_Brows_M")].pop("alphaCutoff", None)
 if CFG.get("bob", {}).get("brow_hair"): set_mat("X_Brows_M", add_tex("brow_hair", brow_tex(CFG["bob"]["brow_hair"]), jpg=False)); J["materials"][mat_i("X_Brows_M")].update(alphaMode="BLEND"); J["materials"][mat_i("X_Brows_M")].pop("alphaCutoff", None)      # 毛を 1 本ずつ描いた、縁のやわらかい眉
 elif CFG.get("bob", {}).get("brow"): C = load_tex("X_Brows_M"); C[..., :3] = CFG["bob"]["brow"]; set_mat("X_Brows_M", add_tex("brow_real", C, jpg=False))      # 眉の色を髪に合わせる
 

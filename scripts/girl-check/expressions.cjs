@@ -38,7 +38,7 @@ const SHOTS = [
   await send('Page.navigate', { url: 'http://127.0.0.1:'+(8851+K)+'/index.html?bgm=off&voice=off&bridge=off&walk=off&dpr=1&vrm='+process.env.VRM+'' });
   for (let i = 0; i < 120; i++) { await sleep(1000); if (await ev('Boolean(window.__vrsample && window.__vrsample.world)')) break; }
   await ev('Promise.race([window.__vrsample.world.character?.ready, new Promise(r=>setTimeout(r,30000))]).then(()=>1)'); await sleep(1500);
-  const r = await ev(`(async()=>{const v=window.__vrsample,T=v.THREE,R=v.renderer,S=v.scene,W=v.world,ch=W.character;const vrm=await ch.ready;R.setAnimationLoop(null);
+  const r = await ev(`(async()=>{const {lidFollow}=await import('/src/character.js');const v=window.__vrsample,T=v.THREE,R=v.renderer,S=v.scene,W=v.world,ch=W.character;const vrm=await ch.ready;R.setAnimationLoop(null);
    const C=new T.PerspectiveCamera(24,1,0.02,3000);R.setPixelRatio(1);R.setSize(500,500);const rb=n=>vrm.humanoid.getRawBoneNode(n);const shots={},B=ch.body,h=new T.Vector3();
    if(${!!process.env.NOHAIR})vrm.scene.traverse(o=>{if(o.isMesh&&/Hair/.test(o.material.name)&&!/Brows/.test(o.material.name))o.visible=false;if(o.isMesh&&/HairBrows/.test(o.material.name))o.visible=false;});const sb=[...(vrm.springBoneManager?.joints??[])].map(j=>[j.bone.name,j.settings]);
    const run=k=>{for(let i=0;i<k;i++)ch.update(1/60);};B.drive({state:'t'});B.stand(1);run(240);const EM=vrm.expressionManager;const info={};
@@ -48,9 +48,10 @@ if(L&&Rr){L.getWorldPosition(q);Rr.getWorldPosition(m);}else{const y=ch.group.ro
 rt.copy(q).sub(m).normalize();const mid=q.clone().add(m).multiplyScalar(.5);const y=ch.group.rotation.y;f.set(Math.sin(y),0,Math.cos(y));f.addScaledVector(rt,-f.dot(rt)).normalize();up.crossVectors(f,rt).normalize();
 R.setSize(480,480);C.aspect=1;C.fov=13;C.updateProjectionMatrix();const at=mid.clone().addScaledVector(up,-.022);const d=f.clone().multiplyScalar(Math.cos(.22)).addScaledVector(rt,Math.sin(.22));C.position.copy(at).addScaledVector(d,1.15);C.up.copy(up);C.lookAt(at);C.updateMatrixWorld();
 const cv=document.createElement('canvas');cv.width=cv.height=120;const g2=cv.getContext('2d',{willReadFrequently:true});let base=null;
+look(0,0);EM.update();vrm.scene.updateWorldMatrix(true,true);R.render(S,C);// 止めた直後の 1 枚目は前の姿勢のまま写るので、捨てる
 for(const n of ['neutral','happy','angry','sad','relaxed','surprised','blink','blinkLeft','blinkRight','aa','ih','ou','ee','oh','lookUp','lookDown','lookLeft','lookRight','angry+blink','sad+blink']){
- for(const x of EM.expressions)x.weight=0;look(n==='lookLeft'?90:n==='lookRight'?-90:0,n==='lookUp'?-90:n==='lookDown'?90:0);const e=EM.getExpression(n);if(e)EM.setValue(n,1);else if(n.includes('+'))n.split('+').forEach(q=>EM.setValue(q,1));EM.update();vrm.scene.updateWorldMatrix(true,true);R.render(S,C);shots[n]=R.domElement.toDataURL('image/jpeg',.93);
+ for(const x of EM.expressions)x.weight=0;look(n==='lookLeft'?90:n==='lookRight'?-90:0,n==='lookUp'?-90:n==='lookDown'?90:0);const e=EM.getExpression(n);if(e)EM.setValue(n,1);else if(n.includes('+'))n.split('+').forEach(q=>EM.setValue(q,1));if(n==='lookDown')EM.setValue('blink',lidFollow(90));/* ゲームと同じだけ上まぶたを下げる */EM.update();vrm.scene.updateWorldMatrix(true,true);R.render(S,C);shots[n]=R.domElement.toDataURL('image/jpeg',.93);
  g2.drawImage(R.domElement,0,0,120,120);const p=g2.getImageData(0,0,120,120).data;if(!base)base=p;let c=0;for(let i=0;i<p.length;i+=4)if(Math.abs(p[i]-base[i])+Math.abs(p[i+1]-base[i+1])+Math.abs(p[i+2]-base[i+2])>24)c++;info[n]=(e?'':'none ')+c;}
 sb.length=0;sb.push(info);return {info:JSON.stringify(sb),shots};})()`);
   console.log(process.env.OUTN, r.info); for (const n in r.shots) fs.writeFileSync(path.join(out, '..', process.env.OUTN+'-' + n + '.jpg'), Buffer.from(r.shots[n].split(',')[1], 'base64'));
-})().catch((e) => console.log('ERR', e.stack)).finally(() => { chrome.kill(); server.close(); setTimeout(() => process.exit(0), 500); });
+})().catch((e) => console.log('ERR', e.stack)).finally(() => { chrome.kill(); server.close(); setTimeout(() => { try { fs.rmSync(path.join(out, '_profile'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} process.exit(0); }, 700); });

@@ -43,7 +43,17 @@ const SHOTS = [
   ['cliffup', [8, -23.4, -86], [0, -14, -60], [6, -78, -25]],
   ['circuit', [470, 14, -140], [470, -10, 0], [470, 0, -8]],
   ['aerial', [-70, 40, 60], [0, 0, -10]],
+  ['airfield', [-372, -18.35, 234], [-330, -18, 205]],
+  ['runway', [-60, -18.2, 215], [-200, -19, 215]],
+  // 置き場所が動く物は、カメラと見る点を返す式で書く（V = world。ページの中で動く）。4 つめ以降は影の中心・撮ったあとの片付け
+  ['highway', '(() => { const a = V.road.track.frame(10300).p.clone(), b = V.road.track.frame(10340).p.clone(); return [[a.x, a.y + 1.6, a.z], [b.x, b.y + 1.2, b.z]]; })()'],
+  ['cockpit-gt3', 'seat(V.gt3)'],
+  ['cockpit-lexus', 'seat(V.f40)'],
+  ['cockpit-cessna', 'seat(V.cessna)'],
+  ['underwater', '(() => { V.diver.begin(); const p = V.diver.eye(new __vrsample.THREE.Vector3()); for (let i = 0; i < 60; i++) V.reefFish.update(1 / 60, [p]); return [[p.x, p.y, p.z], [-52, p.y - 2.5, -155]]; })()', null, null, 'V.diver.end()'],
 ];
+/** 運転席の目の位置と、15m 先・少し下 */
+const SEAT_VIEW = 'const V = __vrsample.world; const seat = (car) => { const e = car.eye(); const g = car.group ?? car.object; const q = g.getWorldQuaternion(new __vrsample.THREE.Quaternion()); const d = new __vrsample.THREE.Vector3(0, -0.16, 1).applyQuaternion(q).multiplyScalar(15).add(e); return [[e.x, e.y, e.z], [d.x, d.y, d.z]]; };';
 
 // その場かぎりの場所：--shot "room-a:1.6,1.2,-0.5:2.9,0.6,0.3;..."（名前:カメラ:見る点。名前が room で始まると室内の明るさ）
 const extra = arg('shot', '').split(';').filter(Boolean).map((s) => { const [n, p, q] = s.split(':'); return [n, p.split(',').map(Number), q.split(',').map(Number)]; });
@@ -104,7 +114,8 @@ async function main() {
   for (const theme of themes) {
     await ev(`(() => { const v = __vrsample; v.world.setTheme(${JSON.stringify(theme)}); for (let i = 0; i < 6; i++) v.world.update(1 / 60); return 1; })()`);
     const stats = {};
-    for (const [name, position, target, shadow] of shots) {
+    for (const [name, place, look, shadow, after] of shots) {
+      const [position, target] = typeof place === 'string' ? await ev(`(() => { ${SEAT_VIEW} return ${place}; })()`) : [place, look];
       const r = await ev(`(async () => { const v = __vrsample; const C = window.__cam; const L = v.world.lighting;
         C.position.set(${position}); C.lookAt(${target}); C.updateMatrixWorld(true); v.scene.traverse((o) => { if (o.name === 'belowCliff') { const on = C.position.y < -8 || C.position.y > 12 || C.position.z < -31; o.visible = on; for (const part of o.userData.parts ?? []) part.visible = on; } });   /* 崖の下の物は、目が丘の上にあると隠れる（world.js の updateBelowCliff）。撮る場所に合わせる */
         L.setInside(${name.startsWith('room')}); ${shadow ? `L.setShadowFocus(${shadow});` : `L.setShadowFocus(${name.startsWith('room') || name === 'house' ? '0, -3' : `${(position[0] + target[0]) / 2}, ${(position[2] + target[2]) / 2}`});`}
@@ -113,6 +124,7 @@ async function main() {
         let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] * 0.21 + px[i + 1] * 0.72 + px[i + 2] * 0.07;
         const info = { calls: v.renderer.info.render.calls, triangles: v.renderer.info.render.triangles, ms: +ms.toFixed(1), bottomLuma: +(sum / (px.length / 4)).toFixed(1) }; v.renderer.info.autoReset = old;
         return { info, jpg: v.renderer.domElement.toDataURL('image/jpeg', 0.9) }; })()`);
+      if (after) await ev(`(() => { const V = __vrsample.world; ${after}; return 1; })()`);
       stats[name] = r.info;
       fs.writeFileSync(path.join(out, `${name}-${theme}.jpg`), Buffer.from(r.jpg.split(',')[1], 'base64'));
     }

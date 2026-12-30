@@ -110,8 +110,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
   const ripTex = new THREE.CanvasTexture(rip);
   ripTex.wrapS = ripTex.wrapT = THREE.RepeatWrapping;
   ripTex.repeat.set(270, 270);
-  // 海と同じくらい広く（狭いと、水平線のすぐ上で何にも当たらず、背景の黒が帯になって見えた）
-  const ceiling = new THREE.Mesh(new THREE.CircleGeometry(1800, 96), new THREE.MeshBasicMaterial({ map: ripTex, color: 0xffffff, side: THREE.DoubleSide, fog: true }));
+  // 海（半径 1900m）の縁より外まで（狭いと、水平線のすぐ上で何にも当たらず、背景の黒が帯になって見えた）
+  const ceiling = new THREE.Mesh(new THREE.CircleGeometry(2200, 96), new THREE.MeshBasicMaterial({ map: ripTex, color: 0xffffff, side: THREE.DoubleSide, fog: true }));
   ceiling.rotation.x = Math.PI / 2;               // 表を下へ
   ceiling.position.set(REEF.x, SEA_LEVEL - 0.02, REEF.z);
   under.add(ceiling);
@@ -272,6 +272,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
     begin,
     end,
     set onUnderwater(fn) { onUnderwater = fn; },
+    /** 下から見た水面の色（時間帯で変わる） */
+    setSurface(hex) { ceiling.material.color.setHex(hex); },
     /** 息を吐いたとき（泡の音を鳴らす） */
     set onBreath(fn) { onBreath = fn; },
     blow,

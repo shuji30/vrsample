@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightFoliage } from './foliage.js';
 import { roundedBox, postCap } from './shapes.js';
 import { GARAGE, F40_PARK } from './roaddata.js';
 import { ROOM } from './room.js';
@@ -237,7 +238,7 @@ function roundFoliage(material) {
     );
   };
   material.customProgramCacheKey = () => `roundFoliage:${material.type}`;
-  return material;
+  return material.isMeshLambertMaterial ? lightFoliage(material) : material;
 }
 
 // --- 空 -------------------------------------------------------------------
@@ -282,7 +283,6 @@ function createSky() {
     uniforms,
     side: THREE.BackSide,
     depthWrite: false,
-    toneMapped: false,
     vertexShader: /* glsl */ `
       varying vec3 vWorldPosition;
       void main() {
@@ -321,8 +321,11 @@ function createSky() {
       // 雲の濃さ（0..1）。3 オクターブ。Quest でも軽いように、テクスチャは使わず、回数も少なく
       float cloudField(vec2 p) {
         // 大きなむら（雲のある所・無い所）に、中くらいと細かい形を重ねる
-        float n = vnoise(p * 0.45 + 11.3) * 0.4 + vnoise(p) * 0.3 + vnoise(p * 2.3 + 7.1) * 0.2 + vnoise(p * 5.1 + 3.7) * 0.1;
-        return n;
+        // 位置を大きなむらでずらして、同じ大きさの雲が並ばないようにする
+        vec2 w = p + (vec2(vnoise(p * 0.6 + 3.1), vnoise(p * 0.6 + 19.7)) - 0.5) * 1.1;
+        float n = vnoise(w * 0.42 + 11.3) * 0.42 + vnoise(w * 1.05) * 0.27 + vnoise(w * 2.4 + 7.1) * 0.17 + vnoise(w * 5.3 + 3.7) * 0.09 + vnoise(w * 11.0 + 1.9) * 0.05;
+        // 雲の多い方角と少ない方角
+        return n + (vnoise(p * 0.17 + 5.3) - 0.5) * 0.16;
       }
       void main() {
         // 見ている所からの向き（天球はカメラについてくるが、念のため）
@@ -361,6 +364,9 @@ function createSky() {
           ccol += glowColor * pow(max(d, 0.0), 6.0) * 0.6;
           // 地平線の近くは空の色へ溶かす（遠くの雲がくっきり見えると、天井に貼った絵に見える）
           sky = mix(sky, ccol, cover * smoothstep(0.03, 0.3, y) * 0.9);
+          // 高い所の薄いすじ雲
+          float wisp = vnoise(vec2(cp.x * 0.35 + cp.y * 0.12, cp.y * 1.5 - cp.x * 0.3) + 31.0) * 0.65 + vnoise(vec2(cp.x * 0.9, cp.y * 4.6) + 47.0) * 0.35;
+          sky = mix(sky, cloudColor, smoothstep(0.56, 0.86, wisp) * smoothstep(0.08, 0.4, y) * (1.0 - cover) * cloudAmount * 0.55);
         }
         // 太陽・月のまわりの光の輪
         sky += glowColor * pow(max(d, 0.0), glowPow);
@@ -387,6 +393,10 @@ function createSky() {
         // 地平線の少し上までは霧の色へ寄せ、地平線より下は霧の色
         sky = mix(horizonColor, sky, smoothstep(-0.01, 0.12, y));
         gl_FragColor = vec4(sky, 1.0);
+        // 海・霧と同じ色の変換（トーンマッピングと sRGB）を通す。通していなかったので、同じ色の霧と空が違う色に見え、
+        // 水平線に白い帯が出ていた
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -1301,7 +1311,7 @@ export function createPark(scene, tex) {
   // 丘の上の平らな所（hill.js の PLATEAU）。まわりは丘の地形が下っていく
   const lawn = new THREE.Mesh(
     new THREE.PlaneGeometry(PLATEAU.maxX - PLATEAU.minX, PLATEAU.maxZ - PLATEAU.minZ),
-    tex.material('grass', { sizeX: PLATEAU.maxX - PLATEAU.minX, sizeY: PLATEAU.maxZ - PLATEAU.minZ, normalScale: new THREE.Vector2(0.6, 0.6) }),
+    tex.material('grass', { sizeX: PLATEAU.maxX - PLATEAU.minX, sizeY: PLATEAU.maxZ - PLATEAU.minZ, normalScale: new THREE.Vector2(0.22, 0.22) }),
   );
   lawn.rotation.x = -Math.PI / 2;
   lawn.position.set((PLATEAU.minX + PLATEAU.maxX) / 2, -0.005, (PLATEAU.minZ + PLATEAU.maxZ) / 2);
@@ -1353,7 +1363,7 @@ export function createPark(scene, tex) {
       // 葉と花の板は、つやのない材質に替える。見上げると、浅い角度の照り返しで葉が白く光ってしまった
       if (o.name !== 'SaruBark') {
         const m = o.material;
-        o.material = new THREE.MeshLambertMaterial({ map: m.map, alphaTest: m.alphaTest || 0.5, side: THREE.DoubleSide });
+        o.material = lightFoliage(new THREE.MeshLambertMaterial({ map: m.map, alphaTest: m.alphaTest || 0.5, side: THREE.DoubleSide }), { ambient: 0.7, through: 0.7 });
         m.dispose();
       }
     });
@@ -1416,5 +1426,5 @@ export function createPark(scene, tex) {
   group.add(createKartCourse({ grass: lawn.material }));
   group.add(createBikeCourse());
 
-  return { group, sky, skyUniforms, hill, lawnMaterial: lawn.material };
+  return { group, sky, skyUniforms, hill, lawnMaterial: lawn.material, slopeMaterial: hill.groundMaterial };
 }

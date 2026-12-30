@@ -12,7 +12,7 @@ import * as THREE from 'three';
 
 let glowTexture = null;
 /** 中心が明るく、まわりへ消える円（光ぼけと光だまりで共用） */
-function glowMap() {
+export function glowMap() {
   if (glowTexture) return glowTexture;
   const c = document.createElement('canvas');
   c.width = c.height = 128;

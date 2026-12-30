@@ -6,6 +6,7 @@ import { createBilliardGame } from './billiardgame.js';
 import { createPark, PARK, COURT_BACKSTOP } from './park.js';
 import { createGrass } from './grass.js';
 import { dressLawn } from './lawn.js';
+import { createGardenLights } from './gardenlights.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
 import { createMemory } from './memory.js';
@@ -172,7 +173,10 @@ export function createWorld(renderer, scene, {
     // 家の外灯（夕方から灯す）
     houseExterior?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
     updateHeadlights?.();
+    gardenLights?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
   }
+  let gardenLights = null;
+  const _grassEye = new THREE.Vector3();
   let road = null;
   let updateHeadlights = null;
   const furniture = createFurniture(scene, tex, (key) => applyTheme(key));
@@ -1229,6 +1233,7 @@ export function createWorld(renderer, scene, {
 
   function update(dt) {
     updateShadowFocus();
+    lighting?.tickShadow();
     updateBelowCliff();
     if (ambience && camera) {
       camera.getWorldPosition(ambienceEye);
@@ -1351,7 +1356,7 @@ export function createWorld(renderer, scene, {
     hideGirlIfInside();
     tennisGame?.afterPose();
     updateListener();
-    grass.update(dt);
+    grass.update(dt, camera?.getWorldPosition(_grassEye));
     voice?.update(dt);
 
     // --- スイッチの押し込み ------------------------------------------------
@@ -1514,7 +1519,9 @@ export function createWorld(renderer, scene, {
   // 芝の草の束：庭の物をすべて置いたあとで、芝の見えている所だけに生やす（grass.js）。軽い設定では数を減らす
   // 芝の色むら・刈り跡・際の土（草の束より前。束の色もこのむらに合わせる）
   dressLawn(renderer, scene, { lawnMaterial: park.lawnMaterial, bounds: PLATEAU });
-  const grass = createGrass(renderer, scene, { lawnMaterial: park.lawnMaterial, bounds: PLATEAU, count: textureQuality >= 1 ? 30000 : 14000 });
+  const grass = createGrass(renderer, scene, { lawnMaterial: park.lawnMaterial, slopeMaterial: park.slopeMaterial, bounds: PLATEAU, margin: 26, height: hillHeight, count: textureQuality >= 1 ? 62000 : 16000 });
+  // 庭の足もと灯（夜、小道をたどれるように）
+  gardenLights = createGardenLights(scene, { isLawn: grass.isLawn });
 
   // --- 描画の軽量化（売り物の水準 A8） ------------------------------------------
   // 崖の下（砂浜と海辺）の物は、丘の上からは崖の縁に隠れて見えないのに、毎フレーム 300 ほどの描画命令を使っていた。

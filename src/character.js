@@ -60,6 +60,19 @@ const ROUTE = [
   [1.05, 1.15],     // 5 ソファの脇
   [0.75, -0.25],    // 6 ソファの前
 ].map(([x, z]) => new THREE.Vector2(x, z));
+/** 経路の内側の真ん中（テーブルのあたり）。歩くとき・立ち止まったときに、壁ではなくこちらを見る */
+const ROOM_CENTER = ROUTE.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(ROUTE.length);
+/** 経路の角を、この距離だけ手前から曲がり始める（m）。角まで行くと、壁へ向かって歩いてから向きを変えることになる */
+const CORNER = 0.25;
+
+/**
+ * 目を合わせる：ふだんはあたりを見て、ときどき相手（カメラ）を見る。
+ * reach は首と目で届く角度（体の正面から。rad）、far は届く距離（m）。hold / rest は見ている・離しているあいだの長さ（秒。最短と幅）
+ * smile は、目が合ったときに、にこりと微笑む割合。目が合ってから少し置いて笑う
+ */
+const CONTACT = { reach: 1.12, lose: 1.3, far: 9, hold: [1.8, 2.2], rest: [3.5, 5.0], smile: 0.5, smileAfter: 0.7, smileHold: 2.2 };
+/** 目が合ったときの微笑み。目は細めきらない（ひとみが見えていないと、目が合って見えない） */
+const SMILE_FACE = { relaxed: 0.55, happy: 0.38 };
 
 /**
  * 掃き出し窓から庭へ出る道順。経路のソファの前（節点 6）から、テーブルと
@@ -696,6 +709,16 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let idlePitch = 0;
   let idleUntil = 1.5;
   let headRestY = 1.2;     // 頭のボーンの、足元からの高さ
+  let contact = false;     // いま相手（カメラ）と目を合わせているか
+  let contactUntil = 0;
+  let contactNext = 2.5;
+  let smileAt = Infinity;  // 微笑み始める時刻（Infinity なら、今回は微笑まない）
+  let smileNow = 0;
+  let aimYaw = 0;          // 目を合わせているあいだの、頭の向きの直し（腰のひねり・背もたれの傾きなどのぶん）
+  let aimPitch = 0;
+  const lookPoint = new THREE.Object3D();   // 目玉が見る点（group の中の座標）。急に飛ばないように追いかけさせる
+  lookPoint.position.set(0, 1.4, 3);
+  group.add(lookPoint);
 
   // url が 'original' なら、コードで作るオリジナルのモデル（girlmodel.js。VRM と同じ口を持つ）。ほかは VRM を読む
   const source = url === 'original'
@@ -747,6 +770,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 視線でこちらを追わせる。XR 中も camera の matrixWorld は
       // WebXRManager が更新してくれるので、これで両対応になる
       if (camera && vrm.lookAt) vrm.lookAt.target = camera;
+      calibrateEyes(vrm);
 
       group.add(vrm.scene);
       measureLegs();
@@ -1090,6 +1114,22 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       .distanceTo(knee.getWorldPosition(new THREE.Vector3()));
   }
 
+  /**
+   * 目玉の動きを、見る相手の角度に合わせる。モデルの設定は「90° 横で 8〜10° だけ動く」で、相手が 30° 横にいても
+   * 目玉は 3° しか動かず、ほとんど目が合わなかった。同じ範囲（8〜10°）の中で、角度のとおりに動かす。残りは首が向く。
+   * 目の位置（offsetFromHeadBone）も、モデルによって頭の骨より下になっていたので、目の骨から取り直す
+   */
+  function calibrateEyes(model) {
+    const lookAt = model.lookAt;
+    if (!lookAt?.applier) return;
+    for (const name of ['rangeMapHorizontalInner', 'rangeMapHorizontalOuter', 'rangeMapVerticalDown', 'rangeMapVerticalUp']) {
+      const map = lookAt.applier[name];
+      if (map && lookAt.applier.constructor.type === 'bone') map.inputMaxValue = Math.max(1, map.outputScale);
+    }
+    const [head, left, right] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid?.getNormalizedBoneNode(n));
+    if (head && left && right) lookAt.offsetFromHeadBone.addVectors(left.position, right.position).multiplyScalar(0.5);
+  }
+
   const posture = postureStrength(url);
   const napTogether = /girl-(dress|blouse)[.-]/.test(url ?? '');
   let neckRaise = 0;      // 首を起こす角度（モデルごと。cacheBones で測る）
@@ -1180,15 +1220,28 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (Math.random() < 0.4) {
       state = 'idle';
       stateUntil = clock + 2.5 + Math.random() * 4.5;
+      idleFace = pickIdleFace();
       return;
     }
     walkToNextNode();
   }
 
+  /** 立ち止まったときに体を向ける先。壁を向いたままにせず、部屋の中か、近くにいる相手のほうへ */
+  let idleFace = null;
+  function pickIdleFace() {
+    let to = ROOM_CENTER;
+    if (camera && Math.random() < 0.55) {
+      camera.getWorldPosition(_gazeAt);
+      if (Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z) < 5) to = { x: _gazeAt.x, y: _gazeAt.z };
+    }
+    const face = Math.atan2(to.x - group.position.x, to.y - group.position.z);
+    return Math.abs(angleDelta(face, yaw)) > 0.35 ? face : null;
+  }
+
   function walkToNextNode() {
     if (Math.random() < 0.15) direction = -direction; // たまに引き返す
     nodeIndex = (nodeIndex + direction + ROUTE.length) % ROUTE.length;
-    goal = { point: ROUTE[nodeIndex] };
+    goal = { point: ROUTE[nodeIndex], corner: true };
     state = 'walk';
   }
 
@@ -1226,7 +1279,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const distance = Math.hypot(dx, dz);
     if (distance < 0.02) return true;
 
-    const turned = turnTowards(Math.atan2(dx, dz), dt);
+    const turned = turnTowards(Math.atan2(dx, dz), dt, { inward: !driver });
 
     // 向きが大きくずれているあいだは前に出ない（その場で回る）
     const facing = Math.abs(angleDelta(Math.atan2(dx, dz), yaw));
@@ -1242,9 +1295,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   /** 旋回。実際に回った角度を返す */
-  function turnTowards(wanted, dt) {
+  function turnTowards(wanted, dt, { inward = false, rate = CHARACTER.turnRate } = {}) {
     const delta = angleDelta(wanted, yaw);
-    const step = Math.sign(delta) * Math.min(Math.abs(delta), CHARACTER.turnRate * dt);
+    let way = Math.sign(delta);
+    // 引き返すときは、壁の側ではなく部屋の内側を通って向きを変える
+    if (inward && Math.abs(delta) > 2.3) {
+      way = Math.sign(angleDelta(Math.atan2(ROOM_CENTER.x - group.position.x, ROOM_CENTER.y - group.position.z), yaw)) || way;
+    }
+    const step = way * Math.min(Math.abs(delta), rate * dt);
     yaw += step;
     group.rotation.y = yaw;
     return step;
@@ -1265,12 +1323,16 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
     switch (state) {
       case 'idle':
-        advanceGait(0, dt, 0);
+        if (idleFace !== null) {
+          const turned = turnTowards(idleFace, dt, { rate: 1.7 });
+          advanceGait(Math.abs(turned) * 0.2, dt, 0.5);
+          if (Math.abs(angleDelta(idleFace, yaw)) < 0.05) idleFace = null;
+        } else advanceGait(0, dt, 0);
         if (clock > stateUntil) decide();
         break;
 
       case 'walk':
-        if (stepTowards(goal.point, dt)) {
+        if (stepTowards(goal.point, dt) || (goal.corner && Math.hypot(goal.point.x - group.position.x, goal.point.y - group.position.z) < CORNER)) {
           if (goal.seat) {
             seated = goal.seat;
             state = 'turn';
@@ -1693,8 +1755,58 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    *
    * 首だけでなく頭にも配分するのは、片方だけだと可動域に対して曲がりすぎて
    * 不自然になるため。目玉は VRM の lookAt に任せる。
+   *
+   * ときどき相手（カメラ）を見て、目を合わせる（CONTACT）。声を出しているあいだとリアクションのあいだも見る。
    */
+  /** 目を合わせるかどうかを決める。rel は体の正面から見た相手の向き */
+  function updateContact(rel, distance) {
+    const awake = napAmount < 0.1 && gaze < 0.45;
+    const speaking = Boolean(reaction && elapsed < reaction.until) || MOUTH_SHAPES.some((n) => mouthNow[n] > 0.08);
+    if (contact) {
+      if (speaking) contactUntil = Math.max(contactUntil, elapsed + 0.8);
+      if (!awake || elapsed > contactUntil || Math.abs(rel) > CONTACT.lose || distance > CONTACT.far + 1) {
+        contact = false;
+        contactNext = elapsed + CONTACT.rest[0] + Math.random() * CONTACT.rest[1];
+        // 目を離したら、すぐ別の所を見る
+        idleUntil = 0;
+      }
+    } else if (awake && Math.abs(rel) < CONTACT.reach && distance < CONTACT.far && (elapsed > contactNext || speaking)) {
+      contact = true;
+      contactUntil = elapsed + CONTACT.hold[0] + Math.random() * CONTACT.hold[1];
+      planSmile(Math.random() < CONTACT.smile);
+    }
+  }
+
+  /** 微笑むなら、目が合って少ししてから笑い、笑っているあいだは目を離さない */
+  function planSmile(yes) {
+    smileAt = yes ? elapsed + CONTACT.smileAfter + Math.random() * 0.4 : Infinity;
+    if (yes) contactUntil = Math.max(contactUntil, smileAt + CONTACT.smileHold);
+  }
+
+  /** 目を合わせているあいだ、実際の頭の向きと相手とのずれを測って、首の角度を少しずつ直す（骨が決まったあとに呼ぶ） */
+  const _headDir = new THREE.Vector3();
+  const _headAt = new THREE.Vector3();
+  const _headQuat = new THREE.Quaternion();
+  function trimAim(dt) {
+    if (!(contact || attend) || gaze > 0.45 || !bones.head || !camera) {
+      const keep = Math.max(0, 1 - dt * 1.5);
+      aimYaw *= keep;
+      aimPitch *= keep;
+      return;
+    }
+    bones.head.updateWorldMatrix(true, false);
+    bones.head.getWorldQuaternion(_headQuat);
+    _headDir.set(0, 0, 1).applyQuaternion(_headQuat);
+    _headAt.copy(vrm.lookAt?.offsetFromHeadBone ?? _headAt.set(0, 0.06, 0)).applyMatrix4(bones.head.matrixWorld);
+    camera.getWorldPosition(_gazeAt).sub(_headAt);
+    const k = Math.min(1, dt * 2.5);
+    const flat = Math.max(0.05, Math.hypot(_gazeAt.x, _gazeAt.z));
+    aimYaw = Math.max(-0.3, Math.min(0.3, aimYaw + angleDelta(Math.atan2(_gazeAt.x, _gazeAt.z), Math.atan2(_headDir.x, _headDir.z)) * k));
+    aimPitch = Math.max(-0.4, Math.min(0.4, aimPitch + (Math.atan2(_gazeAt.y, flat) - Math.asin(Math.max(-1, Math.min(1, _headDir.y)))) * k));
+  }
+
   const _gazeAt = new THREE.Vector3();
+  const _lookLocal = new THREE.Vector3();
   function applyGaze(dt) {
     const data = watched?.userData;
     const speed = data?.velocity ? data.velocity.length() : 0;
@@ -1733,12 +1845,24 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // ふだんの見る先。キャッチボール中はきょろきょろせず相手の顔を見る
     let baseYaw = idleYaw + driftYaw;
     let basePitch = idlePitch + driftPitch;
-    if (attend && camera) {
+    // 部屋を歩いているあいだは、壁ではなく部屋の内側（進む先と真ん中のあいだ）を見る
+    if (!driver && sitAmount < 0.5 && napAmount < 0.1) {
+      const inward = angleDelta(Math.atan2(ROOM_CENTER.x - group.position.x, ROOM_CENTER.y - group.position.z), yaw);
+      baseYaw = Math.max(-0.62, Math.min(0.62, inward * 0.5)) + idleYaw * 0.55 + driftYaw;
+    }
+    if (camera) {
       camera.getWorldPosition(_gazeAt);
+      updateContact(
+        angleDelta(Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z), yaw),
+        Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z),
+      );
+    }
+    const facing = Boolean(camera && (attend || contact));
+    if (facing) {
       const dx = _gazeAt.x - group.position.x;
       const dz = _gazeAt.z - group.position.z;
-      baseYaw = angleDelta(Math.atan2(dx, dz), yaw) + driftYaw * 0.3;
-      basePitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, Math.hypot(dx, dz))) + driftPitch * 0.3;
+      baseYaw = angleDelta(Math.atan2(dx, dz), yaw) + driftYaw * 0.3 + aimYaw;
+      basePitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, Math.hypot(dx, dz))) + driftPitch * 0.3 + aimPitch;
     }
     wantYaw = lerp(baseYaw, wantYaw, gaze);
     wantPitch = lerp(basePitch, wantPitch, gaze);
@@ -1748,7 +1872,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     wantPitch = Math.max(-0.5, Math.min(0.45, wantPitch));
 
     // 追うときは速く、ふだんはゆっくり
-    const follow = Math.min(1, dt * lerp(1.8, 9, gaze));
+    const follow = Math.min(1, dt * lerp(facing ? 3.6 : 1.8, 9, gaze));
     lookYaw += (wantYaw - lookYaw) * follow;
     lookPitch += (wantPitch - lookPitch) * follow;
 
@@ -1768,8 +1892,20 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.head.rotation.z += lookYaw * 0.10 * gaze;
     }
 
-    // 目玉は VRM の lookAt に任せる。見る相手を切り替えるだけ
-    if (vrm.lookAt) vrm.lookAt.target = gaze > 0.45 && watched ? watched : camera;
+    // 目玉は VRM の lookAt に任せる。見る点を動かすだけ（首より先に目が動く）。
+    // 点は体から見た座標で追いかけさせる（乗り物で動いていても遅れない）
+    if (vrm.lookAt) {
+      if (gaze > 0.45 && watched) watched.getWorldPosition(_lookLocal);
+      else if (facing) _lookLocal.copy(_gazeAt);
+      else {
+        const a = yaw + wantYaw;
+        _lookLocal.set(group.position.x + Math.sin(a) * 3, group.position.y + headRestY + Math.tan(wantPitch) * 3, group.position.z + Math.cos(a) * 3);
+        if (group.parent) group.parent.localToWorld(_lookLocal);
+      }
+      group.worldToLocal(_lookLocal);
+      lookPoint.position.lerp(_lookLocal, Math.min(1, dt * 16));
+      vrm.lookAt.target = lookPoint;
+    }
   }
 
   /**
@@ -1817,6 +1953,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       tiltWant = (step.tilt ?? 0) * reaction.strength;
       nodWant = (step.nod ?? 0) * reaction.strength;
     }
+    // 目が合ったときの微笑み：ふわっと浮かんで、目を離したあと、ゆっくり消える
+    const smiling = contact && elapsed > smileAt && !want;
+    smileNow += ((smiling ? 1 : 0) - smileNow) * Math.min(1, dt * (smiling ? 3.2 : 1.4));
+    if (smiling) { tiltWant = 0.05; nodWant = 0.02; }
     // 口は速く動かす（1 拍 0.13 秒ほど）。表情ほどなめらかにするとぼやける
     for (const name of MOUTH_SHAPES) {
       mouthNow[name] += (mouthWant[name] - mouthNow[name]) * Math.min(1, dt * 22);
@@ -1824,7 +1964,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     for (const name of REACTION_FACES) {
       const target = (want?.[name] ?? 0) * (reaction?.strength ?? 1);
       faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? 9 : 2.4));
-      expressions.setValue(name, Math.max(faceNow[name], mouthNow[name] ?? 0));
+      expressions.setValue(name, Math.max(faceNow[name], mouthNow[name] ?? 0, (SMILE_FACE[name] ?? 0) * smileNow));
     }
     tiltNow += (tiltWant - tiltNow) * Math.min(1, dt * 5);
     nodNow += (nodWant - nodNow) * Math.min(1, dt * 5);
@@ -1833,13 +1973,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.head.rotation.x += nodNow;
     }
     // 目を細めた笑顔（happy）にまばたきを重ねると潰れすぎる
-    const smile = faceNow.happy;
+    const smile = Math.max(faceNow.happy, SMILE_FACE.happy * smileNow);
     // 笑っている目（細めた目）に、まばたきを重ねると目が潰れすぎる
     const open = 1 - Math.min(1, smile * 1.4);
     // 眠っているあいだは目を閉じ、表情を少しゆるめる
     const shut = Math.max((blink <= 1 ? blink : 2 - blink) * open, napAmount);
     expressions.setValue('blink', shut);
-    expressions.setValue('relaxed', Math.max(faceNow.relaxed, napAmount * 0.35));
+    expressions.setValue('relaxed', Math.max(faceNow.relaxed, SMILE_FACE.relaxed * smileNow, napAmount * 0.35));
   }
 
   /**
@@ -2677,6 +2817,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     onPosed?.();
     // スプリングボーン（髪・服）、視線、表情をまとめて進める
     vrm.update(dt);
+    trimAim(dt);
     // 足が地面に沈まないように（vrm.update で骨が決まったあとで測る）
     keepFeetAboveGround(dt);
     // 影は足の骨の位置から置くので、骨が決まってから
@@ -2791,6 +2932,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     },
     /** デバッグ用 */
     get state() { return driver ? `driven:${driver.state ?? ''}` : state; },
+    /** 検証用。いま相手と目を合わせているか */
+    get eyeContact() { return contact; },
+    /** 検証用。微笑みの濃さ（0..1） */
+    get smiling() { return smileNow; },
     route: ROUTE,
     seats: SEATS,
   };

@@ -12,9 +12,12 @@
        p = bpy.path.abspath("//scripts/" + f); exec(compile(open(p, encoding="utf-8").read(), p, "exec"), {"__name__": "x"})
    ```
 3. VRM を `export/girl-dress.vrm` に書き出す。
-4. 軽くして `models/` へ置く（表情で動かない点を省く。約 35MB → 19MB。見た目は変わらない）。
+4. 小鼻の横と目頭の下の段をならし、舌と口の内張りを足し、軽くして頭を 7.5 頭身にし、スカートを前後の 2 本の骨へ付け替えて `models/` へ置く。数字は順に、骨格の 5 つの値と頭身。
    ```
-   python -I blender/girl-dress/scripts/pack_vrm.py blender/girl-dress/export/girl-dress.vrm models/girl-dress.vrm
+   python -I blender/girl-dress/scripts/smooth_face.py blender/girl-dress/export/girl-dress.vrm smooth.vrm
+   python -I blender/common/add_tongue.py smooth.vrm tongue.vrm
+   python -I blender/girl-dress/scripts/pack_vrm.py tongue.vrm packed.vrm "Girl (dress)" .012 .007 .10 .07 .06 7.5
+   python -I blender/girl-dress/scripts/skirt_bones.py packed.vrm models/girl-dress.vrm
    ```
 
 髪は服の面に沿わせて置くので、服を変えたら頭も流し直す。
@@ -27,11 +30,15 @@
 | ドレス・レースの色 | `colors()` の `X_Satin`、`lace_image()` |
 | V ネックの位置 | `VZ`（下の端の高さ）、`VS`（肩への傾き） |
 | 髪の波・長さ・色 | `make_head.py` の `hair()`。色は `tint` の数字 |
-| 目のつり上がり | `make_head.py` の先頭の `ANG`（回す角度）、`FLICK`（目尻）、`LOW`（下まぶた） |
+| 目のつり上がり | `make_head.py` の先頭の `ANG`（回す角度）、`INNER`（目頭を上げる量）、`FLICK`（目尻）、`LOW`（下まぶた）。`ANG` を先に決める |
+| 小鼻の横・目頭の下のなめらかさ | `smooth_face.py` の `SPOT`・`SIZE`（ならす範囲）、`ITER`（強さ） |
 | 眉の太さ・弧 | `shape()`、色は `eyeline()` の終わり |
 | 鼻・唇の形 | `mouth()`。口紅の色は `makeup()` |
 | 骨格（肩幅・なで肩・腕・ウエスト・脚の細さ） | `pack_vrm.py` の `SHOULDER`・`DROP`・`ARM`・`WAIST`・`LEG`。Blender は要らず、4 の手順だけ流し直す |
-| ほくろ | `mole()` の `x`（正が本人の左）、`z`、`dia`（直径 m） |
+| 歩くときのスカート | `skirt_bones.py` の `TOP`・`BOTTOM`・`OWN`。骨を回すのは `src/character.js` の `followHem()` |
+| 座る・馬に乗るときの裾 | `src/character.js` の `HEM_DROP`（下ろす量）、`HEM_SLIDE`（膝のほうへ送る量） |
+| 頭の大きさ | `pack_vrm.py` に渡す最後の数字（頭身） |
+| 泣きぼくろ（右目の下） | `mole()` の `x`（正が本人の左）、`z`、`dia`（直径 m） |
 
 ## ゲーム側の決まり
 
@@ -40,4 +47,4 @@
 
 ## 残っている課題
 
-三角形が約 18.3 万、18.6MB で、検査の目安（5 万・15MB）を超えている。髪の揺れ物は 1 本だけ。
+三角形が約 18.5 万、19.0MB で、検査の目安（5 万・15MB）を超えている。髪の揺れ物は 1 本だけ。

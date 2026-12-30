@@ -324,6 +324,22 @@ export function createHill(tex) {
 varying float vSand;
 varying float vRock;
 varying vec3 vHillPos;
+// 砂浜（計画書 5-4）。0 = 乾いた砂、1 = 波に濡れた砂。高さで決めるので、どの浜でも水ぎわが濡れる
+float sandWet = 0.0;
+float sandBump = 0.0;
+/** 足あと：x の向きに歩いた列。line は列の z、stride は 1 歩（m） */
+float footTrack( vec2 p, float line, float stride, float seed ) {
+  float path = line + 0.55 * sin( p.x * 0.13 + seed ) + 0.12 * sin( p.x * 0.7 + seed * 2.0 );
+  float n = floor( p.x / stride );
+  float side = mod( n, 2.0 ) * 2.0 - 1.0;
+  vec2 d = p - vec2( ( n + 0.5 ) * stride, path + side * 0.085 );
+  d.y -= d.x * side * 0.12;                                   // つま先が少し外を向く
+  float ball = length( ( d - vec2( 0.055, 0.0 ) ) / vec2( 0.075, 0.05 ) );
+  float heel = length( ( d + vec2( 0.075, 0.0 ) ) / vec2( 0.05, 0.036 ) );
+  float arch = length( ( d + vec2( 0.012, 0.0 ) ) / vec2( 0.09, 0.028 ) );
+  float inside = min( min( ball, heel ), arch );
+  return ( 1.0 - smoothstep( 0.65, 1.05, inside ) ) - 0.22 * smoothstep( 1.0, 1.15, inside ) * ( 1.0 - smoothstep( 1.15, 1.6, inside ) );
+}
 float hillHash( vec3 p ) { p = fract( p * 0.1031 ); p += dot( p, p.zyx + 31.32 ); return fract( ( p.x + p.y ) * p.z ); }
 float hillNoise( vec3 p ) {
   vec3 i = floor( p ); vec3 f = p - i; f = f * f * ( 3.0 - 2.0 * f );
@@ -342,7 +358,48 @@ float hillNoise( vec3 p ) {
           stone = mix( stone, diffuseColor.rgb * 0.8, ivy * 0.75 );
           diffuseColor.rgb = mix( diffuseColor.rgb, stone, vRock );
         }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.78, 0.58) * (0.85 + 0.3 * diffuseColor.r), vSand);`);
+        if ( vSand > 0.01 ) {
+          vec3 q = vHillPos;
+          float far = length( vViewPosition );
+          float close = 1.0 - smoothstep( 6.0, 26.0, far );
+          float broad = hillNoise( vec3( q.xz * 0.21, 3.0 ) );
+          float lumps = hillNoise( vec3( q.xz * 1.7, 7.0 ) );
+          float dimple = hillNoise( vec3( q.xz * 5.2, 1.0 ) );
+          float grains = mix( 0.5, hillNoise( vec3( q.xz * 95.0, 2.0 ) ), close );
+          float above = q.y - seaTop + ( broad - 0.5 ) * 0.16 + ( lumps - 0.5 ) * 0.04;
+          sandWet = 1.0 - smoothstep( 0.16, 0.44, above );
+          // 踏み荒らされた浜のでこぼこ。波がならした所は平ら
+          float dry = 1.0 - sandWet;
+          sandBump = ( lumps * 0.07 + dimple * 0.03 * close ) * ( 0.12 + 0.88 * dry );
+          // 足あと：波打ちぎわに沿って、ふたり並んで歩いた跡
+          float walk = smoothstep( -4.0, 0.0, q.x ) * ( 1.0 - smoothstep( 22.0, 26.0, q.x ) ) * close;
+          float foot = 0.0;
+          if ( walk > 0.0 && q.z < -82.0 && q.z > -87.0 ) foot = ( footTrack( q.xz, -84.1, 0.36, 0.0 ) + footTrack( q.xz + vec2( 0.13, 0.0 ), -83.45, 0.31, 0.25 ) ) * walk;
+          sandBump -= foot * 0.016;
+          vec3 sandCol = vec3( 0.47, 0.375, 0.245 ) * ( 0.8 + 0.22 * broad + 0.16 * lumps + 0.1 * dimple ) * ( 0.86 + 0.28 * grains );
+          sandCol *= 1.0 - 0.22 * max( foot, 0.0 );
+          // 満ち潮の線：乾いた海藻や木くずの、細い黒っぽい帯
+          float tide = exp( -pow( ( above - 0.62 ) / 0.03, 2.0 ) );
+          float bits = smoothstep( 0.62, 0.74, hillNoise( vec3( q.x * 17.0, q.z * 34.0, 5.0 ) ) * 0.75 + 0.3 * dimple ) * mix( 0.5, 1.0, close );
+          sandCol = mix( sandCol, vec3( 0.075, 0.055, 0.03 ), tide * bits * 0.7 );
+          sandCol *= mix( vec3( 1.0 ), vec3( 0.42, 0.40, 0.40 ), sandWet );
+          diffuseColor.rgb = mix( diffuseColor.rgb, sandCol, vSand );
+        }`)
+      .replace( '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix( roughnessFactor, mix( 0.95, 0.24, sandWet * sandWet ), vSand );` )
+      .replace( '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          // 砂のでこぼこ（高さ sandBump から面の傾きを出す）
+          float h = sandBump * vSand;
+          vec3 px = dFdx( - vViewPosition );
+          vec3 py = dFdy( - vViewPosition );
+          vec3 r1 = cross( py, normal );
+          vec3 r2 = cross( normal, px );
+          float det = dot( px, r1 );
+          if ( vSand > 0.01 && abs( det ) > 1e-12 ) normal = normalize( abs( det ) * normal - sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) );
+        }` );
+    shader.uniforms.seaTop = { value: SEA_LEVEL };
+    shader.fragmentShader = 'uniform float seaTop;\n' + shader.fragmentShader;
   };
   const terrain = new THREE.Mesh(geo, ground);
   terrain.name = 'hillTerrain';

@@ -134,7 +134,7 @@ export function createCruiserGame({ character, cruiser, beach = null, voice = nu
     // 太ももの上でもまだ右の肘が胴の後ろへ入ったので、膝まで出して腕を伸ばし気味にする）
     cruiser.girlPivot.localToWorld(left.set(0.085, 0.165, 0.31));
     cruiser.girlPivot.localToWorld(right.set(-0.085, 0.165, 0.31));
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    body.reachHands({ left: { target: left, amount: 1, lap: true }, right: { target: right, amount: 1, lap: true } });
     body.setGrip(0.3);
   }
   // イルカ（world.js が setDolphins で渡す）。見つけた・跳んだで声をあげ、しばらくそっちを見る

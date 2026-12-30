@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { raceLine, grooveColors, skidMarks, tyreGeometry, tyreMaterials, createFlags } from './coursedress.js';
 
 /**
  * 庭の右側（テニスコートの横）のカートコース。
@@ -261,12 +262,14 @@ export function createKartCourse({ grass = null } = {}) {
 
   const asphalt = asphaltTexture();
   asphalt.repeat.set(1, 0.25);
+  const line = raceLine(points, tangents, half - 0.75);
   const road = new THREE.Mesh(
-    ribbon(-half, half, 0.016, SAMPLES, 8),
-    new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, metalness: 0 }),
+    grooveColors(ribbon(-half, half, 0.016, SAMPLES, 24), { line, cols: 24, half }),
+    new THREE.MeshStandardMaterial({ map: asphalt, vertexColors: true, roughness: 0.92, metalness: 0 }),
   );
   road.receiveShadow = true;
   group.add(road);
+  group.add(skidMarks({ points, tangents, line, treads: [-0.42, 0.42], half, height: groundHeight, y: 0.019, width: 0.12 }));
 
   // 縁石（赤白）と、路面の端の白線
   const stripes = stripeTexture();
@@ -333,8 +336,9 @@ export function createKartCourse({ grass = null } = {}) {
   }
 
   // ヘアピンの外側のタイヤの壁（見た目だけ）
-  const tireMaterial = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.9 });
-  const tire = new THREE.TorusGeometry(0.26, 0.11, 8, 16);
+  const tireMaterial = tyreMaterials();
+  const tire = tyreGeometry(0.34, 0.21);
+  let count = 0;
   for (const u of [0.13, 0.17, 0.58, 0.62, 0.66]) {
     const p = trackPoint(u);
     const t = trackTangent(u);
@@ -343,18 +347,28 @@ export function createKartCourse({ grass = null } = {}) {
     const inward = (next.x - t.x) * -t.z + (next.z - t.z) * t.x;   // 右向き成分
     const out = inward > 0 ? -1 : 1;
     for (let k = -2; k <= 2; k++) {
-      for (let level = 0; level < 2; level++) {
-        const m = new THREE.Mesh(tire, tireMaterial);
-        m.rotation.x = Math.PI / 2;
+      for (let level = 0; level < 3; level++) {
+        // 色は積んだ山ごとに替える（赤・黒・白・黒）
+        const m = new THREE.Mesh(tire, tireMaterial[level === 1 ? (count % 2) * 2 + 1 : 0]);
+        m.rotation.y = (count * 7 + level * 3) * 0.7;
         const off = half + KART_TRACK.curb + 0.7;
-        const mx = p.x - t.z * out * off + t.x * k * 0.62;
-        const mz = p.z + t.x * out * off + t.z * k * 0.62;
-        m.position.set(mx, groundHeight(mx, mz) + 0.11 + level * 0.2, mz);
+        const mx = p.x - t.z * out * off + t.x * k * 0.69;
+        const mz = p.z + t.x * out * off + t.z * k * 0.69;
+        // 手で積んだ感じに、少しずつずらす
+        const jitter = 0.018 * Math.sin(count * 5.1 + level * 2.3);
+        m.position.set(mx + jitter, groundHeight(mx, mz) + 0.105 + level * 0.208, mz - jitter);
         m.castShadow = true;
         group.add(m);
       }
+      count++;
     }
   }
+
+  // ホームストレートの内側の旗
+  group.add(createFlags([[12.6, 0xc8403a], [15.0, 'check'], [17.4, 0x2f66b8]].map(([x, kind]) => {
+    const z = CENTER[0][1] - half - KART_TRACK.curb - 0.65;
+    return { x, y: groundHeight(x, z), z, yaw: -0.35, kind };
+  })));
 
   return group;
 }

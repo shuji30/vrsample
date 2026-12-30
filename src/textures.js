@@ -387,6 +387,101 @@ function grass(size) {
   }, 10);
 }
 
+/**
+ * 屋外の遊具の塗装（計画書 5-3）。色は素材の color で付けるので、白に近い絵。日焼けのむら・細かい擦り傷・
+ * 所々の塗装のはげ（下地が出て暗くざらつく）。1 タイル = 1m。
+ */
+function paint(size) {
+  return bake(size, (u, v, out) => {
+    const fade = fbm(u, v, 4, 4, 3, 4021);
+    const peel = fbm(u, v, 14, 14, 3, 7717);
+    const chipSeed = fbm(u, v, 46, 46, 3, 1511);
+    const orange = fbm(u, v, 128, 128, 2, 88);          // 塗装のゆず肌
+    const scratch = smoothstep(0.80, 0.90, fbm(u, v, 5, 170, 2, 640));
+    const chip = smoothstep(0.715, 0.745, chipSeed * 0.62 + peel * 0.42);
+    const shade = (0.86 + fade * 0.16) * (1 - scratch * 0.12);
+    out.r = clamp01(shade * (1 - chip * 0.42));
+    out.g = clamp01(shade * (1 - chip * 0.55));
+    out.b = clamp01(shade * (1 - chip * 0.60));
+    out.h = 0.6 - chip * 0.5 - scratch * 0.12 + orange * 0.10;
+    out.ao = 1;
+    out.rough = clamp01(0.36 + fade * 0.16 + chip * 0.40 + scratch * 0.12);
+    out.metal = 0;
+  }, 3);
+}
+
+/** 雨ざらしの木（ベンチの座面）。灰色がかった茶に、長手の木目と細い割れ。u が木目の向き。1 タイル = 1m。 */
+function timber(size) {
+  return bake(size, (u, v, out) => {
+    const warp = fbm(u, v, 3, 3, 3, 311) - 0.5;
+    const grain = fbm(u, v + warp * 0.05 + 1, 4, 72, 3, 2733);
+    const pores = fbm(u, v, 18, 230, 2, 2181);
+    const grey = fbm(u, v, 5, 9, 3, 990);
+    const crack = smoothstep(0.74, 0.80, fbm(u, v, 5, 120, 2, 5120));
+    const k = (0.80 + grain * 0.34 - pores * 0.12) * (1 - crack * 0.55);
+    const g = smoothstep(0.35, 0.7, grey);              // 灰色に焼けた所
+    out.r = clamp01((0.50 - g * 0.05) * k);
+    out.g = clamp01((0.355 + g * 0.035) * k);
+    out.b = clamp01((0.235 + g * 0.09) * k);
+    out.h = 0.5 + grain * 0.35 - crack * 0.6 - pores * 0.1;
+    out.ao = 1 - crack * 0.3;
+    out.rough = clamp01(0.74 + pores * 0.14 + crack * 0.1);
+    out.metal = 0;
+  }, 4);
+}
+
+/** 白いペンキを塗った木の柵。下の木目がうっすら浮き、所々で塗りが割れて木が見える。u が木目の向き。1 タイル = 1m。 */
+function whitewood(size) {
+  return bake(size, (u, v, out) => {
+    const grain = fbm(u, v, 4, 64, 3, 3733);
+    const wear = fbm(u, v, 6, 10, 3, 1290);
+    const crack = smoothstep(0.655, 0.72, fbm(u, v, 7, 110, 3, 6120) * 0.7 + wear * 0.36);
+    const shade = 0.80 + grain * 0.07 + (wear - 0.5) * 0.06;
+    out.r = clamp01(shade * (1 - crack) + 0.40 * crack);
+    out.g = clamp01(shade * 0.985 * (1 - crack) + 0.33 * crack);
+    out.b = clamp01(shade * 0.94 * (1 - crack) + 0.25 * crack);
+    out.h = 0.6 + grain * 0.2 - crack * 0.4;
+    out.ao = 1;
+    out.rough = clamp01(0.60 + grain * 0.10 + crack * 0.2);
+    out.metal = 0;
+  }, 3);
+}
+
+/** 砂。粒と、踏み荒らした浅いくぼみ。1 タイル = 1.5m。 */
+function sand(size) {
+  return bake(size, (u, v, out) => {
+    const grains = fbm(u, v, 256, 256, 1, 812);
+    const lumps = fbm(u, v, 9, 9, 3, 3390);
+    const broad = fbm(u, v, 3, 3, 2, 77);
+    const pebble = smoothstep(0.90, 0.96, fbm(u, v, 70, 70, 1, 4406));
+    const shade = 0.82 + (grains - 0.5) * 0.22 + (lumps - 0.5) * 0.22 + (broad - 0.5) * 0.12 - pebble * 0.25;
+    out.r = clamp01(0.80 * shade);
+    out.g = clamp01(0.685 * shade);
+    out.b = clamp01(0.52 * shade);
+    out.h = lumps * 2.2 + grains * 0.12 + pebble * 0.25;
+    out.ao = clamp01(0.78 + lumps * 0.3);
+    out.rough = 0.96;
+    out.metal = 0;
+  }, 5);
+}
+
+/** コンクリート（飛び石・柱の基礎）。気泡の穴と、しみ。1 タイル = 1m。 */
+function concrete(size) {
+  return bake(size, (u, v, out) => {
+    const stain = fbm(u, v, 5, 5, 4, 5150);
+    const grit = fbm(u, v, 110, 110, 2, 219);
+    const pit = smoothstep(0.83, 0.90, fbm(u, v, 48, 48, 1, 1906));
+    const shade = (0.44 + (stain - 0.5) * 0.24 + (grit - 0.5) * 0.10) * (1 - pit * 0.45);
+    out.r = clamp01(shade);
+    out.g = clamp01(shade * 0.98);
+    out.b = clamp01(shade * 0.93);
+    out.h = 0.6 + grit * 0.25 - pit * 0.6;
+    out.ao = 1 - pit * 0.3;
+    out.rough = clamp01(0.90 + (grit - 0.5) * 0.1);
+    out.metal = 0;
+  }, 3);
+}
+
 /** 葉 1 枚の輪郭（倒卵形）。さるすべりの葉は先が丸く、中ほどより上が広い。 */
 function leafPath(ctx, length, width) {
   ctx.beginPath();
@@ -611,6 +706,12 @@ export function createTextures(renderer, { quality = 1 } = {}) {
     brushedSteel: pack(brushedSteel(res(256)), 0.4),
     bark: pack(crapeMyrtleBark(res(512)), 1.0),
     grass: pack(grass(res(512)), 2.0),
+    // 公園の遊具（playground.js）
+    paint: pack(paint(res(512)), 1.0),
+    timber: pack(timber(res(512)), 1.0),
+    whitewood: pack(whitewood(res(512)), 1.0),
+    sand: pack(sand(res(512)), 1.5),
+    concrete: pack(concrete(res(256)), 1.0),
   };
 
   /** 交差板に貼る葉の房。手前の木と遠景で作り分ける。 */

@@ -5,8 +5,8 @@ import sys, json, struct
 import numpy as np
 
 C = dict(width=.72, length=.034, thick=.0046, tip=.0020, drop=.0034, follow=(.72, .55), color=(.62, .20, .21))      # 幅（下の歯の並びの半幅に対する割合）、長さ、厚み、歯の裏からのすき間、下の歯の先より下げる量、下の歯に付いて動く割合（上下・前後）、色
-SHOW = {None: -.0003, "exp-surprised": .0065, "exp-aa": .0060, "exp-ih": .0044, "exp-ou": .0034, "exp-ee": .0050, "exp-oh": .0055, "exp-happy": .0046}      # 上唇の下から上の歯がのぞく高さ（m。None は口を閉じたとき）。半開きでは、この半分ほど見える
-TONGUE = -.0030      # 口を閉じたときの舌の先の高さ（下唇の上のふちから）
+SHOW = {None: -.0002, "exp-surprised": .0088, "exp-aa": .0075, "exp-ih": .0044, "exp-ou": .0034, "exp-ee": .0050, "exp-oh": .0055, "exp-happy": .0046}      # 上唇の下から上の歯がのぞく高さ（m。None は口を閉じたとき）。半開きでは、この半分ほど見える
+TONGUE = -.0080      # 口を閉じたときの舌の先の高さ（下唇の上のふちから）
 DT = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}; NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 

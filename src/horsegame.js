@@ -139,7 +139,7 @@ export function createHorseGame({ character, horse, voice = null, scene = null, 
     horse.girlPivot.updateMatrixWorld(true);
     horse.girlPivot.localToWorld(left.set(Math.sin(SIDE_YAW) * 0.24 + Math.cos(SIDE_YAW) * 0.06, 0.15, Math.cos(SIDE_YAW) * 0.24 - Math.sin(SIDE_YAW) * 0.06));
     horse.girlPivot.localToWorld(right.set(Math.sin(SIDE_YAW) * 0.25 - Math.cos(SIDE_YAW) * 0.06, 0.16, Math.cos(SIDE_YAW) * 0.25 + Math.sin(SIDE_YAW) * 0.06));
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    body.reachHands({ left: { target: left, amount: 1, lap: true }, right: { target: right, amount: 1, lap: true } });
     body.setGrip(0.3);
   }
   /** 見る所（台のローカル）：前か、振り返ってプレイヤー */

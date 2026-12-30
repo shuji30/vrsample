@@ -7,8 +7,8 @@ from mathutils.bvhtree import BVHTree
 D = bpy.data.objects; ss = lambda t: (lambda x: x*x*(3-2*x))(np.clip(t, 0, 1))
 EYE = np.array((.0243, -.130, 1.521)); K = EYE[0]/.030
 BALL = np.array((.0248, -.1408, 1.5111))                                        # 眼球の中心（X_Eye の点から測った値）
-INNER = 0.                                                                      # 目頭を上げる量（1 で、傾けたときに下がった分をちょうど戻す）
-ANG, FLICK, LOW, LIPS = .17, .0016, .10, 1.                                     # 目元を傾ける角度、目尻のはね、下まぶたの持ち上げ、唇と鼻のふくらみの強さ
+INNER = 1.8                                                                     # 目頭を上げる量（1 で、傾けたときに下がった分をちょうど戻す）
+ANG, FLICK, LOW, LIPS = .06, .0013, .07, 1.                                     # 目元を傾ける角度、目尻のはね、下まぶたの持ち上げ、唇と鼻のふくらみの強さ
 LOWER = 0.                                                                      # 下唇を厚くする割合
 FACE, JAW, THIN, BROW, SOFT, SMILE = 0., 0., 0., 1., 1., 0.                                         # 頬からあごを細くする量、あごを丸く短くする量（1 で幅 +11%・長さ -3 mm）、唇を薄くする量、眉の太さと濃さ、口角を上げる長さ m
 WING = 1.                                                                       # 目尻のはね（化粧）の長さと濃さ
@@ -143,7 +143,7 @@ def tilt(p):
     ang は回す角度（ラジアン）、flick は目尻だけをさらに上げる長さ m、low は下まぶたの外側を持ち上げる角度（切れ長に見せる）。
     中心を外すと目頭が落ちて、眉間や眉の上にしわが寄る（EYE は顔の動きの基準で、眼球の中心より 1 cm 高い）"""
     ang, flick, low = ANG, FLICK, LOW; sg = np.where(p[:, 0] < 0, -1, 1); x = np.abs(p[:, 0]); u, v = x-BALL[0], p[:, 2]-BALL[2]; R = np.hypot(u, v); fr = ss((-.045-p[:, 1])/.035)*ss((x-.002)/.011)
-    w = (1-ss((R-.0145)/.0135))*fr; th = ang*w*(1-INNER*ss((-u-.001)/.0095)); d = np.zeros_like(p); d[:, 0] = sg*(u*np.cos(th)-v*np.sin(th)-u); d[:, 2] = u*np.sin(th)+v*np.cos(th)-v
+    w = (1-ss((R-.0145)/.0135))*fr; th = ang*w*(1-INNER*ss((.006-u)/.018)); d = np.zeros_like(p); d[:, 0] = sg*(u*np.cos(th)-v*np.sin(th)-u); d[:, 2] = u*np.sin(th)+v*np.cos(th)-v
     e = np.exp(-(((u-.0150)/.0055)**2+((v-.0005)/.0065)**2))*fr; d[:, 2] += flick*e; d[:, 0] += sg*.0012*e
     lo = low*ss((-v-.0010)/.0035)*(1-ss((-v-.0085)/.0090))*ss((u+.004)/.010)*(1-ss((u-.0125)/.006))*fr; y = p[:, 1]-BALL[1]; d[:, 1] += y*np.cos(lo)+v*np.sin(lo)-y; d[:, 2] += -y*np.sin(lo)+v*np.cos(lo)-v
     return d
@@ -251,8 +251,8 @@ def makeup(lips=(.640, .135, .150), rough=.26):
     b = next(x for x in bpy.data.materials['X_Brows_M'].node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
 
 
-def mole(x=-.0195, z=-.0785, dia=.0022):
-    """口元のほくろ。顔の肌の絵に描くので、表情と一緒に動く。x は目の間の半分を基準にした位置（正が本人の左）、dia は直径 m"""
+def mole(x=-.0385, z=-.0265, dia=.0019):
+    """泣きぼくろ（本人の右目の下）。顔の肌の絵に描くので、表情と一緒に動く。x は目の間の半分を基準にした位置（正が本人の左）、dia は直径 m"""
     from mathutils.bvhtree import BVHTree
     from mathutils.geometry import barycentric_transform
     me = D['X_Body'].data; t = BVHTree.FromPolygons([v.co for v in me.vertices], [tuple(f.vertices) for f in me.polygons]); uv = me.uv_layers.active.data

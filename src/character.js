@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createGirlModel } from './girlmodel.js';
 import { SOFA } from './furniture.js';
+import { FEELINGS } from './emotions.js';
 
 /**
  * 部屋を歩きまわる VRM キャラクター。
@@ -70,9 +71,23 @@ const CORNER = 0.25;
  * reach は首と目で届く角度（体の正面から。rad）、far は届く距離（m）。hold / rest は見ている・離しているあいだの長さ（秒。最短と幅）
  * smile は、目が合ったときに、にこりと微笑む割合。目が合ってから少し置いて笑う
  */
-const CONTACT = { reach: 1.12, lose: 1.3, far: 9, hold: [1.8, 2.2], rest: [3.5, 5.0], smile: 0.5, smileAfter: 0.7, smileHold: 2.2 };
-/** 目が合ったときの微笑み。目は細めきらない（ひとみが見えていないと、目が合って見えない） */
-const SMILE_FACE = { relaxed: 0.55, happy: 0.38 };
+const CONTACT = { reach: 1.12, lose: 1.3, far: 9, hold: [2.4, 2.0], rest: [15, 15], smile: 0.6, smileAfter: 1.9,
+  // 目だけで見る割合と、目だけで届く角度（いまの頭の向きから。横・縦、rad）。届かない所にいれば首ごと向く
+  eyesOnly: 0.5, eyeYaw: 0.38, eyePitch: 0.22,
+  // 話し始めに相手を見る割合。前に見てから gap 秒は見ない
+  speak: 0.3, gap: 8 };
+/** 目玉の動く範囲（度）。横・縦 */
+const EYE_RANGE = { horizontal: 23, vertical: 13 };
+/** 目が合ったときの微笑みと、にっこり笑った顔。目は細めきらない（ひとみが見えていないと、目が合って見えない） */
+const SMILE_FACE = { relaxed: 0.5, happy: 0.16 };
+const GRIN_FACE = { relaxed: 0.5, happy: 0.6 };
+/**
+ * 笑いの流れ（笑い始めてからの秒）：微笑む → にっこり → 微笑みに戻る → しばらく微笑んだまま → ゆっくりふつうの顔へ。
+ * にっこりからすぐ無表情に戻ると、作り笑いに見える。gaze は目を離す時刻（微笑みが薄れてから）
+ */
+const SMILE_FLOW = { soft: [0, 0.9], grin: [1.2, 1.9], back: [3.4, 4.5], fade: [5.8, 8.0], gaze: 7.2 };
+/** セリフなどで笑ったあと、微笑みを残す長さ（秒）と濃さ */
+const AFTERGLOW = { seconds: 1.4, amount: 0.8 };
 
 /**
  * 掃き出し窓から庭へ出る道順。経路のソファの前（節点 6）から、テーブルと
@@ -291,7 +306,7 @@ const NAP_POSE = {
   rightFoot: [0.35, 0, 0],
 };
 
-/** ミニ丈の子（ドレスコーデ・ブラウスコーデ）の寝姿。膝をそろえて重ねる（ふつうの寝姿だと脚が開いて、短い裾が割れる） */
+/** 実写寄りの子たちの寝姿。膝をそろえて重ねる（ふつうの寝姿だと、上の脚が宙に浮いて脚が開き、裾が割れる） */
 const NAP_KNEES_TOGETHER = {
   leftUpperLeg: [-0.55, 0, -0.15],
   rightUpperLeg: [-0.55, 0, 0.02],
@@ -339,7 +354,7 @@ const REACTIONS = {
   },
 };
 const REACTION_NAMES = Object.keys(REACTIONS);
-const REACTION_FACES = ['happy', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blinkRight'];
+const REACTION_FACES = ['happy', 'relaxed', 'surprised', 'angry', 'sad', 'aa', 'ih', 'ou', 'ee', 'oh', 'blinkRight'];
 /** 口の形（しゃべるとき voice.js が入れる） */
 const MOUTH_SHAPES = ['aa', 'ih', 'ou', 'ee', 'oh'];
 
@@ -386,11 +401,12 @@ const FINGER_GRIP = {
  * 地面を滑る。いまは歩幅と脚の長さから毎フレーム逆算している（solveLeg）。
  */
 const GAIT = {
-  arm: 0.46,        // 腕は脚と逆位相
+  arm: 0.30,        // 腕は脚と逆位相。大きく振ると勇ましく見える
   elbow: 0.12,      // 前に振れた側だけ肘をわずかに曲げる。深く曲げると肘を張って偉そうに見える
   ankle: 0.30,      // 蹴り出し / 着地の足首
-  lift: 0.30,       // 遊脚で足を持ち上げる高さ（歩幅に対する比）
-  dip: 0.014,       // 接地直後に体重が乗って沈む量（m）
+  lift: 0.075,      // 遊脚で足を持ち上げる高さ（歩幅に対する比）。0.3 では足先が 20cm も上がり、足踏みのように見えた
+  rise: 0.62,       // 腰の上下（脚を伸ばしきって歩いたときの上下に対する比）。小さいほど膝がやわらかい
+  sway: 0.012,      // 体重の乗った足のほうへ、腰が寄る量（m）
   roll: 0.050,      // 腰の左右の傾き（遊脚側が下がる）
   twist: 0.075,     // 胸の捻り。骨盤と逆に回る
   lean: 0.050,      // 歩くときの前傾
@@ -675,6 +691,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let footFloor = null;
   // 笑顔のリアクション。いまの顔の重みを faceNow に持って、目標へ寄せる
   let reaction = null;                      // { recipe, start, until, strength }
+  let mood = null;                          // 場面の顔つき（emotions.js の moodFor）。リアクション・微笑み・寝顔が優先
   let lastReaction = '';
   const faceNow = Object.fromEntries(REACTION_FACES.map((n) => [n, 0]));
   // しゃべっている口。リアクションの口（大よろこびの aa など）と大きいほうを使う
@@ -711,9 +728,19 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let headRestY = 1.2;     // 頭のボーンの、足元からの高さ
   let contact = false;     // いま相手（カメラ）と目を合わせているか
   let contactUntil = 0;
-  let contactNext = 2.5;
+  let contactNext = 6;
+  let contactLast = -100;  // 前に目を離した時刻
+  let contactEyes = false; // 目だけで見ている（首は動かさない）
+  let eyesNext = true;     // 次は目だけで見るか。その前に、顔を相手の少し脇へ流しておく（approach）
+  let approach = false;
+  let spoke = false;
+  let steady = false;      // キャッチボールのように、相手をずっと見る遊びか（setAttend の steady）
   let smileAt = Infinity;  // 微笑み始める時刻（Infinity なら、今回は微笑まない）
-  let smileNow = 0;
+  let smileNow = 0;        // 微笑みの濃さ（0..1）
+  let grinNow = 0;         // そのうえに、にっこり笑う濃さ（0..1）
+  let smileStop = 0;       // 笑うために、この時刻まで立ち止まる（歩いているとき）
+  let laughed = false;     // 直前まで、セリフなどで笑っていたか
+  let glowUntil = 0;       // 笑ったあとの微笑みを残す時刻
   let aimYaw = 0;          // 目を合わせているあいだの、頭の向きの直し（腰のひねり・背もたれの傾きなどのぶん）
   let aimPitch = 0;
   const lookPoint = new THREE.Object3D();   // 目玉が見る点（group の中の座標）。急に飛ばないように追いかけさせる
@@ -1116,7 +1143,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
   /**
    * 目玉の動きを、見る相手の角度に合わせる。モデルの設定は「90° 横で 8〜10° だけ動く」で、相手が 30° 横にいても
-   * 目玉は 3° しか動かず、ほとんど目が合わなかった。同じ範囲（8〜10°）の中で、角度のとおりに動かす。残りは首が向く。
+   * 目玉は 3° しか動かず、ほとんど目が合わなかった。同じ範囲（8〜10°）の中で、角度のとおりに動かす（目だけで見られるよう、範囲は EYE_RANGE まで広げる）。残りは首が向く。
    * 目の位置（offsetFromHeadBone）も、モデルによって頭の骨より下になっていたので、目の骨から取り直す
    */
   function calibrateEyes(model) {
@@ -1124,14 +1151,28 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (!lookAt?.applier) return;
     for (const name of ['rangeMapHorizontalInner', 'rangeMapHorizontalOuter', 'rangeMapVerticalDown', 'rangeMapVerticalUp']) {
       const map = lookAt.applier[name];
-      if (map && lookAt.applier.constructor.type === 'bone') map.inputMaxValue = Math.max(1, map.outputScale);
+      if (map && lookAt.applier.constructor.type === 'bone') map.inputMaxValue = map.outputScale = /Horizontal/.test(name) ? EYE_RANGE.horizontal : EYE_RANGE.vertical;
     }
     const [head, left, right] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid?.getNormalizedBoneNode(n));
-    if (head && left && right) lookAt.offsetFromHeadBone.addVectors(left.position, right.position).multiplyScalar(0.5);
+    if (!head || !left || !right) return;
+    eyeMid.addVectors(left.position, right.position).multiplyScalar(0.5);
+    // lookAt が使うのは実体の頭の骨。ドレス・ブラウスの子は、その骨の元の向きが傾いているので、実体の骨から見た位置に直す
+    // （正規化した骨の値のまま渡すと、目の高さが数 cm ずれて、視線がいつも 1〜2° 上へそれていた）
+    const [rawHead, rawLeft, rawRight] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid.getRawBoneNode(n));
+    model.scene.updateMatrixWorld(true);
+    rawLeft.getWorldPosition(lookAt.offsetFromHeadBone).add(rawRight.getWorldPosition(_eyeAt)).multiplyScalar(0.5);
+    rawHead.worldToLocal(lookAt.offsetFromHeadBone);
   }
+  const eyeMid = new THREE.Vector3(0, 0.06, 0);   // 両目の真ん中（正規化した頭の骨から）
+  const _eyeAt = new THREE.Vector3();
+  /**
+   * 黒目の描かれた位置の癖（度）。目の骨が正面を向いていても黒目が上に寄っている子は、下の白目が見えて、
+   * 相手の頭の上を見ているように見える。そのぶん視線を下げる
+   */
+  const eyeDrop = Math.tan(THREE.MathUtils.degToRad(/girl-blouse[.-]/.test(url ?? '') ? 7 : /girl-dress[.-]/.test(url ?? '') ? 3 : 0));
 
   const posture = postureStrength(url);
-  const napTogether = /girl-(dress|blouse)[.-]/.test(url ?? '');
+  const napTogether = /girl-\w+[.-]/.test(url ?? '');
   let neckRaise = 0;      // 首を起こす角度（モデルごと。cacheBones で測る）
   /** 使うボーンを引いておく。正規化ボーンに角度を入れると vrm.update() が実体に流す */
   function cacheBones(humanoid) {
@@ -1230,7 +1271,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let idleFace = null;
   function pickIdleFace() {
     let to = ROOM_CENTER;
-    if (camera && Math.random() < 0.55) {
+    if (camera && Math.random() < 0.2) {
       camera.getWorldPosition(_gazeAt);
       if (Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z) < 5) to = { x: _gazeAt.x, y: _gazeAt.z };
     }
@@ -1308,10 +1349,22 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     return step;
   }
 
+  /** 低い台（観覧車の乗り場の板など）の上では、台の高さに立つ。floorAt は world.js が渡す（丘の上の地面からの高さ） */
+  let floorAt = null;
+  let onFloor = false;
+  function settle(dt) {
+    if (!floorAt || sitAmount > 0.01 || Math.abs(group.position.y) > 0.2) { onFloor = false; return; }
+    const want = floorAt(group.position.x, group.position.z);
+    if (!want && !onFloor) return;
+    group.position.y += clamp(want - group.position.y, -0.35 * dt, 0.35 * dt);
+    onFloor = want > 0 || group.position.y > 1e-4;
+  }
+
   /** 歩きの位相と「歩いている度合い」を進める */
   function advanceGait(distance, dt, wanted) {
     phase += (Math.PI * distance) / (stride * strideGain);
     gait += (wanted - gait) * Math.min(1, dt * 8);
+    settle(dt);
   }
 
   // ------------------------------------------------------------------------
@@ -1332,6 +1385,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         break;
 
       case 'walk':
+        if (contact && elapsed < smileStop) {
+          camera.getWorldPosition(_gazeAt);
+          const want = Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z);
+          const turned = Math.abs(angleDelta(want, yaw)) > 0.3 ? turnTowards(want, dt, { rate: 1.2 }) : 0;
+          advanceGait(Math.abs(turned) * 0.2, dt, turned ? 0.5 : 0);
+          break;
+        }
         if (stepTowards(goal.point, dt) || (goal.corner && Math.hypot(goal.point.x - group.position.x, goal.point.y - group.position.z) < CORNER)) {
           if (goal.seat) {
             seated = goal.seat;
@@ -1600,8 +1660,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
     // 遊脚。前へ運びながら持ち上げる
     const t = (u - Math.PI) / Math.PI;
-    const eased = t * t * (3 - 2 * t);
-    return { offset: step * (eased - 0.5), lift: Math.sin(t * Math.PI) * step * GAIT.lift, stance: -1 };
+    // 前後は、離れる・着く瞬間の速さを地面に合わせる（3 次。合わせないと、着くたびに足が急に止まってドスンと見える）。
+    // 高さは、離れてすぐがいちばん高く、つま先からそっと降りる
+    const eased = t * (-1 + t * (6 - 4 * t));
+    return { offset: step * (eased - 0.5), lift: Math.sin(Math.PI * t ** 0.8) ** 2 * step * GAIT.lift, stance: -1, swing: t };
   }
 
   /**
@@ -1629,13 +1691,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       tilt = GAIT.ankle * smoothstep(0.55, 1, plan.stance)
         - GAIT.ankle * 0.45 * (1 - smoothstep(0, 0.18, plan.stance));
     } else {
-      tilt = -GAIT.ankle * 0.35;
+      // 蹴った向き（つま先が下）から、なめらかに着地の向き（つま先が少し上）へ
+      tilt = GAIT.ankle * (1 - smoothstep(0, 0.55, plan.swing)) - GAIT.ankle * 0.45 * smoothstep(0.5, 1, plan.swing);
     }
     // 足首を軸に足を傾けると、足首より低い所（ヒールのある靴のつま先・かかと）が地面へもぐる。傾けたぶんだけ足首を
     // 持ち上げて、足のいちばん低い所を地面に乗せたままにする（踵を上げるときは、つま先を支点に足首が上がる）。
     // これが無いと、もぐった足を体ごと持ち上げて隠し（keepFeetAboveGround）、足が離れた瞬間に体が 2cm 落ちて、
     // ドスンドスンと歩いて見えた（ニットの女の子：つま先が 3cm もぐっていた）
-    const rise = footShape && plan.stance >= 0 ? Math.max(0, footRestLow - footLowest(tilt)) : 0;
+    const rise = footShape ? Math.max(0, footRestLow - footLowest(tilt)) : 0;
     const dy = (ankleRestY + plan.lift + lift + rise) - rootY;
     const reach = Math.min(
       Math.max(Math.hypot(dy, dz), Math.abs(thighLen - shinLen) + 0.001),
@@ -1684,10 +1747,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   /**
    * 歩きを重ねる。
    *
-   * 腰の高さは腕まかせの sin ではなく、立脚の幾何から決める。脚を伸ばした
-   * まま前に振り出すと、腰は脚が真下に来たとき最も高く、両足が前後に開いた
-   * 着地の瞬間に最も低くなる（コンパス歩行）。以前の実装はこれが逆位相で、
-   * 着地の瞬間に腰が持ち上がっていたので、踏んだ手ごたえが出なかった。
+   * 腰の高さは、立脚の幾何から決める。両足が前後に開いた着地の瞬間に最も低く、脚が真下に来たとき最も高い。
+   * ただし脚を伸ばしきった弧（コンパス）のままだと、足が入れ替わる瞬間に腰の上下の速さが急に変わり
+   * （0.6〜0.7m/s）、どすどす歩いて見えた。膝を少しやわらかく使い、いちばん低い所も高い所もなめらかな波にする。
    */
   function applyGait() {
     const amount = gait * (1 - sitAmount);
@@ -1699,16 +1761,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // 立脚している側の脚から腰の高さを決める（同時に接地するのは片脚だけ）
     const legs = [['left', phase], ['right', phase + Math.PI]];
     let hipY = hipsRestY;
-    let dip = 0;
     for (const [, p] of legs) {
       const plan = footPlan(p);
       if (plan.stance < 0) continue;
-      hipY = ankleRestY - legTopOffset
-        + Math.sqrt(Math.max(0, legLength * legLength - plan.offset * plan.offset));
-      // 接地直後の沈み込み。実際の歩行でも立脚初期に膝が曲がって体重を受ける
-      dip = GAIT.dip * Math.sin(Math.PI * clamp01(plan.stance / 0.38));
+      const half = (stride * strideGain) / 2;
+      const low = Math.sqrt(Math.max(0, legLength * legLength - half * half));
+      hipY = ankleRestY - legTopOffset + low + (legLength - low) * GAIT.rise * (0.5 - 0.5 * Math.cos(TAU * plan.stance));
     }
-    hipY -= dip + CROUCH_DEPTH * crouch;
+    hipY -= CROUCH_DEPTH * crouch;
 
     if (bones.hips) {
       bones.hips.position.y += (hipY - bones.hips.position.y) * amount;
@@ -1716,9 +1776,18 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 混ぜ込み中に腰と足の辻褄が合わず、接地した足が浮いたり沈んだりする
       hipY = bones.hips.position.y;
       bones.hips.rotation.z = GAIT.roll * s * amount;
+      bones.hips.position.x = GAIT.sway * s * amount;
     }
 
     for (const [leg, p] of legs) solveLeg(leg, p, hipY, amount);
+    // 腰を傾けた・寄せたぶん、腿を戻す（戻さないと、足が左右へ 4cm 振れて、がに股に見える）
+    if (bones.hips) {
+      const back = bones.hips.rotation.z + bones.hips.position.x / Math.max(legLength, 0.3);
+      for (const side of ['left', 'right']) {
+        if (bones[`${side}UpperLeg`]) bones[`${side}UpperLeg`].rotation.z -= back;
+        if (bones[`${side}Foot`]) bones[`${side}Foot`].rotation.z += bones.hips.position.x / Math.max(legLength, 0.3);
+      }
+    }
 
     // 腕は脚と逆位相。肩を上げずに前後に振り、前へ出た側だけ肘を曲げる。
     // 肘が伸びたままだと腕が棒のように見え、上半身が止まって感じられる。
@@ -1759,28 +1828,49 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * ときどき相手（カメラ）を見て、目を合わせる（CONTACT）。声を出しているあいだとリアクションのあいだも見る。
    */
   /** 目を合わせるかどうかを決める。rel は体の正面から見た相手の向き */
-  function updateContact(rel, distance) {
+  function updateContact(rel, distance, pitch) {
     const awake = napAmount < 0.1 && gaze < 0.45;
     const speaking = Boolean(reaction && elapsed < reaction.until) || MOUTH_SHAPES.some((n) => mouthNow[n] > 0.08);
+    const starts = speaking && !spoke;
+    spoke = speaking;
     if (contact) {
-      if (speaking) contactUntil = Math.max(contactUntil, elapsed + 0.8);
+      if (speaking) contactUntil = Math.max(contactUntil, Math.min(elapsed + 0.4, contactStart + 5));
       if (!awake || elapsed > contactUntil || Math.abs(rel) > CONTACT.lose || distance > CONTACT.far + 1) {
         contact = false;
+        contactLast = elapsed;
         contactNext = elapsed + CONTACT.rest[0] + Math.random() * CONTACT.rest[1];
         // 目を離したら、すぐ別の所を見る
         idleUntil = 0;
       }
-    } else if (awake && Math.abs(rel) < CONTACT.reach && distance < CONTACT.far && (elapsed > contactNext || speaking)) {
+      return;
+    }
+    const inReach = awake && Math.abs(rel) < CONTACT.reach && distance < CONTACT.far;
+    // 首ごと向くか、目だけ動かすか。目だけのときは、顔が近くを向くのを待つ（待っても届かなければ首ごと）
+    const near = Math.abs(rel - lookYaw) < CONTACT.eyeYaw - 0.05 && Math.abs(pitch - lookPitch) < CONTACT.eyePitch;
+    const due = inReach && elapsed > contactNext;
+    approach = due && eyesNext && !near && elapsed < contactNext + 7;
+    if ((due && !approach) || (inReach && starts && elapsed > contactLast + CONTACT.gap && Math.random() < CONTACT.speak)) {
       contact = true;
+      contactStart = elapsed;
+      approach = false;
+      contactEyes = near && eyesNext;
+      eyesNext = Math.random() < CONTACT.eyesOnly;
       contactUntil = elapsed + CONTACT.hold[0] + Math.random() * CONTACT.hold[1];
-      planSmile(Math.random() < CONTACT.smile);
+      // 笑うのは、顔ごと向き合ったときだけ（横目のまま笑うと、不気味に見える）
+      planSmile(!contactEyes && Math.random() < CONTACT.smile);
     }
   }
 
-  /** 微笑むなら、目が合って少ししてから笑い、笑っているあいだは目を離さない */
+  let contactStart = 0;
+  /** 微笑むなら、しばらく見つめてから笑う。微笑みが薄れるまで目を離さない（SMILE_FLOW） */
   function planSmile(yes) {
     smileAt = yes ? elapsed + CONTACT.smileAfter + Math.random() * 0.4 : Infinity;
-    if (yes) contactUntil = Math.max(contactUntil, smileAt + CONTACT.smileHold);
+    if (!yes) return;
+    contactUntil = Math.max(contactUntil, smileAt + SMILE_FLOW.gaze);
+    // 笑い終わるまでは、歩き出したり立ち上がったりしない。歩いていたら、立ち止まって相手のほうを向く
+    // （前は、笑いかけたところで道を曲がり、すぐ真顔でそっぽを向いて見えた）
+    smileStop = contactUntil;
+    if (state === 'idle' || state === 'sit') stateUntil = Math.max(stateUntil, clock + contactUntil - elapsed + 0.8);
   }
 
   /** 目を合わせているあいだ、実際の頭の向きと相手とのずれを測って、首の角度を少しずつ直す（骨が決まったあとに呼ぶ） */
@@ -1788,7 +1878,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _headAt = new THREE.Vector3();
   const _headQuat = new THREE.Quaternion();
   function trimAim(dt) {
-    if (!(contact || attend) || gaze > 0.45 || !bones.head || !camera) {
+    if (!((contact && !contactEyes) || (attend && steady)) || gaze > 0.45 || !bones.head || !camera) {
       const keep = Math.max(0, 1 - dt * 1.5);
       aimYaw *= keep;
       aimPitch *= keep;
@@ -1797,7 +1887,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     bones.head.updateWorldMatrix(true, false);
     bones.head.getWorldQuaternion(_headQuat);
     _headDir.set(0, 0, 1).applyQuaternion(_headQuat);
-    _headAt.copy(vrm.lookAt?.offsetFromHeadBone ?? _headAt.set(0, 0.06, 0)).applyMatrix4(bones.head.matrixWorld);
+    _headAt.copy(eyeMid).applyMatrix4(bones.head.matrixWorld);
     camera.getWorldPosition(_gazeAt).sub(_headAt);
     const k = Math.min(1, dt * 2.5);
     const flat = Math.max(0.05, Math.hypot(_gazeAt.x, _gazeAt.z));
@@ -1816,7 +1906,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const heldByMe = data?.heldBy === 'character';
     // キャッチボール中は、相手が手に持っている球ではなく相手の顔を見る
     const heldByOther = Boolean(data?.held && !heldByMe);
-    const interested = Boolean(data && !heldByMe && (focus || (heldByOther && !attend) || (!data.held && speed > 0.6)));
+    // 遊びの側が「相手の顔を見る」と言っているときも、見つめ続けない。ときどき目を合わせる（updateContact）
+    const atFace = Boolean(watched && camera && !data?.velocity && camera.getWorldPosition(_gazeAt).distanceToSquared(watched.getWorldPosition(_lookLocal)) < 0.2);
+    const interested = Boolean(data && !atFace && !heldByMe && (focus || (heldByOther && !attend) || (!data.held && speed > 0.6)));
     gaze += ((interested ? 1 : 0) - gaze) * Math.min(1, dt * (interested ? 7 : 1.1));
 
     // --- 目標の向きを決める -----------------------------------------------
@@ -1850,15 +1942,25 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const inward = angleDelta(Math.atan2(ROOM_CENTER.x - group.position.x, ROOM_CENTER.y - group.position.z), yaw);
       baseYaw = Math.max(-0.62, Math.min(0.62, inward * 0.5)) + idleYaw * 0.55 + driftYaw;
     }
+    let toYaw = 0;
+    let toPitch = 0;
     if (camera) {
       camera.getWorldPosition(_gazeAt);
-      updateContact(
-        angleDelta(Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z), yaw),
-        Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z),
-      );
+      const flat = Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z);
+      toYaw = angleDelta(Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z), yaw);
+      toPitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, flat));
+      updateContact(toYaw, flat, toPitch);
+      if (approach) {
+        baseYaw = toYaw - Math.sign(toYaw - lookYaw) * 0.26;
+        basePitch = Math.max(toPitch - 0.12, Math.min(toPitch + 0.12, basePitch));
+      }
     }
-    const facing = Boolean(camera && (attend || contact));
-    if (facing) {
+    const facing = Boolean(camera && ((attend && steady) || contact));
+    if (facing && contactEyes && !(attend && steady)) {
+      // 目だけで見る：首はいまの向きのまま。体が動いて目が届かなくなるぶんだけ付いていく
+      baseYaw = Math.max(toYaw - CONTACT.eyeYaw, Math.min(toYaw + CONTACT.eyeYaw, lookYaw));
+      basePitch = Math.max(toPitch - CONTACT.eyePitch, Math.min(toPitch + CONTACT.eyePitch, lookPitch));
+    } else if (facing) {
       const dx = _gazeAt.x - group.position.x;
       const dz = _gazeAt.z - group.position.z;
       baseYaw = angleDelta(Math.atan2(dx, dz), yaw) + driftYaw * 0.3 + aimYaw;
@@ -1903,6 +2005,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         if (group.parent) group.parent.localToWorld(_lookLocal);
       }
       group.worldToLocal(_lookLocal);
+      _lookLocal.y -= eyeDrop * Math.hypot(_lookLocal.x, _lookLocal.z);
       lookPoint.position.lerp(_lookLocal, Math.min(1, dt * 16));
       vrm.lookAt.target = lookPoint;
     }
@@ -1953,18 +2056,32 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       tiltWant = (step.tilt ?? 0) * reaction.strength;
       nodWant = (step.nod ?? 0) * reaction.strength;
     }
-    // 目が合ったときの微笑み：ふわっと浮かんで、目を離したあと、ゆっくり消える
-    const smiling = contact && elapsed > smileAt && !want;
-    smileNow += ((smiling ? 1 : 0) - smileNow) * Math.min(1, dt * (smiling ? 3.2 : 1.4));
-    if (smiling) { tiltWant = 0.05; nodWant = 0.02; }
+    // セリフなどで笑ったあとは、微笑みを少し残してから、ふつうの顔へ戻る
+    if (want) { laughed = (want.happy ?? 0) > 0.3; glowUntil = 0; } else if (laughed) { laughed = false; glowUntil = elapsed + AFTERGLOW.seconds; }
+    // 目が合ったときの笑い（SMILE_FLOW）。途中で目が離れたら、にっこりを先に、微笑みはゆっくり消す
+    const smiling = contact && !contactEyes && elapsed > smileAt && !want;
+    const at = elapsed - smileAt;
+    const glow = elapsed < glowUntil ? AFTERGLOW.amount : 0;
+    const F = SMILE_FLOW;
+    const softWant = smiling ? Math.max(glow, smoothstep(...F.soft, at) * (1 - smoothstep(...F.fade, at))) : glow;
+    const grinWant = smiling ? smoothstep(...F.grin, at) * (1 - smoothstep(...F.back, at)) : 0;
+    smileNow += (softWant - smileNow) * Math.min(1, dt * (want ? 2.6 : smiling || glow ? 8 : 1.1));
+    grinNow += (grinWant - grinNow) * Math.min(1, dt * (smiling ? 8 : 2));
+    const smileOf = (name) => { const a = SMILE_FACE[name] ?? 0; return (a + ((GRIN_FACE[name] ?? 0) - a) * grinNow) * smileNow; };
+    if (smiling && smileNow > 0.4) { tiltWant = 0.05; nodWant = 0.02; }
     // 口は速く動かす（1 拍 0.13 秒ほど）。表情ほどなめらかにするとぼやける
     for (const name of MOUTH_SHAPES) {
       mouthNow[name] += (mouthWant[name] - mouthNow[name]) * Math.min(1, dt * 22);
     }
+    // 場面の顔つきは、リアクションも微笑みも寝てもいないときだけ
+    const calm = want ? 0 : (1 - smileNow) * (1 - napAmount);
+    // おどろいた口はもう開いているので、しゃべる口の形を重ねすぎない（あごが外れたように開く）
+    const jaw = 1 - 0.75 * Math.min(1, faceNow.surprised);
     for (const name of REACTION_FACES) {
-      const target = (want?.[name] ?? 0) * (reaction?.strength ?? 1);
-      faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? 9 : 2.4));
-      expressions.setValue(name, Math.max(faceNow[name], mouthNow[name] ?? 0, (SMILE_FACE[name] ?? 0) * smileNow));
+      const target = want ? (want[name] ?? 0) * (reaction?.strength ?? 1) : (mood?.[name] ?? 0) * calm;
+      faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? (want ? 9 : 2) : 2.4));
+      const awake = name === 'surprised' || name === 'angry' || name === 'sad' ? 1 - napAmount : 1;
+      expressions.setValue(name, Math.max(faceNow[name] * awake, (mouthNow[name] ?? 0) * jaw, smileOf(name)));
     }
     tiltNow += (tiltWant - tiltNow) * Math.min(1, dt * 5);
     nodNow += (nodWant - nodNow) * Math.min(1, dt * 5);
@@ -1973,13 +2090,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.head.rotation.x += nodNow;
     }
     // 目を細めた笑顔（happy）にまばたきを重ねると潰れすぎる
-    const smile = Math.max(faceNow.happy, SMILE_FACE.happy * smileNow);
+    const smile = Math.max(faceNow.happy, smileOf('happy'));
     // 笑っている目（細めた目）に、まばたきを重ねると目が潰れすぎる
     const open = 1 - Math.min(1, smile * 1.4);
     // 眠っているあいだは目を閉じ、表情を少しゆるめる
     const shut = Math.max((blink <= 1 ? blink : 2 - blink) * open, napAmount);
     expressions.setValue('blink', shut);
-    expressions.setValue('relaxed', Math.max(faceNow.relaxed, SMILE_FACE.relaxed * smileNow, napAmount * 0.35));
+    expressions.setValue('relaxed', Math.max(faceNow.relaxed, smileOf('relaxed'), napAmount * 0.35));
   }
 
   /**
@@ -2523,7 +2640,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       let hi = bend;
       set(lo);
       if (soleY(side) < footFloor) continue;
-      for (let i = 0; i < 10; i++) {
+      // 10 回では刻みが 0.4mm ほど残り、上下するゴンドラの中で足が細かく震えた
+      for (let i = 0; i < 20; i++) {
         const mid = (lo + hi) / 2;
         set(mid);
         if (soleY(side) >= footFloor) lo = mid; else hi = mid;
@@ -2681,9 +2799,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     /** 止まっているボールでも見続ける（拾いにいくとき） */
     setFocus(value) { focus = Boolean(value); },
     /** ボールを見ていないときは、相手（camera）の顔を見る */
-    setAttend(value) { attend = Boolean(value); },
+    /** 相手の顔を見る。steady なら見つめ続ける（キャッチボール）。でなければ、ときどき目を合わせる */
+    setAttend(value, { steady: keep = false } = {}) { attend = Boolean(value); steady = Boolean(keep); },
+    /** このあとすぐ、目を合わせる（届く所にいれば） */
+    glance() { contactNext = Math.min(contactNext, elapsed); },
     /** にっこり笑う（seconds 秒、strength 0..1） */
     smile(seconds = 2, strength = 1, kind = null) {
+      // セリフに合わせた気持ち（emote）を出した直後は、ただの笑顔で上書きしない
+      if (!kind && reaction?.feeling && elapsed < reaction.until && elapsed - reaction.start < 0.5) return;
       // 前回と違う笑い方を選ぶ（kind を渡せばそれ）
       let name = kind;
       if (!name) {
@@ -2693,6 +2816,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       lastReaction = name;
       reaction = { recipe: REACTIONS[name], start: elapsed, until: elapsed + seconds, strength, name };
     },
+    /** 気持ちを顔に出す（emotions.js の FEELINGS の名前。seconds 秒、strength 0..1） */
+    emote(name, seconds = 2.6, strength = 1) {
+      const recipe = FEELINGS[name];
+      if (recipe) reaction = { recipe, start: elapsed, until: elapsed + seconds, strength, name, feeling: true };
+    },
+    /** 場面の顔つき（{ 表情: 重み }）。null でふだんの顔 */
+    setMood(face) { mood = face ?? null; },
     /** 口の形を入れる（{ aa, ih, ou, ee, oh }、0..1）。null で閉じる */
     setMouth(shape) {
       for (const name of MOUTH_SHAPES) mouthWant[name] = shape?.[name] ?? 0;
@@ -2713,6 +2843,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       gripSide.left = gripSide.right = null;
     },
     /** 座っているとき、足の裏をこの高さより下へ下ろさない（地面なら 0。null でやめる） */
+    /** 低い台の高さを返す関数（(x, z) => m） */
+    setFloorAt(fn) { floorAt = fn; },
     setFootFloor(y) { footFloor = y ?? null; },
     /** 投球の体幹・脚の姿勢。null で解除 */
     setThrowPose(pose) { throwPose = pose; },
@@ -2936,6 +3068,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     get eyeContact() { return contact; },
     /** 検証用。微笑みの濃さ（0..1） */
     get smiling() { return smileNow; },
+    /** 検証用。にっこり笑っている濃さ（0..1） */
+    get grinning() { return grinNow; },
+    /** 検証用。目だけで見ているか */
+    get eyesOnly() { return contact && contactEyes; },
     route: ROUTE,
     seats: SEATS,
   };

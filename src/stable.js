@@ -178,7 +178,7 @@ export function createStable() {
   group.add(water);
 
   // 左の馬房の白い馬（戸の上から顔を出す）
-  const pony = createHorseModel({ coat: 0xdcd8d0, dark: 0x8d8780, blaze: false, saddle: false });
+  const pony = createHorseModel({ coat: 0xc9c5bd, dark: 0x77716b, blaze: false, saddle: false, real: true });
   pony.root.position.set(S.minX + stallW * 0.5, 0, S.maxZ - 1.8);
   group.add(pony.root);
   let time = 0;

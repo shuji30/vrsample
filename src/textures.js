@@ -175,7 +175,7 @@ function bake(size, shade, normalStrength) {
 function oakFloor(size) {
   const ROWS = 16;          // 2m / 16 = 12.5cm 幅の板
   const JOINTS = 2;         // 1 行あたり 2 枚 = 板長 1m
-  const BEVEL = 0.004 / 2;  // 4mm の面取りを UV に換算
+  const BEVEL = 0.0022 / 2; // 2.2mm の面取りを UV に換算（4mm では目地が太い線になり、床だけが目立った。計画書 5-1）
   const AO_WIDTH = BEVEL * 4;
 
   return bake(size, (u, v, out) => {
@@ -214,12 +214,12 @@ function oakFloor(size) {
 
     // 目地は暗く落とす
     const joint = smoothstep(0, BEVEL, edge);
-    out.r *= 0.55 + joint * 0.45;
-    out.g *= 0.55 + joint * 0.45;
-    out.b *= 0.55 + joint * 0.45;
+    out.r *= 0.66 + joint * 0.34;
+    out.g *= 0.66 + joint * 0.34;
+    out.b *= 0.66 + joint * 0.34;
 
     out.h = joint * 0.85 + (1 - figure) * 0.10 + pores * 0.05;
-    out.ao = 0.55 + smoothstep(0, AO_WIDTH, edge) * 0.45;
+    out.ao = 0.75 + smoothstep(0, AO_WIDTH, edge) * 0.25;
     // サテン塗装。木目の導管は少しだけ荒れる
     out.rough = clamp01(0.45 + figure * 0.08 + pores * 0.05 + (1 - joint) * 0.25);
     out.metal = 0;

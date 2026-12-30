@@ -590,6 +590,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       speed: vehicle.speed,
       maxSpeed: spec.maxSpeed,
       onCurb,
+      feel: vehicle.steerFeel ?? 1,
       onGrass: vehicle.state.onGrass,
       rpm,
       driving: input.kind === 'wheel',

@@ -174,8 +174,8 @@ function makeGarage() {
 export function createRoad() {
   const group = new THREE.Group();
   group.name = 'road';
-  const accessMat = new THREE.MeshStandardMaterial({ map: roadTexture(2), roughness: 0.9 });
-  const hwyMat = new THREE.MeshStandardMaterial({ map: roadTexture(4), roughness: 0.9 });
+  const accessMat = new THREE.MeshStandardMaterial({ map: roadTexture(2), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  const hwyMat = new THREE.MeshStandardMaterial({ map: roadTexture(4), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   const halfA = (i) => accessHalf(i);
   group.add(ribbon(accessPts, accessTan, halfA, false, accessMat, 0.03));
   group.add(ribbon(loopPts, loopTan, () => HWY_HALF, true, hwyMat, 0.02));

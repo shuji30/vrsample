@@ -13,7 +13,7 @@ NAME = sys.argv[sys.argv.index("--")+1]
 # skin：肌の材質 / hair：髪の材質と、横 1 枚ぶんの毛の筋の本数の倍率 / strands：殻の髪に毛束を重ねる範囲（画像の横・縦。縦は上が根もと）
 # cheek：ほおの赤みの足し方（もとの化粧が濃い子は弱く） / lip：唇の粗さ
 CFG = {
-    "onepiece": dict(bend=(.040, .022), head=(.04, .07, .06, .03), iron=(.60, .12, .01, .15), strip=True, ear=(.0050, 1.10), earc=(-.009, -.073), streak=.13, skin=("X_Skin", "X_Face"), hair={"X_Hair_M": 1.0}, lips={"X_Lips": 0.38}, cheek=0.35, blush=0.6, slim=0.24,
+    "onepiece": dict(bend=(.040, .022), head=(.04, .07, .06, -.228), iron=(.60, .12, .01, .15), strip=True, ear=(.0050, 1.10), earc=(-.009, -.073), streak=.13, skin=("X_Skin", "X_Face"), hair={"X_Hair_M": 1.0}, lips={"X_Lips": 0.38}, cheek=0.35, blush=0.6, slim=0.24,
                      bob=dict(style="long", part=.023, line=74, vol=(.0085, .0015), brow_hair=(.255, .165, .120), over=["X_Dress_M"], mat="X_Hair_M", color=(.335, .245, .195)),
                      face=dict(jaw=.20, temple=.24, all=0.88, back=.095, brow=(.0080, .20), brow_out=.0100), iris=(1.10, None)),
     "onepiece2": dict(fingers="onepiece", shoulder=.022, tuck=0, ear=(.0070, 1.15), skin=("X_Skin", "X_Face"), hair={"X_Hair_M": 1.0}, lips={"X_Lips": 0.38}, cheek=0.0, blush=0.45, slim=0.13, wisp=(0.212, 1.0),

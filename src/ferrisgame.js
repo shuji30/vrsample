@@ -79,6 +79,8 @@ export function createFerrisGame({ character, ferris, voice = null }) {
     state = 'toBoard';
   }
 
+  let lookFor = 6;        // 窓の外を見ている残り時間（負なら、向かいを見ている）
+  let glanced = false;
   let pathBest = Infinity;
   let pathStuck = 0;
   function followPath(dt) {
@@ -155,9 +157,12 @@ export function createFerrisGame({ character, ferris, voice = null }) {
         body.setFootFloor(ferris.girlFloorY());
         handsOnLap();
         const p = ferris.progress;
-        // 下のほうでは向かいのプレイヤーを、上のほうでは横の窓の外（東。公園と家のほう）を見る。
-        // てっぺんではまたプレイヤーを見る
-        const outside = p > 0.3 && p < 0.7 && !(p > 0.46 && p < 0.52);
+        // 乗っているあいだはほとんど窓の外を見て、ときどき（20 秒ほどに 1 回）向かいのプレイヤーと目を合わせる
+        lookFor -= dt;
+        if (lookFor < -4.5) lookFor = 15 + Math.random() * 10;
+        const outside = lookFor > 0;
+        if (!outside && !glanced) body.glance();
+        glanced = !outside;
         if (outside) {
           ferris.girlSeat(gaze.position);
           gaze.position.x += 20;
@@ -185,10 +190,10 @@ export function createFerrisGame({ character, ferris, voice = null }) {
         timer += dt;
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);
-        body.position.lerpVectors(from, board.setY(0), e);
+        body.position.lerpVectors(from, board, e);
         body.setSeat(1 - e, 'upright', { skirt: true });
         if (k > 0.3) { body.reachHands(null); body.setGrip(0); }
-        if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
+        if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = board.y; finish(); }
         break;
       }
       default:
@@ -201,7 +206,7 @@ export function createFerrisGame({ character, ferris, voice = null }) {
     if (state === 'off') return;
     ferris.girlBoard(board);
     // 降りたプレイヤー（side()：乗り場の東、z +0.4）とは 1.6m ほど離して、そちらを向かせる
-    body.position.set(board.x + 0.6, 0, board.z - 1.2);
+    body.position.set(board.x + 0.6, board.y, board.z - 1.2);
     body.setYaw(0);
     body.setSeat(0, 'upright');
     finish();

@@ -419,7 +419,7 @@ export function createWheelFFB({ bridge = null } = {}) {
    * 毎フレーム呼ぶ。
    * @param {{ angle: number, fullDegrees: number, speed: number, maxSpeed: number,
    *   onCurb: boolean, onGrass: boolean, rpm: number, driving: boolean }} t
-   *   angle はハンコンの角度（度、左が +）、rpm は 0..1
+   *   angle はハンコンの角度（度、左が +）、rpm は 0..1。feel は前輪の手ごたえ（0..1。滑ると軽くなる。省くと 1）
    */
   /**
    * デバイスブリッジ（ffb-bridge）へ送る。定数の力（センタリング・ハンドルを回す速さの重さ・衝突の反動）は c、
@@ -439,7 +439,7 @@ export function createWheelFFB({ bridge = null } = {}) {
       const sp = clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
       const k = 0.2 + 0.6 * sp;
       const rate = (t.angle - prevAngle) / Math.max(1e-3, dt) / 360;
-      c = -a * k - clamp(rate, -2, 2) * 0.04 + impulse;
+      c = -a * k * (t.feel ?? 1) - clamp(rate, -2, 2) * 0.04 + impulse;
       d = 0.05 + 0.2 * sp;
       if (t.onCurb) { r = 0.3; hz = 18; } else if (t.onGrass) { r = 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1); hz = 32; }
     }
@@ -473,7 +473,7 @@ export function createWheelFFB({ bridge = null } = {}) {
       const a = clamp(t.angle / Math.max(10, t.fullDegrees), -1.5, 1.5);
       const k = 0.2 + 0.6 * clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
       const rate = (t.angle - prevAngle) / Math.max(1e-3, dt) / 360;
-      force = -a * k - clamp(rate, -2, 2) * 0.08;
+      force = -a * k * (t.feel ?? 1) - clamp(rate, -2, 2) * 0.08;
       if (t.onCurb) force += Math.sin(time * Math.PI * 2 * 18) * 0.2;
       if (t.onGrass) force += (Math.random() - 0.5) * 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1);
       force += impulse;

@@ -860,6 +860,8 @@ function createBackdrop(tex, seed = 11) {
 
   const leaves = [];
   const trunks = [];
+  // 木と生け垣を置いた所（nature.js が Blender の木に入れ替えるときに使う）
+  const spots = { trees: [], hedges: [], old: [] };
   // ガレージから東へ出る取り付け道路（roaddata.js、z 3.4）の上とそのまわり（中心から 9m）には植えない（道の入口をふさがない）。
   // 乱数は置かない所でも同じだけ引く（ほかの木の位置が変わらないように）
   const onRoad = (x, z) => x > GARAGE.maxX - 1 && x < 40 && Math.abs(z - F40_PARK.z) < 9;
@@ -880,6 +882,7 @@ function createBackdrop(tex, seed = 11) {
       };
       if (!onRoad(leaf.x, leaf.z) && !atStairs(leaf.x, leaf.z, size)) {
         leaves.push(leaf);
+        spots.hedges.push({ x: leaf.x, z: leaf.z, size, along: from.x === to.x ? Math.PI / 2 : 0 });
         // こんもりさせる：まわりに、向きと傾きの違う小さめの板を足す（1 枚の板だと、横から見ると線になる）。
         // 足す分は別の乱数で決める（元の乱数の並びを変えると、ほかの木の位置が変わってしまう）
         for (let k = 0; k < 4; k++) {
@@ -903,6 +906,7 @@ function createBackdrop(tex, seed = 11) {
       const z = from.z + (to.z - from.z) * t + (rand() - 0.5) * 2.2;
       const h = 5 + rand() * 3.5;
       const skip = onRoad(x, z);
+      if (!skip) spots.trees.push({ x, z, h });
       if (!skip) trunks.push({ x, y: h * 0.275, z, sy: h * 0.55 });
       for (let k = 0; k < 3; k++) {
         const size = h * (0.5 + rand() * 0.2);
@@ -985,8 +989,9 @@ function createBackdrop(tex, seed = 11) {
   });
   trunkMesh.instanceMatrix.needsUpdate = true;
   group.add(trunkMesh);
+  spots.old.push(leafMesh, trunkMesh);
 
-  return group;
+  return { group, spots };
 }
 
 // --- 組み立て -------------------------------------------------------------
@@ -1350,6 +1355,8 @@ export function createPark(scene, tex) {
   const smallTree = createCrapeMyrtle(tex, { height: 3.2, trunks: 3, seed: 91 });
   smallTree.position.set(PARK.smallTree.x, 0, PARK.smallTree.z);
   smallTree.rotation.y = 1.1;
+  // Blender の木と入れ替わるので、部品をまとめない（merge.js）
+  tree.userData.mover = smallTree.userData.mover = true;
   group.add(smallTree);
 
   // Blender で作ったさるすべり（models/sarusuberi.glb。作り方は blender/sarusuberi/）が読めたら、上の 2 本と入れ替える。
@@ -1415,7 +1422,8 @@ export function createPark(scene, tex) {
   bench.rotation.y = PARK.bench.yaw;
   group.add(bench);
 
-  group.add(createBackdrop(tex));
+  const backdrop = createBackdrop(tex);
+  group.add(backdrop.group);
 
   // --- テニスコート ---------------------------------------------------------
   const court = createTennisCourt(tex);
@@ -1426,5 +1434,5 @@ export function createPark(scene, tex) {
   group.add(createKartCourse({ grass: lawn.material }));
   group.add(createBikeCourse());
 
-  return { group, sky, skyUniforms, hill, lawnMaterial: lawn.material, slopeMaterial: hill.groundMaterial };
+  return { group, sky, skyUniforms, hill, lawnMaterial: lawn.material, slopeMaterial: hill.groundMaterial, backdrop: backdrop.spots };
 }

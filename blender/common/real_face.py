@@ -344,7 +344,7 @@ def iron_plate(K):
         for _ in range(5 if sig else 1): M_ = np.zeros((n+3, n+3)); M_[:n, :n] = U(C, C)+np.diag(lam/w); M_[:n, n:] = Z; M_[n:, :n] = Z.T; so = np.linalg.solve(M_, np.r_[V, np.zeros((3, V.shape[1]))]); e = np.abs(V-U(C, C) @ so[:n]-Z @ so[n:])[:, 0]; w = np.where(pn, 6., np.maximum(1/(1+(e/(sig or 1))**2), .03)) if pn is not None else np.maximum(1/(1+(e/(sig or 1))**2), .03)
         return so[:n], so[n:], e
     L = .03*K; ctr = np.array([0, EC[1]-.03*K]); pl = {}
-    for k, (m, src, lam) in W.items():
+    for k, (m, src, lam) in [q for q in W.items() if q[1][2] is not None]:      # 強さが None の所は張り直さない
         m = m*vis; i = np.nonzero((m > 1e-3) | ((dl < .0009) & vis & ~behind & (k == "mouth")))[0]; g = np.nonzero(src & vis & top)[0]; g = g[np.unique(np.round(P[g, :2]/(.0014*K)).astype(int), axis=0, return_index=True)[1]]; pl[k] = (i, g, m[i][:, None], lam); print("iron", k, "verts", len(i), "from", len(g))
     def iron(S, N, D=None, LD=0., nm=""):                                                    # S：形、N：法線。D：表情の動き（横と縦の動きもならす）
         S, N = S.copy(), N.copy(); mx = 0
@@ -676,10 +676,20 @@ def unfold(PS, of_, Q, TD, hi, K):
 
 def add_crease(K):
     """毛 1 本ずつのまつ毛の子（肌が 2 つの部品に分かれている）にも、二重を細い帯で付ける。肌をつないで 1 つの部品と見なし、crease_strip に渡す"""
-    PS = [prims(q)[0][1] for q in CFG["skin"]]; cat = lambda f_: np.concatenate([np.ascontiguousarray(acc(f_(p))) for p in PS]); of_ = np.cumsum([0]+[J["accessors"][p["attributes"]["POSITION"]]["count"] for p in PS]); m_, like = next((m, p) for m, p in prims("LashStrand") if m["name"].startswith("X_LashStrands")); names = lambda m, p: m.get("extras", p.get("extras"))["targetNames"]; tn = names(*prims(CFG["skin"][0])[0]); a0 = PS[0]["attributes"]
+    PS = [prims(q)[0][1] for q in CFG["skin"]]; cat = lambda f_: np.concatenate([np.ascontiguousarray(acc(f_(p))) for p in PS]); of_ = np.cumsum([0]+[J["accessors"][p["attributes"]["POSITION"]]["count"] for p in PS]); m_, like = next(((m, p) for m, p in prims("LashStrand") if m["name"].startswith("X_LashStrands")), prims("LashStrand")[0]); names = lambda m, p: m.get("extras", p.get("extras"))["targetNames"]; tn = names(*prims(CFG["skin"][0])[0]); a0 = PS[0]["attributes"]
     it = PS[0]["indices"]; ix = np.concatenate([acc(p["indices"]).reshape(-1, 1).astype(int)+o for p, o in zip(PS, of_)]); assert ix.max() < np.iinfo(DT[J["accessors"][it]["componentType"]]).max
     sp = {"attributes": {k: add_acc(cat(lambda p: p["attributes"][k]), a0[k]) for k in ("POSITION", "NORMAL", "JOINTS_0", "WEIGHTS_0")}, "indices": add_acc(ix.astype(DT[J["accessors"][it]["componentType"]]), it), "targets": [{"POSITION": add_acc(cat(lambda p: p["targets"][tn.index(n)]["POSITION"]) if n in tn else np.zeros((of_[-1], 3), np.float32), a0["POSITION"])} for n in names(m_, like)]}
     lo, hi, _, _ = LID[1]; LOW["f"] = lambda u: lower_rim_f((lo+(hi-lo)*np.asarray(u))/K)*K+EC[1]; m_["primitives"].append(crease_strip(like, sp, acc(sp["attributes"]["POSITION"]).astype(float), {**like["attributes"], "TEXCOORD_0": a0["TEXCOORD_0"]}, m_, K))
+
+
+def shape_brow(x, y, h, color):
+    """眉の板を、決めた線に沿って並べ直す（ストリートの子）。額への置き直しは iron_plate がする。u：0 眉頭 〜 1 眉尻、v：0 上"""
+    K = EC[0]/.030
+    for _, p in prims("X_Brows_M"):
+        A = p["attributes"]; P = acc(A["POSITION"]).astype(float); uv = acc(A["TEXCOORD_0"]).astype(float); s = np.sign(P[:, 0]); ax = np.abs(P[:, 0]); u = (ax-ax.min())/np.ptp(ax); up = np.zeros(len(P), bool)
+        for a in np.unique(np.round(u, 3)): k = np.abs(u-a) < .002; up[k] = P[k, 1] > (P[k, 1].min()+P[k, 1].max())/2
+        c = np.polyfit([0, .62, 1], y, 2); mid = EC[1]+np.polyval(c, u)*K; P[:, 0] = s*(x[0]+(x[1]-x[0])*u)*K; P[:, 1] = mid+np.where(up, .5, -.5)*h*K; print("brow u", round(u.min(), 2), round(u.max(), 2), "upper", int(up.sum()), "of", len(P))
+        A["POSITION"] = add_acc(P.astype(np.float32), A["POSITION"], True); A["TEXCOORD_0"] = add_acc(np.c_[u, np.where(up, 0., 1.)].astype(np.float32), A["TEXCOORD_0"])
 
 
 def slim_back(k, side=0.04):

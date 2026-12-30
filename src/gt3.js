@@ -441,7 +441,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   }
 
   let locked = false;
-  function update(dt, input = {}) {
+  function update(dt, input = {}, _clamp = null, { fromSeat = false } = {}) {
     if (!road && !state.atCircuit) return;
     // スタートの合図のあいだは動かない（ブレーキを踏んだまま）
     const { steer = 0, shift: shiftReq = 0 } = input;
@@ -539,7 +539,10 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     const slope = Math.abs(v) > 0.5 ? Math.atan2(group.position.y - prevY, Math.abs(v) * dt) : 0;
     pitch += ((-slope - a * 0.004) - pitch) * Math.min(1, dt * 6);
     // 曲がるときは外へ少しだけ（左へ曲がると右へ）。バイクのように内へ倒れると逆で、大きいと揺れすぎる
-    roll += (THREE.MathUtils.clamp(lastLateralAcc * 0.0012, -0.03, 0.03) - roll) * Math.min(1, dt * 6);
+    // 運転席から見ているとき（VR・PC の運転席視点）は左右に傾けない。目は水平のままなので、傾けると、ハンドルを切るたびに
+    // 車内だけが左右に動いて見える。前後（ブレーキの沈み込み・坂）は残す
+    if (fromSeat) roll = 0;
+    else roll += (THREE.MathUtils.clamp(lastLateralAcc * 0.0012, -0.03, 0.03) - roll) * Math.min(1, dt * 6);
     group.rotation.set(0, state.yaw, 0);
     model.body.rotation.set(pitch, 0, roll);
     // 車輪

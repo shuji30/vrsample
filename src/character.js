@@ -70,6 +70,14 @@ const EXIT_NODE = 6;
 /** カートで座ったとき、スカートの前・横のボーンを下へ回す角度（ラジアン） */
 const SKIRT_DRAPE_FRONT = 1.3;
 const SKIRT_DRAPE_SIDE = 0.5;
+/** 揺れ骨が腿の子になっているスカート（実写寄りのニットの子）で、座ったとき前の布を腿の上へ下ろす角度 */
+const SKIRT_DRAPE_LAP = 0.8;
+/** そのスカートで、膝の上の手を布の上へ出すために上げる高さ（m） */
+const LAP_HAND_LIFT = 0.06;
+/** 膝の上の手のひら・前腕の中心を、布の表面からどれだけ離すか（m） */
+const LAP_CLEARANCE = 0.022;
+/** 布の高さを測るとき、1 コマで調べる頂点の数 */
+const LAP_VERTS_PER_FRAME = 700;
 
 /** 背もたれに預けて座るときの腰のソファローカル z（背もたれの前面は -0.22） */
 const LOUNGE_SEAT_Z = -0.11;
@@ -168,6 +176,23 @@ const CROSS_LEGS = {
   rightLowerLeg: [1.30, 0, 0],
   rightFoot: [0.35, 0, 0],
   leftUpperLeg: [-1.12, 0.05, -0.06],
+};
+
+/**
+ * 姿勢。首の骨が前へ倒れたモデルは、顔が前へ突き出て猫背に見える。首を neckTilt まで起こし、
+ * 胸を少し張る。顔の向きが上を向かないように、起こしたぶんは頭で戻す。
+ */
+const POSTURE = { neckTilt: 0.07, maxNeck: 0.30, spineSit: -0.05, chestSit: -0.07, chestStand: -0.05 };
+/** 姿勢をどれだけ起こすか。肩と首が出ていて猫背が目立つ花柄のワンピースの子は全部、ほかの子は控えめに */
+const postureStrength = (url) => (/girl-onepiece[.-]/.test(url ?? '') ? 1 : 0.4);
+
+/**
+ * 腿まで隠れるスカートの子の「足を組む」：腿を上げると布を突き抜けるので、膝はそろえたまま、
+ * 脛を同じ向きへ斜めに流す。
+ */
+const SLANT_LEGS = {
+  leftLowerLeg: [1.12, 0, 0.24],
+  rightLowerLeg: [1.12, 0, 0.24],
 };
 
 /**
@@ -507,6 +532,8 @@ function addRimLight(root, uniform) {
       };
       const key = material.customProgramCacheKey?.bind(material);
       material.customProgramCacheKey = () => `${key ? key() : ''}|girlRim`;
+      // 切りぬき（まつ毛・眉・毛先）のふちを、アンチエイリアスでなめらかにする
+      if (material.alphaTest > 0) material.alphaToCoverage = true;
       material.needsUpdate = true;
     }
   });
@@ -585,6 +612,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let straddle = 0;       // 細い板をまたいで脚を開く度合い（シーソー。setSeat の straddle）
   let legCross = 0;       // 足を組んでいる度合い（ふつうの座りのとき）
   let legCrossWant = 0;
+  let longSkirt = false;  // 腿の半分より下まで隠れるスカートか（読み込んだときに測る）
   let armCross = 0;       // 腕を組んでいる度合い
   let armCrossWant = 0;
   let fidgetAt = 0;       // 次に腕や足を組み替える時刻
@@ -822,6 +850,23 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         else if (hips < 0 && /hips/i.test(name)) hips = i;
       });
       if (hips < 0 || skirt.size === 0 || thigh.size === 0) return;
+      // Blender で作った女の子のスカートは、腿に強く付けて作ってある（すそで腿 0.96。揺れ骨は揺らすぶんだけ）。
+      // 腰へ移すと、揺れ骨の重さで後ろのすそが座面を突き抜けて垂れた。スカートの頂点の腿の重みが平均で大きいメッシュは、
+      // 腿に付けたままにする（座って腿を上げると、すそも腿といっしょに上がる）
+      let thighSum = 0;
+      let skirtVerts = 0;
+      for (let v = 0; v < index.count; v++) {
+        let onSkirt = false;
+        let t = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = weight.getComponent(v, k);
+          const b = index.getComponent(v, k);
+          if (w > 0.01 && skirt.has(b)) onSkirt = true;
+          if (thigh.has(b)) t += w;
+        }
+        if (onSkirt) { skirtVerts++; thighSum += t; }
+      }
+      if (skirtVerts > 0 && thighSum / skirtVerts > 0.25) return;
       // 元の（腿に乗る）重みも取っておく。カートのように腿を前へ出して座るときは、
       // こちらに戻すと裾が腿の上をおおう（skirtOnLegs）
       const original = { index: index.clone(), weight: weight.clone() };
@@ -867,6 +912,36 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     return moved;
   }
 
+  /** 左右の腿にまたがって付いた布が、腿の半分より下まであるか（ズボンやタイツは、左右にまたがらない） */
+  function hasLongSkirt() {
+    const left = vrm.humanoid?.getRawBoneNode('leftUpperLeg');
+    const right = vrm.humanoid?.getRawBoneNode('rightUpperLeg');
+    const knee = vrm.humanoid?.getRawBoneNode('leftLowerLeg');
+    if (!left || !right || !knee) return false;
+    group.updateMatrixWorld(true);
+    const p = new THREE.Vector3();
+    const half = (left.getWorldPosition(p).y + knee.getWorldPosition(p).y) / 2;
+    let n = 0;
+    vrm.scene.traverse((m) => {
+      if (!m.isSkinnedMesh || !m.skeleton) return;
+      const idx = m.geometry.attributes.skinIndex;
+      const wt = m.geometry.attributes.skinWeight;
+      const l = m.skeleton.bones.indexOf(left);
+      const r = m.skeleton.bones.indexOf(right);
+      if (!idx || !wt || l < 0 || r < 0) return;
+      for (let i = 0; i < idx.count; i++) {
+        let a = 0;
+        let b = 0;
+        for (let k = 0; k < 4; k++) {
+          const j = idx.getComponent(i, k);
+          if (j === l) a += wt.getComponent(i, k); else if (j === r) b += wt.getComponent(i, k);
+        }
+        if (a > 0.15 && b > 0.15 && m.getVertexPosition(i, p).applyMatrix4(m.matrixWorld).y < half) n++;
+      }
+    });
+    return n > 20;
+  }
+
   /**
    * 脚の寸法を、立ちポーズの実体から測る。
    *
@@ -876,6 +951,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * はじめた瞬間に靴がそのぶん床へめり込む。実際に一度これで沈めた。
    */
   function measureLegs() {
+    longSkirt = hasLongSkirt();
     const legTop = new THREE.Vector3();
     const ankle = new THREE.Vector3();
     group.updateMatrixWorld(true);
@@ -1006,6 +1082,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       .distanceTo(knee.getWorldPosition(new THREE.Vector3()));
   }
 
+  const posture = postureStrength(url);
+  let neckRaise = 0;      // 首を起こす角度（モデルごと。cacheBones で測る）
   /** 使うボーンを引いておく。正規化ボーンに角度を入れると vrm.update() が実体に流す */
   function cacheBones(humanoid) {
     if (!humanoid) return;
@@ -1019,6 +1097,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if (node) bones[name] = node;
     }
     if (!bones.chest) bones.chest = bones.upperChest;
+    // 首の骨の前への傾き（休止姿勢）。モデルごとに違うので測っておき、applyPosture で起こす
+    const tilt = bones.neck && bones.head ? Math.atan2(bones.head.position.z, bones.head.position.y) : 0;
+    neckRaise = Math.max(0, Math.min(POSTURE.maxNeck, tilt - POSTURE.neckTilt));
   }
 
   /** 指のボーンを引いておく。姿勢は毎フレーム applyFingers が入れる */
@@ -1394,7 +1475,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const up = SIT_POSE[name];
     for (let i = 0; i < 3; i++) {
       let v = up?.[i] ?? 0;
-      const cross = CROSS_LEGS[name];
+      const cross = (longSkirt ? SLANT_LEGS : CROSS_LEGS)[name];
       if (cross) v = lerp(v, cross[i], legCross);
       v = lerp(v, LOUNGE_POSE[name]?.[i] ?? 0, lounge);
       if (kartSeat > 0) v = lerp(v, KART_POSE[name]?.[i] ?? 0, kartSeat);
@@ -1847,6 +1928,22 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   /**
+   * 首を起こして胸を張る（POSTURE）。寝ているとき・泳いでいるときはしない。
+   * 乗り物や遊具では手の位置が決まっているので、胸は動かさず首だけ起こす
+   */
+  function applyPosture() {
+    const w = (1 - napAmount) * (1 - swimAmount) * posture;
+    if (w < 0.001 || !bones.neck || !bones.head) return;
+    const body = driver ? 0 : w * (1 - lounge) * (1 - bend);
+    const spine = POSTURE.spineSit * sitAmount * body;
+    const chest = lerp(POSTURE.chestStand, POSTURE.chestSit, sitAmount) * body;
+    if (bones.spine) bones.spine.rotation.x += spine;
+    if (bones.chest) bones.chest.rotation.x += chest;
+    bones.neck.rotation.x -= neckRaise * w;
+    bones.head.rotation.x += neckRaise * w - spine - chest;
+  }
+
+  /**
    * 投球の体幹と脚。throwing.js が決めた値をそのまま骨に入れる。
    *
    * 捻りは腰・背骨・胸に分ける（腰だけで回すと、脚ごと回って足が滑る）。
@@ -2105,6 +2202,70 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _seatB = new THREE.Vector3();
   const _poleL = new THREE.Vector3();
   const _poleR = new THREE.Vector3();
+  /**
+   * 膝の上の布（スカートや腿）の高さを測り、手がその上に出るのに要る高さを返す。
+   * ふくらんだスカート（白いワンピースの子）では、決め打ちの高さだと手首から先が布の中へ入ってしまう。
+   * 布の頂点は最初に一度だけ選ぶ。全部を 1 コマで測ると VR でカクつくので、LAP_VERTS_PER_FRAME 個ずつ測り、手はなめらかに動かす
+   */
+  let lapVerts = null;
+  let lapLiftWant = 0;
+  let lapLift = 0;
+  let lapSamples = null;   // 測っている途中の点（null なら次のコマで測り始める）
+  let lapCursor = 0;
+  let lapLastAt = 0;
+  const _lapP = new THREE.Vector3();
+  const _lapE = new THREE.Vector3();
+  function collectLapVerts() {
+    lapVerts = [];
+    vrm.scene.traverse((m) => {
+      if (!m.isSkinnedMesh || !m.skeleton) return;
+      const idx = m.geometry.attributes.skinIndex;
+      const wt = m.geometry.attributes.skinWeight;
+      if (!idx || !wt) return;
+      const lap = m.skeleton.bones.map((b) => /hips|upperleg|upper_leg|skirt/i.test(b?.name ?? ''));
+      const picked = new Set();      // 複数の材質の部品は、同じ頂点を共有していることがある
+      for (let i = 0; i < idx.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (lap[idx.getComponent(i, k)]) w += wt.getComponent(i, k);
+        if (w > 0.6) picked.add(i);
+      }
+      const list = [...picked];
+      const step = Math.max(1, Math.floor(list.length / 6000));
+      for (let i = 0; i < list.length; i += step) lapVerts.push([m, list[i]]);
+    });
+  }
+  function clothLift(targets) {
+    if (!lapVerts) collectLapVerts();
+    if (!lapSamples) {
+      // 手のひらと、そこからひじへ向かう前腕の上の点（t：0 手のひら 〜 1 ひじ）
+      lapSamples = [];
+      lapCursor = 0;
+      for (const [side, p] of targets) {
+        bones[`${side}LowerArm`].getWorldPosition(_lapE);
+        for (const t of [-0.12, 0, 0.2, 0.4]) lapSamples.push({ t, x: lerp(p.x, _lapE.x, t), y: lerp(p.y, _lapE.y, t), z: lerp(p.z, _lapE.z, t), top: -Infinity });
+      }
+    }
+    const end = Math.min(lapVerts.length, lapCursor + LAP_VERTS_PER_FRAME);
+    for (; lapCursor < end; lapCursor++) {
+      const [m, i] = lapVerts[lapCursor];
+      m.getVertexPosition(i, _lapP).applyMatrix4(m.matrixWorld);
+      for (const q of lapSamples) {
+        const dx = _lapP.x - q.x;
+        const dz = _lapP.z - q.z;
+        if (dx * dx + dz * dz < 0.03 * 0.03 && _lapP.y > q.top) q.top = _lapP.y;
+      }
+    }
+    if (lapCursor >= lapVerts.length) {
+      let want = 0;
+      for (const q of lapSamples) if (q.top > -Infinity) want = Math.max(want, (q.top + (q.t > 0 ? 0.6 : 1) * LAP_CLEARANCE - q.y) / (1 - Math.max(0, q.t)));
+      lapLiftWant = Math.min(want, 0.20);
+      lapSamples = null;
+    }
+    const dt = Math.min(0.1, Math.max(0, elapsed - lapLastAt));
+    lapLastAt = elapsed;
+    lapLift += (lapLiftWant - lapLift) * Math.min(1, dt * 6);
+    return lapLift;
+  }
   function applySeatedArms() {
     if (driver || sitAmount < 0.01) return false;
     const cross = armCross * (1 - lounge) * (1 - napAmount);
@@ -2121,6 +2282,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const lz = -Math.sin(yaw);
     const at = (base, f, l, u, out) => out.set(base.x + fx * f + lx * l, base.y + u, base.z + fz * f + lz * l);
 
+    // 布が腿の上に乗るスカートでは、手が布の下へ入らないように、布の厚みのぶん上へ置く
+    findDrapeBones();
+    const lift = lapSkirt ? LAP_HAND_LIFT + (longSkirt ? 0 : 0.03 * legCross) : 0;
     let left;
     let right;
     if (nap > cross && nap > belly) {
@@ -2139,15 +2303,15 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.hips.getWorldPosition(_a);
       // 手はそろえた腿の付け根の前に置く。短いスカートなので、低い目線からは
       // ここが見えてしまう（実際の人も手で押さえる位置）
-      left = at(_a, 0.22, 0.045, -0.01, _seatA);
-      right = at(_a, 0.23, -0.045, 0.0, _seatB);
+      left = at(_a, 0.22, 0.045, -0.01 + lift, _seatA);
+      right = at(_a, 0.23, -0.045, lift, _seatB);
       _poleL.set(lx, -0.8, lz);
       _poleR.set(-lx, -0.8, -lz);
     } else if (belly > cross) {
       // 下腹の上で手を重ねる（スカートの前を押さえる位置）
       bones.hips.getWorldPosition(_a);
-      left = at(_a, 0.24, 0.035, 0.0, _seatA);
-      right = at(_a, 0.25, -0.035, 0.02, _seatB);
+      left = at(_a, 0.24, 0.035, lift, _seatA);
+      right = at(_a, 0.25, -0.035, 0.02 + lift, _seatB);
       _poleL.set(lx, -0.8, lz);
       _poleR.set(-lx, -0.8, -lz);
     } else {
@@ -2157,6 +2321,16 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       right = at(_a, 0.19, 0.10, -0.06, _seatB);
       _poleL.set(lx + fx * 0.25, -0.5, lz + fz * 0.25);
       _poleR.set(-lx + fx * 0.25, -0.5, -lz + fz * 0.25);
+    }
+    if (Math.max(lap, belly) > Math.max(nap, cross)) {
+      left.y -= lift;
+      right.y -= lift;
+      // 布がふくらんでいるほど、手を膝のほうへ出す（腰の近くは布がいちばん高い）
+      const out = Math.min(0.12, lapLift * 1.2);
+      for (const p of [left, right]) { p.x += fx * out; p.z += fz * out; }
+      const up = Math.max(lift, clothLift([['left', left], ['right', right]]));
+      left.y += up;
+      right.y += up;
     }
     solveArm('left', left, w, _poleL.normalize());
     solveArm('right', right, w, _poleR.normalize());
@@ -2485,6 +2659,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     applyIdle(dt);
     applyGaze(dt);
     applyCrouch(dt);
+    applyPosture();
     applyThrow();
     applyFootFloor();
     applyArms(dt);
@@ -2508,7 +2683,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (sitAmount > 0.5 || settleSprings > 0) {
       if (settleSprings > 0) settleSprings--;
       vrm.springBoneManager?.reset?.();
-      if (kartSeat > 0 && sitAmount > 0.5) drapeSkirt();
+      if (sitAmount > 0.5) drapeSkirt();
     }
   }
 
@@ -2524,22 +2699,35 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _drapeLocal = new THREE.Vector3();
   const _drapeParent = new THREE.Quaternion();
   const _drapeQ = new THREE.Quaternion();
-  function drapeSkirt() {
+  let lapSkirt = false;   // 揺れ骨が腿の子のスカートか（座ったとき、布が腿の少し上に乗る）
+  function findDrapeBones() {
     if (!drapeBones) {
       drapeBones = [];
+      const thighs = ['leftUpperLeg', 'rightUpperLeg'].map((n) => vrm.humanoid?.getRawBoneNode(n)).filter(Boolean);
       for (const joint of vrm.springBoneManager?.joints ?? []) {
         const bone = joint.bone;
         // チェーンの根元（親がスカートのボーンでないもの）の、前と横
         if (!/skirt/i.test(bone.name) || /coat/i.test(bone.name) || /skirt/i.test(bone.parent?.name ?? '')) continue;
+        // 腿の子の揺れ骨は、腿といっしょに持ち上がって布が腿から浮く。座席の種類によらず、前だけを腿の上へ下ろす
+        if (thighs.includes(bone.parent)) {
+          lapSkirt = true;
+          if (/front/i.test(bone.name)) drapeBones.push({ bone, angle: SKIRT_DRAPE_LAP, lap: true });
+          continue;
+        }
         if (/front/i.test(bone.name)) drapeBones.push({ bone, angle: SKIRT_DRAPE_FRONT });
         else if (/side/i.test(bone.name)) drapeBones.push({ bone, angle: SKIRT_DRAPE_SIDE });
       }
     }
+    return drapeBones;
+  }
+  function drapeSkirt() {
+    findDrapeBones();
     _drapeAxis.set(Math.cos(yaw), 0, -Math.sin(yaw));   // 体の左（+X）。この軸まわりの + が前を下げる向き
-    for (const { bone, angle } of drapeBones) {
+    for (const { bone, angle, lap } of drapeBones) {
+      if (!lap && kartSeat <= 0) continue;
       bone.parent.updateWorldMatrix(true, false);
       bone.parent.getWorldQuaternion(_drapeParent).invert();
-      _drapeQ.setFromAxisAngle(_drapeLocal.copy(_drapeAxis).applyQuaternion(_drapeParent), angle);
+      _drapeQ.setFromAxisAngle(_drapeLocal.copy(_drapeAxis).applyQuaternion(_drapeParent), lap ? angle * Math.min(1, (sitAmount - 0.5) * 2) * (longSkirt ? 1 : 1 - legCross) : angle);
       bone.quaternion.premultiply(_drapeQ);
       bone.updateMatrix();
       bone.updateMatrixWorld(true);
@@ -2558,6 +2746,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
      */
     setRim(color, strength = 1) { rimWant.set(color).multiplyScalar(strength); },
     get vrm() { return vrm; },
+    /** 検証用。腿まで隠れるスカートの子か */
+    get longSkirt() { return longSkirt; },
     /** ライセンス表記用。読み込み前は null */
     get meta() { return vrm?.meta ?? null; },
     /** キャッチボールなど、外から体を動かすための窓口 */

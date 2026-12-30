@@ -545,9 +545,12 @@ export function createWorld(renderer, scene, {
     whaleFound = true;
     cruiserGame?.look(whaleSeenAt.set(x, y, z), 3.5);
   };
+  // クジラの音は、砂浜と海の上（高さ -12m より下）でだけ鳴らす。丘の上では、姿も見えないのに音だけ聞こえて不自然だった
+  const whaleAudible = () => Boolean(camera) && camera.getWorldPosition(whaleHearAt).y < -12;
+  const whaleHearAt = new THREE.Vector3();
   whales.onBlow = (x, y, z, strong) => {
     // 潮吹きの音（プシューッ）。遠くまで聞こえる（30m で半分）
-    soundAt(whaleSeenAt.set(x, y, z), 'whaleBlow', Math.min(1, strong), 30);
+    if (whaleAudible()) soundAt(whaleSeenAt.set(x, y, z), 'whaleBlow', Math.min(1, strong), 30);
     whaleWatch(x, y + 2.5, z, 'whaleBlow', 0.8);
   };
   whales.onFluke = (x, z) => whaleWatch(x, SEA_LEVEL + 2, z, 'whaleDive', 0.9);
@@ -588,7 +591,7 @@ export function createWorld(renderer, scene, {
   diver.onBreath = (kind) => impact.play(kind === 'in' ? 'regIn' : 'bubbles', 0.55);
   whales.onBreach = (x, y, z) => whaleWatch(x, y, z, 'whaleJump', 1);
   // 跳んだクジラが水に落ちる「ザバーン」（遠くまで聞こえる）
-  whales.onSplash = (x, y, z, strength) => soundAt(whaleSeenAt.set(x, y, z), 'whaleSplash', Math.min(1, strength), 40);
+  whales.onSplash = (x, y, z, strength) => { if (whaleAudible()) soundAt(whaleSeenAt.set(x, y, z), 'whaleSplash', Math.min(1, strength), 40); };
   let jetskiRidden = false;
   let jetskiWait = 0;
   const jetskiGame = camera ? createJetskiGame({ character, jetski, beach, voice, scene, playerHead: (out) => camera.getWorldPosition(out) }) : null;

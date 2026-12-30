@@ -1,6 +1,6 @@
 # 3 人目の女の子・ニットコーデ（Blender）
 
-`girl-knit.blend` は、`models/girl-knit.vrm` の元データです。
+`models/girl-knit.vrm` の元データは `girl-knit-real.blend`（下の「実写寄りのモデル」）です。`girl-knit.blend` は、その前のモデルの元データです。
 黒のハイネックニット、リボン柄のフレアスカート（ちょう結びのリボン付き）、白のインナー、黒のパンプス（ブロックヒール）。
 髪は黒のストレートで、眉ぎりのぱっつん前髪、長さは胸の上まで。
 
@@ -14,7 +14,27 @@
 | --- | --- |
 | `scripts/make_face_knit.py` | 体型（細め・ヒール・胸）、首・小顔・額、顔立ち、メイク、表情（笑顔・あいうえお）、髪（`make_hair_knit.py` を呼ぶ）、眉（`make_brows_knit.py` を呼ぶ） |
 | `scripts/make_outfit_knit.py` | 服と靴を作り、骨組みに付ける |
-| `scripts/export_vrm_knit.py` | VRM 1.0 で `export/girl-knit.vrm` に書き出す。できたものを `models/girl-knit.vrm` に写す |
+| `scripts/export_vrm_knit.py` | VRM 1.0 で `export/girl-knit.vrm` に書き出す（切り替え前のモデル。`models/` には写さない）。書き出しのときに、材質を 4 つにまとめ（`LIGHT`）、スカートの骨 6 本（`Skirt_*`）と揺れ物・コライダーを足す（.blend は変えない） |
+
+Blender を開かずに書き出すこともできる：
+`blender -b blender/girl-knit/girl-knit.blend --python-expr "exec(open(r'…/scripts/export_vrm_knit.py', encoding='utf-8').read())"`
 
 `make_hair_knit2.py`（横分けのウェーブ）は試作で、いまは使っていません。
 `export/` と `*.blend1` はリポジトリに入れません。
+
+## 実写寄りのモデル（2026-12-30 から標準）
+
+`girl-knit-real.blend` は、`girl-knit.blend` を写して実写寄りに直したものです。元のファイルは変えていません。書き出したものを `models/girl-knit.vrm` に写して使います。切り替え前のモデルは `export/girl-knit-before-real.vrm` に控えてあります（リポジトリには入らない）。
+顔の形は元のままです。眉を上げた量は `Girl_Brows` の `real_up` に残してあります。`girl-knit-real.blend` を開いて、この順に exec します。
+
+| ファイル | すること |
+| --- | --- |
+| `scripts/real_maps_knit.py` | 肌・目・髪の、色・凹凸・つやの画像を `export/real/` に作る（先に `export_vrm_knit.py` で作った `export/` の画像が要る） |
+| `scripts/set_body_real_knit.py` | 肩幅を片側 1.8cm ずつ狭め、胸の位置を 2.2cm 上げる（体・ニット・腕の骨）。胸の線は、頂点を毛先のすぐ下（高さ 1.27m）に置き、首からもおなかへもまっすぐつなぐ（寸法は `BOWL`。`depth` が張り出し）。流したら下の 2 つも流し直す |
+| `scripts/fit_back_hair_real_knit.py` | 髪に隠れる頭（後頭部・てっぺん）を少し小さくし（`custom-real-skull`。顔と耳は動かさない）、頭まわりの髪を細くし（肌から約 7mm）、後ろ髪を首から背中の線に沿わせる（すき間 9mm）。前の髪はニットのすぐ外側に置く。肩より下の髪は胸の骨にも付け、動いても体に入らないようにする |
+| `scripts/make_hair_strands_real_knit.py` | 髪に細い毛束（150 本）を重ねる。後ろ髪を直したら流し直す |
+| `scripts/export_vrm_knit_real.py` | `export/real/vrm/girl-knit-real.vrm` に書き出す。スカートの揺れ骨は左右の腿の子にする（腰の子だと、座ったとき腿が布を突き抜ける）。ゲーム側は `src/character.js` の `SKIRT_DRAPE_LAP`・`LAP_HAND_LIFT` が対になる。流したあと .blend は保存しない |
+
+書き出しは、VRM アドオン（VRM format）を入れてから、Blender を開かずにできます（約 1 分）：
+`blender -b --addons bl_ext.blender_org.vrm girl-knit-real.blend -P scripts/export_vrm_knit_real.py`
+、`blender/common/add_moods.py`（怒り・悲しみ）、`blender/common/slim_back_vrm.py`（後頭部を約 2cm 薄くする。割合 `.24`）の順に掛けたものが、いまの `models/girl-knit.vrm` です。

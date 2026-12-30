@@ -368,7 +368,8 @@ function makeSpout() {
       pos[i * 3 + 1] += vel[i * 3 + 1] * dt;
       pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
       if (pos[i * 3 + 1] < SEA_LEVEL - 0.2) { age[i] = life[i]; alpha[i] = 0; size[i] = 0; continue; }
-      const k = age[i] / life[i];
+      // 1 で止める。寿命をこえた瞬間は 1 より大きく、下の (1 - k) ** 1.8 が NaN になる（環境マップに焼き込まれると、世界が真っ黒になる）
+      const k = Math.min(1, age[i] / life[i]);
       size[i] = size0[i] * (1 + age[i] * 1.8);
       alpha[i] = alpha0[i] * Math.min(1, age[i] / 0.06) * (1 - k) ** 1.8;
     }

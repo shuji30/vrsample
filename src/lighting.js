@@ -25,6 +25,10 @@ import { THEMES, DEFAULT_THEME } from './themes.js';
  * 2 枚の大きさは揃える（PMREM の大きさが変わるとシェーダーを作り直し、入れ替えのたびにカクつく）。
  */
 
+// 壊れた値（NaN・無限大）を、どの素材からも出さない。海の照り返しなどが、浅い角度でまれに NaN を出す。画面では 1 画素の
+// 黒い点で済むが、環境マップに焼き込むと世界じゅうが真っ黒になる。isnan() は最適化で消されることがあるので、min / max で止める
+// （最初の素材をコンパイルする前に書き換える必要があるので、読み込んだときに行う）
+THREE.ShaderChunk.opaque_fragment += '\ngl_FragColor.rgb = min( max( gl_FragColor.rgb, vec3( 0.0 ) ), vec3( 1000.0 ) );\ngl_FragColor.a = min( max( gl_FragColor.a, 0.0 ), 1.0 );\n';
 const ENV_SIZE = 256;
 // 環境マップを撮る位置。人が立つあたりの目の高さ
 const ENV_PROBE = new THREE.Vector3(0, 1.5, -1.0);
@@ -122,6 +126,36 @@ export function createLighting(renderer, scene, {
   let inside = true;
 
   /**
+   * 焼いた環境マップに、壊れた値（NaN・無限大）が無いか。1 つでもあると、ぼかしで広がって、照らされた物が真っ黒になる。
+   * half float は、指数の 5 ビットがすべて 1 なら NaN か無限大。読み出しは時間帯を替えたときだけなので、重さは問題にならない
+   */
+  let envPixels = null;
+  function envIsClean(target) {
+    if (target.texture.type !== THREE.HalfFloatType) return true;
+    const { width, height } = target;
+    const size = width * height * 4;
+    if (envPixels?.length !== size) envPixels = new Uint16Array(size);
+    renderer.readRenderTargetPixels(target, 0, 0, width, height, envPixels);
+    for (let i = 0; i < size; i++) if ((envPixels[i] & 0x7c00) === 0x7c00) return false;
+    return true;
+  }
+
+  /**
+   * 1 枚焼いて検査する。壊れていたら、前の環境マップを当てずにもう一度だけ焼く。それでも壊れていたら null
+   * （呼ぶ側は、前の正常な 1 枚を使い続ける）
+   */
+  function bakeClean(from, far, position) {
+    for (const environmentMap of from ? [from, null] : [null]) {
+      scene.environment = environmentMap;
+      const target = pmrem.fromScene(scene, 0, 0.1, far, { size: ENV_SIZE, position });
+      if (envIsClean(target)) return target;
+      target.dispose();
+    }
+    console.warn('[vrsample] 環境マップに壊れた値が入ったので、前のものを使います');
+    return null;
+  }
+
+  /**
    * 部屋と外をキューブマップに焼き直して、環境マップにする。
    * 照明を変えたら呼ぶ。数フレームぶんのコストがかかるので毎フレームは不可。
    */
@@ -129,33 +163,31 @@ export function createLighting(renderer, scene, {
     // 切り分け用に丸ごと飛ばせるようにしておく（?safe）。
     // ここはキューブマップを 6 面ぶん描くので、環境によっては最初に疑う場所。
     if (!environment) return;
-    const previous = envTarget;
-    const previousOut = outdoorTarget;
-    // 室内用：前の室内用を当てたまま焼く（2 回まわすと 1 バウンスぶん間接光が乗る）。天球まで入るように far を大きく取る
-    scene.environment = envTarget?.texture ?? null;
-    envTarget = pmrem.fromScene(scene, 0, 0.1, 1000, { size: ENV_SIZE, position: ENV_PROBE });
-    // 屋外用：家（壁・屋根・ビリヤードの部屋）を隠して、空・丘・海・遠景だけを撮る
-    // 落とし穴：前の屋外用を当てて焼くと、一度 NaN が入ったら消えなくなる（海が映して次の屋外用へ持ち越す）。
-    // 屋外用は環境マップなしで焼く（空の明るさと直接の光だけ。外の物の照り返しは小さいので見た目は変わらない）
-    const hidden = outdoorHide().filter((o) => o && o.visible);
-    for (const o of hidden) o.visible = false;
     // 焼くあいだだけ素材を替える物（海：遠くの海面を光の計算つきで描くと、ところどころ NaN の画素が出て、
-    // PMREM のぼかしで環境マップ全体に広がる。光を使わない素材にし、色はテーマから決める（tint）
+    // PMREM のぼかしで環境マップ全体に広がる。光を使わない素材にし、色はテーマから決める（tint）。
+    // 室内用でも替える：窓の外の海の NaN が入り、次の室内用へも持ち越して、真っ黒のまま戻らなくなっていた
     const swapped = outdoorSwap.map(([o]) => [o, o.material]);
     for (const [o, m, tint] of outdoorSwap) { if (tint) tint(m, THEMES[currentTheme ?? DEFAULT_THEME]); o.material = m; }
-    scene.environment = null;
+    const hidden = [];
+    let room = null;
+    let outdoor = null;
     try {
-      outdoorTarget = pmrem.fromScene(scene, 0, 0.1, 3000, { size: ENV_SIZE, position: OUTDOOR_PROBE });
+      // 室内用：前の室内用を当てたまま焼く（2 回まわすと 1 バウンスぶん間接光が乗る）。天球まで入るように far を大きく取る
+      room = bakeClean(envTarget?.texture ?? null, 1000, ENV_PROBE);
+      // 屋外用：家（壁・屋根・ビリヤードの部屋）を隠して、空・丘・海・遠景だけを撮る。
+      // 環境マップなしで焼く（空の明るさと直接の光だけ。外の物の照り返しは小さいので見た目は変わらない）
+      hidden.push(...outdoorHide().filter((o) => o && o.visible));
+      for (const o of hidden) o.visible = false;
+      outdoor = bakeClean(null, 3000, OUTDOOR_PROBE);
     } finally {
       for (const o of hidden) o.visible = true;
       for (const [o, m] of swapped) o.material = m;
     }
-    for (const m of outdoorMaterials) { m.envMap = outdoorTarget.texture; m.needsUpdate = true; }
-    scene.environment = (inside ? envTarget : outdoorTarget).texture;
-    if (previous) previous.dispose();
-    if (previousOut) previousOut.dispose();
+    if (room) { envTarget?.dispose(); envTarget = room; }
+    if (outdoor) { outdoorTarget?.dispose(); outdoorTarget = outdoor; }
+    for (const m of outdoorMaterials) { m.envMap = outdoorTarget?.texture ?? null; m.needsUpdate = true; }
+    scene.environment = (inside ? envTarget : outdoorTarget)?.texture ?? null;
   }
-
   /** プレイヤー（カメラ）が家の中にいるか。中なら室内用、外なら屋外用の環境マップにする */
   function setInside(value) {
     if (value === inside) return;

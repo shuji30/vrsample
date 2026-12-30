@@ -560,7 +560,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     const { spec, track } = specOf(vehicle);
     const before = vehicle.speed;
     // 4 つめは、手で持つ物（釣り竿など）のための VR の手
-    vehicle.update(dt, input, clampKart, { xr: renderer.xr.isPresenting, controllers: player.controllers });
+    // fromSeat：運転席から見ている（VR はいつも。PC は運転席視点のとき）。GT3・F40 は、このあいだ車体を左右に傾けない
+    vehicle.update(dt, input, clampKart, { xr: renderer.xr.isPresenting, fromSeat: renderer.xr.isPresenting || view === 'first', controllers: player.controllers });
     // 壁に当たって急に止まった
     const drop = before - vehicle.speed;
     if (drop > 1.2) ffb.bump(Math.min(1, drop / 5), -vehicle.state.steer || 1);

@@ -984,12 +984,12 @@ VRM 1.0 モデル）です。リポジトリで唯一のバイナリアセット
 
 女の子の見た目は、説明画面（I キー）の「女の子の見た目」で 6 つから選べます（`src/girlchoice.js`）。
 `models/girl-swim.vrm`（水着コーデ）と `models/girl-street.vrm`（ストリートコーデ）は、Blender で作った自前の
-モデルです（VRM 1.0・各 7.5MB ほど。元データと作り方は vrgame2 の `blender/girl/`）。
+モデルです（VRM 1.0・水着 8MB・ストリート 11MB ほど。元データと作り方は vrgame2 の `blender/girl/`。実写寄りの仕上げは `blender/common/real_vrm.py`）。
 `models/girl-knit.vrm`（ニットコーデ。黒のハイネックニットとリボン柄のフレアスカート、ぱっつん前髪の黒髪ロング）も
-Blender で作った自前のモデルです（VRM 1.0・6MB ほど。元データと作り方は `blender/girl-knit/`）。
+Blender で作った自前のモデルです（VRM 1.0・15MB ほど。元データと作り方は `blender/girl-knit/`）。
 `models/girl-onepiece.vrm`（ワンピースコーデ。黒地に花柄のジャカードのワンピース、薄い前髪のゆるふわセミロングボブ）も
-Blender で作った自前のモデルです（VRM 1.0・9MB ほど。元データと作り方は `blender/girl-onepiece/`）。
-`models/girl-onepiece2.vrm`（ワンピースコーデ 2。白いレースのワンピース、昭和のアイドル風の顔と、前髪の厚い丸いボブの黒髪）は、ワンピースコーデを写して作った 5 人目です（VRM 1.0・31MB ほど。元データと作り方は `blender/girl-onepiece2/`）。選ぶとページを読み込み直します。
+Blender で作った自前のモデルです（VRM 1.0・14MB ほど。元データと作り方は `blender/girl-onepiece/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。
+`models/girl-onepiece2.vrm`（ワンピースコーデ 2。白いレースのワンピース、頭頂からふくらみ、横が後ろへ流れる 80 年代風のレイヤーの髪）は、ワンピースコーデを写して作った 5 人目です（VRM 1.0・18MB ほど。元データと作り方は `blender/girl-onepiece2/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。選ぶとページを読み込み直します。
 
 別のモデルを試すときは `models/` に置いて URL で差し替えられます。
 

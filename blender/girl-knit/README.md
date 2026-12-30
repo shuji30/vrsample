@@ -54,7 +54,7 @@ Blender を開かずに書き出すこともできる：
 
 ## 鼻・まぶた・口の仕上げ（2026-12-31）
 
-上のモデルに `refine_face.py` と `slim_vrm.py` を続けて掛けたものが、いまの `models/girl-knit.vrm`（11.6MB）です。`<途中.vrm>` は途中のファイルです。
+上のモデルに `refine_face.py` と `slim_vrm.py` を続けて掛けたものが、次の「顔立ちと前髪の仕上げ」の元（`export/girl-knit-before-glam.vrm`）です。`<途中.vrm>` は途中のファイルです。
 ```
 python -I blender/common/refine_face.py knit blender/girl-knit/export/girl-knit-before-nose.vrm <途中.vrm>
 python -I blender/common/slim_vrm.py <途中.vrm> <出力.vrm>
@@ -64,3 +64,20 @@ python -I blender/common/slim_vrm.py <途中.vrm> <出力.vrm>
 - 直した所：横顔で出ていたまぶた、広く見えた額の横、鼻先・小鼻・鼻の穴、口角の外のしわ、唇の輪郭。
 - 値は `refine_face.py` の先頭の `K` にまとめてある。
 - `fix_eye_weights.py` は、この子には使わない（目玉がまつ毛と同じ材質 `X_EyeLash_M` に入っていて、目が動かなくなる）。
+
+## 顔立ち・髪・頭の大きさの仕上げ（2026-12-31）
+
+上のモデルに、次の 4 つを順に掛けたものが、いまの `models/girl-knit.vrm`（約 13MB）です。
+```
+python -I blender/girl-knit/scripts/glam_knit.py blender/girl-knit/export/girl-knit-before-glam.vrm <途中1.vrm>
+python -I blender/girl-knit/scripts/hair_long_knit.py <途中1.vrm> <途中2.vrm>
+python -I blender/girl-knit/scripts/head_knit.py <途中2.vrm> <途中3.vrm>
+python -I blender/common/slim_vrm.py <途中3.vrm> <出力.vrm>
+```
+
+- 元は必ず控え `export/girl-knit-before-glam.vrm` を使う。
+- `glam_knit.py`：目の大きさ・目頭・目尻・黒目・まつ毛・二重の線、目から口までの長さ、頬とあご、前髪、眉、唇と目元の色。値は先頭の `K`。
+- `hair_long_knit.py`：まっすぐな長い髪。頬に沿わせて輪郭を隠し、胸の下まで伸ばす。色は濃い茶。毛先の高さは `BOTTOM`、頬へかぶせる量は `INNER`。
+- `head_knit.py`：7.5 頭身にする（直す前は約 9.7 頭身。頭を 1.35 倍）。身長は靴を含めて測る。
+- 眉は前髪のすぐ下に見える。驚きのときは上がって前髪に隠れる。
+- 三角形は約 7.5 万、材質は 8 つ（目安は 5 万・5 つ）。減らすときは `hair_long_knit.py` の `N_SIDE`・`N_BACK` を下げる。

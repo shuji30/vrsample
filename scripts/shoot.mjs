@@ -106,7 +106,7 @@ async function main() {
     const stats = {};
     for (const [name, position, target, shadow] of shots) {
       const r = await ev(`(async () => { const v = __vrsample; const C = window.__cam; const L = v.world.lighting;
-        C.position.set(${position}); C.lookAt(${target}); C.updateMatrixWorld(true);
+        C.position.set(${position}); C.lookAt(${target}); C.updateMatrixWorld(true); v.scene.traverse((o) => { if (o.name === 'belowCliff') { const on = C.position.y < -8 || C.position.y > 12 || C.position.z < -31; o.visible = on; for (const part of o.userData.parts ?? []) part.visible = on; } });   /* 崖の下の物は、目が丘の上にあると隠れる（world.js の updateBelowCliff）。撮る場所に合わせる */
         L.setInside(${name.startsWith('room')}); ${shadow ? `L.setShadowFocus(${shadow});` : `L.setShadowFocus(${name.startsWith('room') || name === 'house' ? '0, -3' : `${(position[0] + target[0]) / 2}, ${(position[2] + target[2]) / 2}`});`}
         const old = v.renderer.info.autoReset; v.renderer.render(v.scene, C); v.renderer.info.autoReset = false; v.renderer.info.reset(); v.renderer.shadowMap.needsUpdate = true;   /* 影のぶんも必ず数える */
         const t = performance.now(); v.renderer.render(v.scene, C); const gl = v.renderer.getContext(); const px = new Uint8Array(4 * 1264 * 176); gl.readPixels(0, 0, 1264, 176, gl.RGBA, gl.UNSIGNED_BYTE, px); const ms = performance.now() - t;

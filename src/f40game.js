@@ -115,7 +115,7 @@ export function createF40Game({ character, car, voice = null, playerHead = null,
     body.setSeat(1, 'kart');
     car.group.localToWorld(left.set(-GT3_SEAT.x + 0.06, 0.62, GT3_SEAT.z + 0.28));
     car.group.localToWorld(right.set(-GT3_SEAT.x - 0.06, 0.63, GT3_SEAT.z + 0.29));
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    body.reachHands({ left: { target: left, amount: 1, lap: true }, right: { target: right, amount: 1, lap: true } });
     body.setGrip(0.3);
   }
   function look(dt) {

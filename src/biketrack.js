@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { raceLine, grooveColors, skidMarks, tyreGeometry, tyreMaterials, createFlags } from './coursedress.js';
 
 /**
  * ポケバイ（ミニバイク）の小さなコース。公園の左（テニスコートの左の芝生）に置く。
@@ -125,9 +126,14 @@ export function createBikeCourse() {
     }
   }, 128, 128);
   asphalt.repeat.set(1, 0.3);
-  const road = new THREE.Mesh(ribbon(-half, half, 0.012, 4), new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.9 }));
+  const line = raceLine(points, tangents, half - 0.45);
+  const road = new THREE.Mesh(
+    grooveColors(ribbon(-half, half, 0.012, 18), { line, cols: 18, half, spread: 0.36 }),
+    new THREE.MeshStandardMaterial({ map: asphalt, vertexColors: true, roughness: 0.9 }),
+  );
   road.receiveShadow = true;
   group.add(road);
+  group.add(skidMarks({ points, tangents, line, treads: [0], half, y: 0.015, width: 0.07, seed: 11 }));
 
   // 縁石（青と白。カートの赤白と見分けられるように）
   const stripes = canvasTexture((ctx) => {
@@ -181,5 +187,29 @@ export function createBikeCourse() {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.5 }));
   post.position.set(-6.0, 0.55, -14.4);
   group.add(board, post);
+
+  // 奥のヘアピンの外側のタイヤの壁と、ストレートの脇の旗（どちらも見た目だけ）
+  const tyres = tyreMaterials();
+  const tyre = tyreGeometry(0.24, 0.15);
+  const hairpin = CENTER[3];
+  const { index } = nearestOnBikeTrack(hairpin[0], hairpin[1]);
+  const off = half + BIKE_TRACK.curb + 0.5;
+  for (let k = -4; k <= 4; k++) {
+    const i = (index + Math.round((k * 0.36 * SAMPLES) / BIKE_TRACK_LENGTH) + SAMPLES) % SAMPLES;
+    const p = points[i];
+    const t = tangents[i];
+    const out = line.offset[i] > 0 ? -1 : 1;      // 走行ラインは内側へ寄るので、その反対
+    for (let level = 0; level < 2; level++) {
+      const m = new THREE.Mesh(tyre, tyres[level === 1 ? (Math.abs(k) % 2) * 2 + 1 : 0]);
+      m.position.set(p.x - t.z * out * off, 0.075 + level * 0.149, p.z + t.x * out * off);
+      m.rotation.y = k * 1.3 + level;
+      m.castShadow = true;
+      group.add(m);
+    }
+  }
+  group.add(createFlags([
+    { x: -6.2, y: 0, z: -17.6, yaw: -0.35, kind: 0xe0ae40 },
+    { x: -6.2, y: 0, z: -20.4, yaw: -0.35, kind: 'check' },
+  ], { height: 2.0, w: 0.62, h: 0.4 }));
   return group;
 }

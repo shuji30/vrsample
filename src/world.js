@@ -312,7 +312,7 @@ export function createWorld(renderer, scene, {
   }
 
   // シーソー（庭の左の芝生）。プレイヤーが片方に乗ると、女の子が反対に座る
-  const seesaw = createSeesaw();
+  const seesaw = createSeesaw(tex);
   scene.add(seesaw.group);
   const seesawGame = camera ? createSeesawGame({ character, seesaw, voice }) : null;
   if (seesawGame) {
@@ -334,7 +334,7 @@ export function createWorld(renderer, scene, {
   fireworks.active = themeKey === 'night';
 
   // 二人乗りのブランコ（シーソーの左）。プレイヤーが右の席に乗ると、女の子が左の席に乗る
-  const buranko = createBuranko();
+  const buranko = createBuranko(tex);
   scene.add(buranko.group);
   const burankoGame = camera ? createBurankoGame({ character, buranko, voice }) : null;
   if (burankoGame) {
@@ -481,7 +481,7 @@ export function createWorld(renderer, scene, {
   }
 
   // 崖の下の砂浜。看板で行き来する（暗くしてから移す）。女の子も下りてきてビーチボールで遊ぶ
-  const beach = createBeach();
+  const beach = createBeach(tex);
   scene.add(beach.group);
   const beachGame = camera ? createBeachGame({ character, beach, voice, playerPosition: () => camera.getWorldPosition(beachEye) }) : null;
   const beachEye = new THREE.Vector3();
@@ -1627,7 +1627,7 @@ export function createWorld(renderer, scene, {
     mergeStatic(find('roomDecor'), { deep: true, cell: 60 });
     mergeStatic(find('furniture'), { deep: true, cell: 60, skip: (o) => o.userData.grabbable });
     // 動く部分のある物：同じ親の部品どうしだけ
-    for (const name of ['ferrisWheel', 'carousel', 'stable', 'golf', 'coaster', 'airfield', 'horse', 'seesaw', 'ballBasket', 'pond']) mergeStatic(find(name));
+    for (const name of ['ferrisWheel', 'carousel', 'stable', 'golf', 'coaster', 'airfield', 'horse', 'seesaw', 'buranko', 'ballBasket', 'pond']) mergeStatic(find(name));
   }
 
   return {

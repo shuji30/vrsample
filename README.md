@@ -1137,6 +1137,8 @@ models/character.vrm    キャラクター（唯一の外部アセット。15MB�
 scripts/
   serve.mjs             依存なしの静的サーバー
   vendor.mjs            three.js と three-vrm を vendor/ にコピーするスクリプト
+  shoot.mjs             決まった場所を昼・夕・夜で自動撮影し、描画命令や明るさも記録する
+                        （`node scripts/shoot.mjs --out shots/after --theme day --only garden,cliff`）
 vendor/three/           three.js 本体と addons（リポジトリに同梱）
 vendor/three-vrm/       @pixiv/three-vrm（MIT。同梱）
 ```

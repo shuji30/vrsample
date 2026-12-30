@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { playMaterials, dressPlay, footing, chainGeometry } from './playground.js';
+import { roundedBox } from './shapes.js';
 
 /**
  * 二人乗りのブランコ（席が 2 つ並んだブランコ台）。庭の左の芝生（シーソーの左）に置く。
@@ -46,15 +48,16 @@ function createPendulum() {
   };
 }
 
-export function createBuranko({ x = -13.2, z = -9.0, yaw = 0 } = {}) {
+export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
   const group = new THREE.Group();
   group.name = 'buranko';
   group.position.set(x, 0, z);
   group.rotation.y = yaw;   // ローカルの +Z が前（こいで前へ出る向き）。+X がプレイヤーの席の側
 
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a8f5c, roughness: 0.5, metalness: 0.3 });
+  const play = playMaterials(tex);
+  const frameMat = play.paint(0x3a8558);
   const metal = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.35, metalness: 0.8 });
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.6 });
+  const seatMat = play.paint(0xe0ae40);
   const add = (mesh, parent) => { mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh; };
 
   // 台：A 字の脚を左右に、上に横棒
@@ -64,6 +67,7 @@ export function createBuranko({ x = -13.2, z = -9.0, yaw = 0 } = {}) {
       const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 2.5, 10), frameMat), group);
       leg.position.set(side * halfW, BURANKO.pivotHeight / 2, lean * 0.42);
       leg.rotation.x = -lean * 0.36;
+      group.add(footing(tex, side * halfW, lean * (0.42 + Math.tan(0.36) * BURANKO.pivotHeight / 2), 0.12));
     }
   }
   const top = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, halfW * 2 + 0.2, 12), frameMat), group);
@@ -76,14 +80,12 @@ export function createBuranko({ x = -13.2, z = -9.0, yaw = 0 } = {}) {
     const pivot = new THREE.Group();
     pivot.position.set(side * BURANKO.seatGap / 2, BURANKO.pivotHeight, 0);
     group.add(pivot);
-    const board = add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.2), seatMat), pivot);
+    const board = add(new THREE.Mesh(roundedBox(0.46, 0.04, 0.2, 0.014), seatMat), pivot);
     board.position.y = -BURANKO.rope;
-    for (const s of [-1, 1]) {
-      const chain = add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, BURANKO.rope, 6), metal), pivot);
-      chain.position.set(s * 0.21, -BURANKO.rope / 2, 0);
-    }
+    for (const s of [-1, 1]) add(new THREE.Mesh(chainGeometry(BURANKO.rope, s * 0.21), metal), pivot);
     seats.push({ pivot, board, pendulum: createPendulum() });
   }
+  dressPlay(group);
   const [girlSeat, playerSeat] = seats;
   const body = playerSeat.pivot;   // 乗るときにつかめる所（プレイヤーの席と鎖）
 

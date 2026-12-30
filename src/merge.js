@@ -8,19 +8,20 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * もとの部品は消さずに、描かないようにするだけ（layers を外す）。位置を調べるコードや、親を動かすコードはそのまま動く。
  *
  * まとめないもの：名前や userData の付いた部品（ほかのコードが探す・動かす印）、隠れている部品、骨やインスタンスのメッシュ、
- * 光る素材（夜に明るさを変える）、シェーダーを書き換えた素材。あとから単独で動かす部品には、作る側で userData.mover = true を付ける。
+ * 光る素材（夜に明るさを変える）、シェーダーを書き換えた素材、頂点の色を持つ素材（userData.bakedColors を付けた遊具の素材は、
+ * 頂点の色に素材の色を掛けてまとめる）。あとから単独で動かす部品には、作る側で userData.mover = true を付ける。
  * まとめたあとで部品が動いていないかは check() で調べられる（検証用。window.__vrsample.world.merged.check()）
  */
 const MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'alphaMap', 'lightMap', 'envMap', 'emissiveMap', 'displacementMap'];
 const NOTHING = new THREE.Material().onBeforeCompile;
 
 function materialKey(m) {
-  if (Array.isArray(m) || !m.visible || m.transparent || m.vertexColors) return null;
+  if (Array.isArray(m) || !m.visible || m.transparent || (m.vertexColors && !m.userData.bakedColors)) return null;
   if (!(m.isMeshStandardMaterial || m.isMeshLambertMaterial) || m.isMeshPhysicalMaterial) return null;
   if (m.onBeforeCompile !== NOTHING) return null;
   if (m.emissive && m.emissive.getHex() !== 0) return null;
   const maps = MAPS.map((k) => m[k]?.uuid ?? '').join(',');
-  return [m.type, m.roughness?.toFixed(2), m.metalness?.toFixed(2), m.side, m.flatShading, m.alphaTest, m.fog, m.bumpScale, m.normalScale?.x, m.normalScale?.y, m.polygonOffset && m.polygonOffsetFactor, m.depthWrite, m.envMapIntensity, maps].join('|');
+  return [m.type, m.vertexColors, m.roughness?.toFixed(2), m.metalness?.toFixed(2), m.side, m.flatShading, m.alphaTest, m.fog, m.bumpScale, m.normalScale?.x, m.normalScale?.y, m.polygonOffset && m.polygonOffsetFactor, m.depthWrite, m.envMapIntensity, maps].join('|');
 }
 
 function mergeable(o) {
@@ -48,6 +49,7 @@ function mergeInto(body, list, result) {
   for (const { uv, items } of buckets.values()) {
     if (items.length < 2) continue;
     const tinted = items.some((o) => o.material.color.getHex() !== items[0].material.color.getHex());
+    const baked = items[0].material.vertexColors;
     const parts = items.map((o) => {
       o.updateWorldMatrix(true, false);
       const relative = new THREE.Matrix4().multiplyMatrices(_inv, o.matrixWorld);
@@ -63,10 +65,11 @@ function mergeInto(body, list, result) {
       }
       g.setIndex(source.index ? Array.from(source.index.array) : Array.from({ length: count }, (_, i) => i));
       if (!source.attributes.normal) g.computeVertexNormals();
-      if (tinted) {
+      if (tinted || baked) {
         const c = o.material.color;
+        const own = baked ? source.attributes.color : null;
         const color = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) { color[i * 3] = c.r; color[i * 3 + 1] = c.g; color[i * 3 + 2] = c.b; }
+        for (let i = 0; i < count; i++) { color[i * 3] = c.r * (own ? own.getX(i) : 1); color[i * 3 + 1] = c.g * (own ? own.getY(i) : 1); color[i * 3 + 2] = c.b * (own ? own.getZ(i) : 1); }
         g.setAttribute('color', new THREE.BufferAttribute(color, 3));
       }
       g.applyMatrix4(relative);
@@ -80,7 +83,7 @@ function mergeInto(body, list, result) {
     const geometry = mergeGeometries(parts);
     for (const g of parts) g.dispose();
     let { material } = items[0];
-    if (tinted) { material = material.clone(); material.vertexColors = true; material.color.setHex(0xffffff); }
+    if (tinted || baked) { material = material.clone(); material.vertexColors = true; material.color.setHex(0xffffff); }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'merged';
     mesh.castShadow = items[0].castShadow;

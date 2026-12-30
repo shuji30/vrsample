@@ -110,7 +110,7 @@ export function createFerrisGame({ character, ferris, voice = null }) {
     const lz = -Math.sin(yaw);
     left.set(seat.x + fx * 0.24 + lx * 0.06, seat.y + 0.13, seat.z + fz * 0.24 + lz * 0.06);
     right.set(seat.x + fx * 0.25 - lx * 0.06, seat.y + 0.14, seat.z + fz * 0.25 - lz * 0.06);
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    body.reachHands({ left: { target: left, amount: 1, lap: true }, right: { target: right, amount: 1, lap: true } });
     body.setGrip(0.3);
   }
 

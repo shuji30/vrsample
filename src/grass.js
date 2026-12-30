@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { lawnPatch } from './lawn.js';
 import { lightFoliage } from './foliage.js';
+import { wornAt } from './playground.js';
 
 /**
  * 芝の草の束。庭の芝生（丘の上の平らな所）に、細い葉を数本ずつ束にして生やす。
@@ -146,7 +147,7 @@ export function createGrass(renderer, scene, { lawnMaterial, slopeMaterial = nul
     if (out > 0 && height(x, z) < -15) continue;    // 崖のすそ（岩と砂）には生やさない
     const yaw = rand() * Math.PI * 2;
     const shade = 0.82 + rand() * 0.36;
-    if (!isLawn(x, z)) continue;
+    if (!isLawn(x, z) || wornAt(x, z) > 0.35) continue;
     lawnHits++;
     spots.push([x, z, s, yaw, shade]);
   }

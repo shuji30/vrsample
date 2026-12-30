@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundedBox, postCap } from './shapes.js';
 import { BEACH, SEA_LEVEL, hillHeight } from './hill.js';
 import { girlName, onGirlNameChange } from './girlname.js';
@@ -85,7 +86,88 @@ function beachBallTexture() {
   return t;
 }
 
-export function createBeach() {
+/**
+ * パラソルの布。骨 gores 本で張った 1 枚ずつの布（1 枚ごとに色が変わる）で、骨のあいだが少したるみ、ふちに波形の垂れが付く。
+ * 頂点を布ごとに分けてあるので、縞の境目がにじまない（以前は隣と頂点を分け合い、赤と白が混ざっていた）
+ */
+function parasolGeometry(radius, height, gores, colors) {
+  const pos = [];
+  const col = [];
+  const uv = [];
+  const index = [];
+  const A = 8;
+  const R = 6;
+  const c = new THREE.Color();
+  for (let g = 0; g < gores; g++) {
+    c.setHex(colors[g % colors.length]);
+    const start = pos.length / 3;
+    for (let j = 0; j <= R + 1; j++) {
+      const t = Math.min(1, j / R);
+      for (let i = 0; i <= A; i++) {
+        const s = i / A;
+        const a = ((g + s) / gores) * Math.PI * 2;
+        const sag = Math.sin(s * Math.PI);
+        const r = radius * t * (1 - 0.035 * sag * t) + (j > R ? 0.012 : 0);
+        let y = height * (0.5 - (0.35 * t + 0.65 * t * t)) - 0.05 * sag * t * t;
+        if (j > R) y -= 0.07 + 0.07 * sag;            // ふちの垂れ
+        pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+        col.push(c.r, c.g, c.b);
+        uv.push(s, t);
+      }
+    }
+    for (let j = 0; j <= R; j++) {
+      for (let i = 0; i < A; i++) {
+        const k = start + j * (A + 1) + i;
+        index.push(k, k + 1, k + A + 1, k + 1, k + A + 2, k + A + 1);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** 流木 1 本。曲がって先の細い幹に、折れた枝が 1〜2 本。原点が根もと、+X へのびる */
+function driftwoodGeometry(length, r, rand) {
+  const tube = (points, radius) => {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const g = new THREE.TubeGeometry(curve, 18, 1, 9, false);
+    const p = g.attributes.position;
+    const uv = g.attributes.uv;
+    const at = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const size = curve.getLength();
+    for (let i = 0; i < p.count; i++) {
+      const t = uv.getX(i);
+      curve.getPointAt(t, at);
+      v.fromBufferAttribute(p, i).sub(at);
+      const a = uv.getY(i) * Math.PI * 2;
+      const thin = radius * (1 - 0.6 * t) * (0.85 + 0.15 * Math.cos(a * 3 + t * 5)) * Math.min(1, 0.35 + t * 14, 0.1 + (1 - t) * 9);
+      p.setXYZ(i, at.x + v.x * thin, at.y + v.y * thin, at.z + v.z * thin);
+      uv.setXY(i, t * size, uv.getY(i) * radius * 6);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const bend = (rand() - 0.5) * 0.35 * length;
+  const main = [0, 0.3, 0.65, 1].map((t) => new THREE.Vector3(t * length, 0.03 * Math.sin(t * 7), bend * Math.sin(t * 2.6)));
+  const parts = [tube(main, r)];
+  for (let k = 0; k < 2; k++) {
+    const from = main[1 + k];
+    const side = k ? 1 : -1;
+    const n = length * (0.16 + rand() * 0.14);
+    parts.push(tube([from.clone(), from.clone().add(new THREE.Vector3(n * 0.5, r * 1.1, side * n * 0.5)), from.clone().add(new THREE.Vector3(n * 0.8, r * 1.9, side * n))], r * 0.42));
+  }
+  const merged = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  return merged;
+}
+
+export function createBeach(tex) {
   const group = new THREE.Group();
   group.name = 'beach';
   const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -183,18 +265,13 @@ export function createBeach() {
     pole.position.set(px, gy(px, pz) + 1.1, pz);
     pole.rotation.z = 0.12;
     group.add(pole);
-    const canopyGeo = new THREE.ConeGeometry(1.5, 0.45, 12, 1, true);
-    const cols = [];
-    const col = new THREE.Color();
-    const pos = canopyGeo.attributes.position;
-    for (let k = 0; k < pos.count; k++) {
-      const a = Math.atan2(pos.getZ(k), pos.getX(k));
-      const seg = Math.floor(((a + Math.PI) / (Math.PI * 2)) * 12 + 0.001) % 2;
-      col.set(seg ? 0xffffff : 0xe8403a);
-      cols.push(col.r, col.g, col.b);
-    }
-    canopyGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    const canopy = shade(new THREE.Mesh(canopyGeo.toNonIndexed(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, flatShading: true })));
+    const canopy = shade(new THREE.Mesh(
+      parasolGeometry(1.5, 0.5, 12, [0xd8362f, 0xf6f2ea]),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
+    ));
+    const tip = shade(new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), pole.material));
+    tip.position.y = 0.27;
+    canopy.add(tip);
     canopy.position.set(px + 0.14, gy(px, pz) + 2.35, pz);
     canopy.rotation.z = 0.12;
     group.add(canopy);
@@ -218,7 +295,7 @@ export function createBeach() {
     lid.position.copy(cooler.position).setY(cooler.position.y + 0.2);
     group.add(lid);
     // 砂の城
-    const sandMat = new THREE.MeshStandardMaterial({ color: 0xd9c38e, roughness: 1 });
+    const sandMat = tex.material('sand', { sizeX: 0.9, sizeY: 0.45, color: 0xf4e6cc });   // 湿らせて固めた砂
     const cx = 11.5;
     const cz = -84.0;
     const base = gy(cx, cz);
@@ -235,6 +312,22 @@ export function createBeach() {
     group.add(keep);
     tower(0, 0, 0.16, 0.5);
     for (const [dx, dz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) tower(dx, dz, 0.1, 0.34);
+  }
+
+  // --- 流木（満ち潮の線と、崖のすそ。見た目だけ） ---------------------------------------
+  {
+    let s = 29;
+    const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const bleached = tex.material('timber', { uvInMeters: true, color: 0xd6dde2, normalScale: new THREE.Vector2(1.1, 1.1) });
+    for (const [x, z, length, radius, yaw] of [[15.6, -82.6, 1.9, 0.085, 0.3], [21.5, -80.2, 1.2, 0.055, 2.2], [-24.5, -83.4, 2.3, 0.1, -0.25], [-31.0, -81.2, 1.4, 0.06, 0.9], [1.2, -78.4, 1.6, 0.07, 0.15]]) {
+      const log = shade(new THREE.Mesh(driftwoodGeometry(length, radius, r), bleached));
+      const dx = Math.cos(yaw) * length;
+      const dz = -Math.sin(yaw) * length;
+      const y0 = gy(x, z);
+      log.position.set(x, y0 + radius * 0.25, z);
+      log.rotation.set(0, yaw, Math.atan2(gy(x + dx, z + dz) - y0, length), 'YXZ');
+      group.add(log);
+    }
   }
 
   // --- ビーチバレーのコート（ロープの線・ネット・点数板） -----------------------------

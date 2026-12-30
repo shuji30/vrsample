@@ -114,7 +114,7 @@ export function createCessnaGame({ character, cessna, voice = null, scene = null
     body.setFootFloor(tmp.y);
     cessna.girlPivot.localToWorld(left.set(0.06, 0.13, 0.24));
     cessna.girlPivot.localToWorld(right.set(-0.06, 0.14, 0.25));
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    body.reachHands({ left: { target: left, amount: 1, lap: true }, right: { target: right, amount: 1, lap: true } });
     body.setGrip(0.3);
   }
   function lookLocal(dt) {

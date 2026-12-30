@@ -184,7 +184,7 @@ const CROSS_LEGS = {
  */
 const POSTURE = { neckTilt: 0.07, maxNeck: 0.30, spineSit: -0.05, chestSit: -0.07, chestStand: -0.05 };
 /** 姿勢をどれだけ起こすか。肩と首が出ていて猫背が目立つ花柄のワンピースの子は全部、ほかの子は控えめに */
-const postureStrength = (url) => (/girl-onepiece[.-]/.test(url ?? '') ? 1 : 0.4);
+const postureStrength = (url) => (/girl-(onepiece|dress|blouse)[.-]/.test(url ?? '') ? 1 : 0.4);
 
 /**
  * 腿まで隠れるスカートの子の「足を組む」：腿を上げると布を突き抜けるので、膝はそろえたまま、
@@ -276,6 +276,14 @@ const NAP_POSE = {
   rightLowerLeg: [0.95, 0, 0],
   leftFoot: [0.35, 0, 0],
   rightFoot: [0.35, 0, 0],
+};
+
+/** ミニ丈の子（ドレスコーデ・ブラウスコーデ）の寝姿。膝をそろえて重ねる（ふつうの寝姿だと脚が開いて、短い裾が割れる） */
+const NAP_KNEES_TOGETHER = {
+  leftUpperLeg: [-0.55, 0, -0.15],
+  rightUpperLeg: [-0.55, 0, 0.02],
+  leftLowerLeg: [1.0, 0, 0],
+  rightLowerLeg: [1.0, 0, 0],
 };
 
 /**
@@ -1083,6 +1091,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   const posture = postureStrength(url);
+  const napTogether = /girl-(dress|blouse)[.-]/.test(url ?? '');
   let neckRaise = 0;      // 首を起こす角度（モデルごと。cacheBones で測る）
   /** 使うボーンを引いておく。正規化ボーンに角度を入れると vrm.update() が実体に流す */
   function cacheBones(humanoid) {
@@ -1479,7 +1488,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if (cross) v = lerp(v, cross[i], legCross);
       v = lerp(v, LOUNGE_POSE[name]?.[i] ?? 0, lounge);
       if (kartSeat > 0) v = lerp(v, KART_POSE[name]?.[i] ?? 0, kartSeat);
-      v = lerp(v, NAP_POSE[name]?.[i] ?? 0, napAmount);
+      v = lerp(v, ((napTogether && NAP_KNEES_TOGETHER[name]) || NAP_POSE[name])?.[i] ?? 0, napAmount);
       const tuckValue = TUCK_POSE[name];
       if (tuckValue && tuck > 0) v = lerp(v, tuckValue[i], tuck);
       const straddleValue = STRADDLE_POSE[name];

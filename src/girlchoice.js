@@ -10,12 +10,16 @@
  * knit も Blender で作った自前のモデル。元データと作り方は、このリポジトリの blender/girl-knit/。
  * onepiece も Blender で作った自前のモデル。元データと作り方は、このリポジトリの blender/girl-onepiece/。
  * onepiece2 は onepiece を写して作った 5 人目（白いレースのワンピース・昭和のアイドル風）。元データと作り方は、このリポジトリの blender/girl-onepiece2/。
+ * dress は onepiece を写して作った 6 人目（深い紫のロングドレスとレースの袖）。元データと作り方は、このリポジトリの blender/girl-dress/。
+ * blouse は dress の着せ替え（白いレース柄のブラウスとグレーのミニ、低いまとめ髪）。作り方は blender/girl-blouse/。
  */
 
 export const GIRL_MODELS = [
   { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
   { id: 'onepiece', label: 'ワンピースコーデ', url: './models/girl-onepiece.vrm' },
   { id: 'onepiece2', label: 'ワンピースコーデ 2', url: './models/girl-onepiece2.vrm' },
+  { id: 'dress', label: 'ドレスコーデ', url: './models/girl-dress.vrm' },
+  { id: 'blouse', label: 'ブラウスコーデ', url: './models/girl-blouse.vrm' },
   { id: 'swim', label: '水着コーデ', url: './models/girl-swim.vrm' },
   { id: 'street', label: 'ストリートコーデ', url: './models/girl-street.vrm' },
   { id: 'classic', label: 'もとの女の子（試作・売り物には使えない）', url: './models/character.vrm' },

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lawnPatch } from './lawn.js';
+import { lightFoliage } from './foliage.js';
 
 /**
  * 芝の草の束。庭の芝生（丘の上の平らな所）に、細い葉を数本ずつ束にして生やす。
@@ -23,8 +24,8 @@ function tuftGeometry() {
   const pos = [];
   const col = [];
   // 色は芝の地面に合わせる（明るい黄緑にすると、芝の上に別の草が生えたように浮く）
-  const base = new THREE.Color(0x2b4519);
-  const tip = new THREE.Color(0x5d8632);
+  const base = new THREE.Color(0x3f5426);
+  const tip = new THREE.Color(0x67823a);
   const c = new THREE.Color();
   const BLADES = 8;
   for (let i = 0; i < BLADES; i++) {
@@ -65,9 +66,13 @@ function tuftGeometry() {
  * @param {number} [options.count] 束の数
  * @param {(x:number,z:number)=>number} [options.height] 地面の高さ
  */
-export function createGrass(renderer, scene, { lawnMaterial, bounds, count = 30000, height = () => 0 }) {
+export function createGrass(renderer, scene, { lawnMaterial, slopeMaterial = null, bounds, margin = 0, count = 30000, height = () => 0 }) {
+  const flat = bounds;
+  // 丘の斜面へ margin だけ広げる。外へ行くほど減らして、庭と斜面の境目を線に見せない（計画書 2-3）
+  bounds = { minX: flat.minX - margin, maxX: flat.maxX + margin, minZ: flat.minZ - margin, maxZ: flat.maxZ + margin };
   const W = bounds.maxX - bounds.minX;
   const D = bounds.maxZ - bounds.minZ;
+  const outside = (x, z) => Math.hypot(Math.max(flat.minX - x, 0, x - flat.maxX), Math.max(flat.minZ - z, 0, z - flat.maxZ));
   // --- 芝の見えている所の地図（真上から、0.2m ごと） ---
   const RES = 5;                                  // 1m あたりの画素
   const mw = Math.round(W * RES);
@@ -84,7 +89,7 @@ export function createGrass(renderer, scene, { lawnMaterial, bounds, count = 300
   scene.traverse((o) => {
     if (o.isMesh) {
       restore.push([o, 'material', o.material]);
-      o.material = o.material === lawnMaterial ? white : black;
+      o.material = o.material === lawnMaterial || (slopeMaterial && o.material === slopeMaterial) ? white : black;
     } else if (o.isPoints || o.isLine || o.isSprite) {
       if (o.visible) { restore.push([o, 'visible', true]); o.visible = false; }
     }
@@ -132,10 +137,13 @@ export function createGrass(renderer, scene, { lawnMaterial, bounds, count = 300
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const spots = [];
   let lawnHits = 0;
-  for (let tries = 0; tries < count * 6 && spots.length < count; tries++) {
+  for (let tries = 0; tries < count * 8 && spots.length < count; tries++) {
     const x = bounds.minX + rand() * W;
     const z = bounds.minZ + rand() * D;
-    const s = 0.055 + rand() * 0.055;               // 束の高さ（m）。刈った芝より少し伸びた草
+    const out = margin ? outside(x, z) / margin : 0;
+    const s = (0.05 + rand() * 0.055) * (1 + out * 1.1);               // 束の高さ（m）。刈った芝より少し伸びた草。斜面では、刈られずに少し高い
+    if (rand() < out * 0.92) continue;
+    if (out > 0 && height(x, z) < -15) continue;    // 崖のすそ（岩と砂）には生やさない
     const yaw = rand() * Math.PI * 2;
     const shade = 0.82 + rand() * 0.36;
     if (!isLawn(x, z)) continue;
@@ -143,7 +151,7 @@ export function createGrass(renderer, scene, { lawnMaterial, bounds, count = 300
     spots.push([x, z, s, yaw, shade]);
   }
 
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  let material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     // 風：葉の先ほど大きく、束ごとにずらして揺らす
     shader.uniforms.grassTime = grassTime;
@@ -160,34 +168,54 @@ export function createGrass(renderer, scene, { lawnMaterial, bounds, count = 300
       transformed.z += cos( grassTime * 1.3 + grassPhase * 1.4 ) * 0.1 * grassBend;`);
   };
   material.customProgramCacheKey = () => 'grassTufts';
-  const mesh = new THREE.InstancedMesh(tuftGeometry(), material, spots.length);
+  material = lightFoliage(material, { ambient: 0.4, through: 0.12 });
+  // 区画（CELL m 四方）ごとの InstancedMesh にする。見えない区画は描かれず、遠い区画は update で消す（計画書 2-2）
+  const CELL = 18;
+  const cells = new Map();
+  for (const spot of spots) {
+    const key = `${Math.floor(spot[0] / CELL)},${Math.floor(spot[1] / CELL)}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(spot);
+  }
+  const mesh = new THREE.Group();
   mesh.name = 'grassTufts';
-  mesh.receiveShadow = true;
-  mesh.castShadow = false;
-  mesh.frustumCulled = false;
+  const geometry = tuftGeometry();
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const tint = new THREE.Color();
-  spots.forEach(([x, z, s, yaw, shade], i) => {
-    m4.compose(new THREE.Vector3(x, height(x, z), z), q.setFromAxisAngle(up, yaw), new THREE.Vector3(s * 1.7, s, s * 1.7));
-    mesh.setMatrixAt(i, m4);
-    // 束ごとに、明るさと黄みを少しずらす（芝の地面の色むらに合わせる）
-    // 地面の大きな色むら（lawn.js）にも合わせる：黄ばんだ所の束は黄色く、濃い所は濃く
-    const pc = lawnPatch(x, z);
-    const dry = Math.max(0, Math.min(1, (pc - 0.1) / 0.6)) * 0.6;
-    const k = shade * (1 + pc * 0.2);
-    mesh.setColorAt(i, tint.setRGB(k * 1.04 * (1 + 0.14 * dry), k * (1 + 0.03 * dry), k * 0.9 * (1 - 0.32 * dry)));
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  for (const list of cells.values()) {
+    const part = new THREE.InstancedMesh(geometry, material, list.length);
+    part.name = 'grassCell';
+    part.receiveShadow = true;
+    part.castShadow = false;
+    list.forEach(([x, z, s, yaw, shade], i) => {
+      m4.compose(new THREE.Vector3(x, height(x, z), z), q.setFromAxisAngle(up, yaw), new THREE.Vector3(s * 1.7, s, s * 1.7));
+      part.setMatrixAt(i, m4);
+      // 束ごとに、明るさと黄みを少しずらす（芝の地面の色むらに合わせる）
+      // 地面の大きな色むら（lawn.js）にも合わせる：黄ばんだ所の束は黄色く、濃い所は濃く
+      const pc = lawnPatch(x, z);
+      const dry = Math.max(0, Math.min(1, (pc - 0.1) / 0.6)) * 0.6;
+      const k = shade * (1 + pc * 0.2);
+      part.setColorAt(i, tint.setRGB(k * 1.04 * (1 + 0.14 * dry), k * (1 + 0.03 * dry), k * 0.9 * (1 - 0.32 * dry)));
+    });
+    part.instanceMatrix.needsUpdate = true;
+    if (part.instanceColor) part.instanceColor.needsUpdate = true;
+    part.computeBoundingSphere();
+    mesh.add(part);
+  }
   scene.add(mesh);
+  const FAR = 55;                                  // これより遠い区画は描かない（束は 1 画素より小さい）
 
   return {
     mesh,
-    update(dt) { grassTime.value += dt; },
+    /** eye は目の位置（世界座標）。遠い区画を消す */
+    update(dt, eye) {
+      grassTime.value += dt;
+      if (eye) for (const part of mesh.children) { const s = part.boundingSphere; part.visible = eye.distanceTo(s.center) - s.radius < FAR; }
+    },
     /** 検証用：置いた束の数と、芝だった割合 */
-    get stats() { return { tufts: spots.length, map: [mw, mh], lawnShare: +(lawnHits / Math.max(1, count)).toFixed(2) }; },
+    get stats() { return { tufts: spots.length, cells: cells.size, map: [mw, mh], lawnShare: +(lawnHits / Math.max(1, count)).toFixed(2) }; },
     isLawn,
   };
 }

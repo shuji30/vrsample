@@ -172,7 +172,8 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 // 室内は影の縁がそのまま目に入るので、Basic ではなく PCF を使う。
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.enabled = !safeMode && params.get('shadow') !== 'off';
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// 色の変換。?tone=aces・agx・neutral で見比べられる
+renderer.toneMapping = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping }[params.get('tone')] ?? THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0; // 実際の値はテーマが上書きする
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');

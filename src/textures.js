@@ -376,9 +376,9 @@ function grass(size) {
 
     // 芝のアルベドは思っているより暗い。明るい緑にすると途端に人工芝になる
     // 少し黄みへ寄せ、彩度を下げる（青みの強い緑は、絵の具の緑に見える）
-    out.r = clamp01((0.27 + (1 - life) * 0.16) * shade);
-    out.g = clamp01((0.37 + life * 0.12) * shade);
-    out.b = clamp01((0.14 + (1 - life) * 0.05) * shade);
+    out.r = clamp01((0.335 + (1 - life) * 0.17) * shade);
+    out.g = clamp01((0.425 + life * 0.10) * shade);
+    out.b = clamp01((0.185 + (1 - life) * 0.05) * shade);
 
     out.h = blade * 0.6 + clump * 0.4;
     out.ao = clamp01(0.74 + clump * 0.26);

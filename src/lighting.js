@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { ROOM } from './room.js';
 import { THEMES, DEFAULT_THEME } from './themes.js';
+import { foliageLight } from './foliage.js';
 
 /**
  * ライティングと環境マップ。写実性のほとんどはここで決まる。
@@ -188,11 +189,18 @@ export function createLighting(renderer, scene, {
     for (const m of outdoorMaterials) { m.envMap = outdoorTarget?.texture ?? null; m.needsUpdate = true; }
     scene.environment = (inside ? envTarget : outdoorTarget)?.texture ?? null;
   }
+  /** 屋外では、空の光を強めて日陰を持ち上げる（室内の明るさは変えない） */
+  function applyPlace() {
+    const theme = THEMES[currentTheme ?? DEFAULT_THEME];
+    scene.environmentIntensity = inside ? 1 : (theme.outdoor?.environment ?? 1);
+    hemisphere.intensity = inside ? theme.ambientIntensity : (theme.outdoor?.ambient ?? theme.ambientIntensity);
+  }
   /** プレイヤー（カメラ）が家の中にいるか。中なら室内用、外なら屋外用の環境マップにする */
   function setInside(value) {
     if (value === inside) return;
     inside = value;
     if (envTarget && outdoorTarget) scene.environment = (inside ? envTarget : outdoorTarget).texture;
+    applyPlace();
   }
 
   // --- テーマ適用 ---------------------------------------------------------
@@ -215,7 +223,8 @@ export function createLighting(renderer, scene, {
 
     hemisphere.color.setHex(theme.ambientSky);
     hemisphere.groundColor.setHex(theme.ambientGround);
-    hemisphere.intensity = theme.ambientIntensity;
+    foliageLight.ambient.value.fromArray(theme.outdoor?.foliageAmbient ?? [0, 0, 0]);
+    foliageLight.through.value.fromArray(theme.outdoor?.foliageThrough ?? [0, 0, 0]);
 
     for (const { light, socket } of lamps) {
       light.color.setHex(theme.lampColor);
@@ -258,7 +267,12 @@ export function createLighting(renderer, scene, {
 
     renderer.toneMappingExposure = theme.exposure;
 
+    // 環境マップは室内の明るさで焼く（場所ごとの強さは、焼いたあとで掛ける）
+    scene.environmentIntensity = 1;
+    hemisphere.intensity = theme.ambientIntensity;
     if (refresh) refreshEnvironment();
+    applyPlace();
+    renderer.shadowMap.needsUpdate = true;
   }
 
   function dispose() {
@@ -282,6 +296,20 @@ export function createLighting(renderer, scene, {
     sun.target.position.copy(shadowFocus);
     sun.position.copy(shadowFocus).add(offset);
     sun.target.updateMatrixWorld();
+    shadowDirty = true;
+  }
+
+  /**
+   * 影の描き直しを 1 コマおきにする（計画書 3-3）。影は動く物を全部もう一度描くので、描画命令の 3〜4 割を占める。
+   * 影の範囲や時間帯が変わったコマは、必ず描き直す（乗り物で走っているあいだは毎コマになる）。1 コマに 1 回呼ぶ
+   */
+  let shadowDirty = true;
+  let shadowTurn = 0;
+  function tickShadow() {
+    renderer.shadowMap.autoUpdate = false;
+    shadowTurn ^= 1;
+    if (shadowDirty || shadowTurn) renderer.shadowMap.needsUpdate = true;
+    shadowDirty = false;
   }
 
   return {
@@ -290,6 +318,7 @@ export function createLighting(renderer, scene, {
     lamps,
     setTheme,
     setShadowFocus,
+    tickShadow,
     refreshEnvironment,
     setInside,
     get inside() { return inside; },

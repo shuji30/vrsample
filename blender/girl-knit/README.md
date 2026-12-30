@@ -38,3 +38,15 @@ Blender を開かずに書き出すこともできる：
 書き出しは、VRM アドオン（VRM format）を入れてから、Blender を開かずにできます（約 1 分）：
 `blender -b --addons bl_ext.blender_org.vrm girl-knit-real.blend -P scripts/export_vrm_knit_real.py`
 、`blender/common/add_moods.py`（怒り・悲しみ）、`blender/common/slim_back_vrm.py`（後頭部を約 2cm 薄くする。割合 `.24`）の順に掛けたものが、いまの `models/girl-knit.vrm` です。
+
+## 顔の手直し（2026-12-31）
+
+上の手順でできたモデルに、`scripts/reshape_face_knit.py` を掛けたものが、いまの `models/girl-knit.vrm` です。Blender は開かず、Python（numpy）だけで動きます。
+`python blender/girl-knit/scripts/reshape_face_knit.py blender/girl-knit/export/girl-knit-before-face.vrm <出力.vrm>`
+
+- 元は必ず控え `export/girl-knit-before-face.vrm` を使う（直したものに掛け直すと、直しが 2 倍かかるので止まるようにしてある）。
+- 直した所：顔の輪郭・鼻・目の形（アーモンド形）・目元のしわ・上下のまつ毛・二重の線・舌と口の中・口を大きく開けたときのしわ・ほおに埋まっていた髪。
+- 値は、スクリプトの先頭の `C` にまとめてある。
+- まつ毛・二重の線・舌・口の中は、材質 `X_FaceParts`（つやなし、色は頂点に持つ）。材質は 5 つになる。
+- 目尻は、折れ込んだ元の肌の上に、なめらかな面をかぶせている（`outer_corner`。表情ごとに形を合わせる）。面を細かくしすぎると三角形が 5 万を超える。
+- 骨と表情の名前、体、服は変えていない。

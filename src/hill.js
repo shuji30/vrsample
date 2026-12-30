@@ -502,6 +502,7 @@ void main() {
   group.add(sea);
   // --- 沖の景色：島・灯台・ヨット ------------------------------------------------
   const islandMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true });
+  const islands = [];   // nature.js が Blender の島に入れ替える
   for (const [x, z, r, h] of [[-260, -520, 70, 36], [340, -760, 110, 55], [-60, -900, 50, 22]]) {
     // 円すいに凹凸を付けて、ピラミッドに見えないように（頂上は丸め、すそは広げる）
     const g = new THREE.ConeGeometry(r, h, 64, 16);
@@ -529,6 +530,7 @@ void main() {
     island.position.set(x, SEA_LEVEL + h / 2 - 3, z);
     island.scale.z = 0.7;
     group.add(island);
+    islands.push({ mesh: island, x, z, r, h });
   }
   const lighthouse = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
@@ -574,6 +576,7 @@ void main() {
     group,
     sea,
     groundMaterial: ground,
+    far: { spots, broad, old: [leaves, crowns, trunks], islands },
     lighthouseLamp: lampMat,
     update(dt) {
       time += dt;

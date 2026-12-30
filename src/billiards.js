@@ -148,7 +148,7 @@ function makeRoom(group, tex) {
   const cz = (ANNEX.minZ + ANNEX.maxZ) / 2;
   const H = ANNEX.height;
   const wallMat = tex.material('plaster', { uvInMeters: true, color: 0xe4dccd, normalScale: new THREE.Vector2(0.18, 0.18) });
-  const floorMat = tex.material('oakFloor', { sizeX: w, sizeY: d, color: 0xd9c3a3, normalScale: new THREE.Vector2(0.7, 0.7) });
+  const floorMat = tex.material('oakFloor', { sizeX: w, sizeY: d, color: 0xd9c3a3, normalScale: new THREE.Vector2(0.25, 0.25) });
   const ceilMat = tex.material('plaster', { sizeX: w, sizeY: d, color: 0xf1ede6, normalScale: new THREE.Vector2(0.14, 0.14) });
   const trimMat = tex.material('walnut', { sizeX: 1.2, sizeY: 1.2, color: 0x7a5c44, roughness: 0.55, normalScale: new THREE.Vector2(0.12, 0.12) });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.02, d), floorMat);
@@ -234,16 +234,21 @@ function makeRoom(group, tex) {
     b.rotation.y = ry;
     group.add(b);
   }
-  // 出入り口の枠（本の部屋の東の壁の穴の縁）
+  // 出入り口の枠（本の部屋の東の壁の穴の縁）。壁の切り口と同じ面で重なるとちらつくので、6mm だけ開口の側へ出す
   {
     const x = ROOM.maxX + W / 2;
     const z0 = EAST_DOOR.z - EAST_DOOR.width / 2;
     const z1 = EAST_DOOR.z + EAST_DOOR.width / 2;
-    for (const [bw, bh, bd, py, pz] of [[W + 0.04, 0.05, EAST_DOOR.width + 0.1, EAST_DOOR.head + 0.025, EAST_DOOR.z], [W + 0.04, EAST_DOOR.head, 0.05, EAST_DOOR.head / 2, z0 - 0.025], [W + 0.04, EAST_DOOR.head, 0.05, EAST_DOOR.head / 2, z1 + 0.025]]) {
+    for (const [bw, bh, bd, py, pz] of [[W + 0.04, 0.056, EAST_DOOR.width + 0.1, EAST_DOOR.head + 0.022, EAST_DOOR.z], [W + 0.036, EAST_DOOR.head, 0.056, EAST_DOOR.head / 2, z0 - 0.022], [W + 0.036, EAST_DOOR.head, 0.056, EAST_DOOR.head / 2, z1 + 0.022]]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), trimMat);
       b.position.set(x, py, pz);
       group.add(b);
     }
+    // 敷居。壁の切り口が床に白い帯になって見えていたのを覆う
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(W + 0.03, 0.012, EAST_DOOR.width), trimMat);
+    sill.position.set(x, 0.002, EAST_DOOR.z);
+    sill.receiveShadow = true;
+    group.add(sill);
   }
   // 陸屋根（本の部屋の屋根より少し低く、深い庇）
   const EAVE = 0.45;

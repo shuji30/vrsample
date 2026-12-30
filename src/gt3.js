@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CIRCUIT, circuitNearest, circuitFrame, CIRCUIT_LENGTH } from './circuit.js';
 import { createCircuitMap } from './circuitmap.js';
 import { attachCarModel, CAR_MODELS } from './carmodel.js';
+import { createCarDynamics } from './cardynamics.js';
 
 /**
  * GT3 のレースカー（見た目は Porsche GT3 RS の GLB。carmodel.js。乗り物の窓口。kartdrive.js の乗り降り・VR の目線合わせ・視点・ハンコン・FFB を使う）。
@@ -11,7 +12,8 @@ import { attachCarModel, CAR_MODELS } from './carmodel.js';
  * VR の右スティックの押し込み・ハンコンに割り当てたボタン。選んだほうは localStorage に覚える）。
  * AT のままシフト（パドル・X / Z・パッドの RB / LB・VR の A / B）を使うと MT になる。
  * R（バック）は、止まって 1 速からシフトダウン。R ではアクセルで後ろへ、シフトアップで 1 速へ。エンジンは回転数からトルクを出し、ギア比で駆動力にする。
- * 空気の抵抗とダウンフォース（速いほど曲がれる・止まれる）、縁石・芝（はみ出すとすべる）、外の防護壁。
+ * 車の動きは cardynamics.js（タイヤの滑り・荷重の移動・後輪駆動・ダウンフォース・TC・ABS）。縁石・芝（はみ出すとすべる）、外の防護壁。
+ * サイドブレーキ（スペースなど）で後輪が止まって、後ろが流れる。
  * 路面の高さはコース上の位置から（立体交差の橋）。
  *
  * 屋根のある車なので、女の子も乗って運転できる（スカートが見えない）。女の子の車は、同じ模型を
@@ -29,7 +31,8 @@ export const GT3 = {
   idle: 1100,
   redline: 8800,
   maxSpeed: 75,
-  mu: 1.45,
+  mu: 1.45,        // 女の子の車の速さの表（gt3race.js）に使う
+  tireMu: 1.62,    // 自分で運転する車のタイヤ（レース用のスリック）
 };
 const SEAT = new THREE.Vector3(0.38, 0.3, -0.3);
 /**
@@ -407,13 +410,19 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     gear: 1, rpm: GT3.idle, auto: savedAuto(), s: 0, atCircuit: false, reverse: false,
   };
   let shiftCut = 0;
+  let hold = 0;          // AT：どれくらい踏み込んで走っているか（0〜1）
+  let shiftWait = 0;     // AT が続けて変速しないように
+  const dyn = createCarDynamics({ mass: GT3.mass, wheelBase: GT3.wheelBase, mu: GT3.tireMu });
+  const pedal = { steer: 0, throttle: 0, brake: 0 };
+  let slope = 0;         // 路面の坂（上りが +、rad）
+  let pitchV = 0;
   let pitch = 0;
   let roll = 0;
   let dashIn = 0;
   let mapIn = 0;
   let mapCars = [];
   const circuitMap = createCircuitMap();
-  let lastLateralAcc = 0;
+  let roadY = 0;         // ひとつ前のコマの、路面の高さ
   const hud = { lap: '', pos: '' };
   /** ラップタイマー（gt3race.js から）。秒。null は未計測 */
   const laps = { current: null, last: null, best: null };
@@ -421,8 +430,13 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
 
   function place(x, z, yaw, y = 0) {
     group.position.set(x, y, z);
+    roadY = y;
     state.yaw = state.travelYaw = yaw;
     state.speed = 0;
+    dyn.reset(0);
+    pedal.steer = pedal.throttle = pedal.brake = 0;
+    slope = pitch = pitchV = roll = 0;
+    state.reverse = false;
     state.gear = 1;
     state.rpm = GT3.idle;
     group.rotation.set(0, yaw, 0);
@@ -450,7 +464,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     // シフトダウンで回りすぎるなら入れない（エンジンを守る）
     if (dir < 0 && wheelRpm(state.speed, next) > GT3.redline + 200) return;
     state.gear = next;
-    shiftCut = 0.12;
+    shiftCut = 0.07;
+    shiftWait = 0.35;
   }
 
   let locked = false;
@@ -458,9 +473,16 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     if (!road && !state.atCircuit) return;
     // スタートの合図のあいだは動かない（ブレーキを踏んだまま）
     const { steer = 0, shift: shiftReq = 0 } = input;
-    const throttle = locked ? 0 : input.throttle ?? 0;
-    const brake = locked ? 1 : input.brake ?? 0;
-    const m = GT3.mass;
+    // キーは押すか離すかしかないので、足や手の速さで動かす。ほかの入力はほぼそのまま
+    const keys = input.kind === 'keys';
+    const wheel = input.kind === 'wheel';
+    const ease = (now, to, up, down) => now + THREE.MathUtils.clamp(to - now, -(Math.abs(to) > Math.abs(now) ? up : down) * dt, (Math.abs(to) > Math.abs(now) ? up : down) * dt);
+    pedal.throttle = keys ? ease(pedal.throttle, input.throttle ?? 0, 5, 9) : input.throttle ?? 0;
+    pedal.brake = keys ? ease(pedal.brake, input.brake ?? 0, 5, 10) : input.brake ?? 0;
+    pedal.steer = wheel ? steer : ease(pedal.steer, steer, keys ? 3.2 : 7, keys ? 5 : 9);
+    const throttle = locked ? 0 : pedal.throttle;
+    const brake = locked ? 1 : pedal.brake;
+    const handbrake = locked ? 0 : input.handbrake ?? 0;
     let v = state.speed;
     // シフト
     // AT / MT の切り替え（選んだほうを覚えておき、次に乗ったときもそのまま）
@@ -477,10 +499,17 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     // AT のままパドルを使うと MT になる（AT に戻すのは切り替えのボタン）
     else if (shiftReq) { state.auto = false; shift(Math.sign(shiftReq)); }
     if (state.auto && !state.reverse) {
-      if (state.rpm > 8300 && state.gear < 6) shift(1);
-      else if (state.rpm < 3900 && state.gear > 1) shift(-1);
+      // 踏むほど高い回転まで引っぱる。踏み込んだとき・ブレーキのときは、早めに下のギアへ
+      // アクセルを離しても、しばらくは回転を保つ（離すたびに上のギアへ、踏むたびに下のギアへ、と行き来しないように）
+      const push = Math.max(throttle, brake * 0.9);
+      hold = push > hold ? push : Math.max(push, hold - dt * 0.22);
+      if (shiftWait <= 0) {
+        if (state.rpm > 5400 + 3000 * hold && (throttle > 0.1 || state.rpm > 8500) && state.gear < 6) shift(1);
+        else if (state.rpm < 2700 + 2300 * hold && state.gear > 1) shift(-1);
+      }
     }
     shiftCut = Math.max(0, shiftCut - dt);
+    shiftWait = Math.max(0, shiftWait - dt);
     // スタートの合図のあいだはブレーキを踏んだことにしているので、バックには入れない
     if (locked) state.reverse = false;
 
@@ -488,19 +517,17 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     const fromWheels = wheelRpm(v, state.gear);
     state.rpm = Math.max(fromWheels, state.gear === 1 && !state.reverse ? GT3.idle + throttle * 3800 * Math.max(0, 1 - v / 12) : GT3.idle);
     state.rpm = Math.min(state.rpm, GT3.redline + 100);
-    const limiter = state.rpm >= GT3.redline;
+    // レッドラインの手前から力を絞る（切って入れてを毎コマ繰り返すと、がくがくする）
+    const limiter = THREE.MathUtils.clamp((GT3.redline + 80 - fromWheels) / 160, 0, 1);
 
-    // 前へ押す力：タイヤが空回りしない上限（後ろのタイヤの荷重ぶん）
-    const downforce = 0.5 * 1.2 * 2.4 * v * v;
-    const grip = GT3.mu * (m * 9.8 + downforce);
-    let drive = 0;
+    // エンジンの力。空回りしない上限・ブレーキのロックの上限は cardynamics.js が決める
     // R ではアクセルで後ろへ（前は、アクセルを踏むと R が抜けて前へ出てしまい、バックできなかった）
+    const ratio = (GT3.ratios[state.gear - 1] * GT3.finalDrive) / GT3.wheelRadius;
+    let drive = 0;
     if (state.reverse) drive = -throttle * 5200;
-    else if (!limiter && shiftCut <= 0) drive = (throttle * torque(state.rpm) * GT3.ratios[state.gear - 1] * GT3.finalDrive * 0.9) / GT3.wheelRadius;
-    drive = THREE.MathUtils.clamp(drive, -grip * 0.3, grip * 0.55);
-    const drag = 0.5 * 1.2 * 0.9 * v * Math.abs(v) + 180 * Math.sign(v);
-    const braking = brake * grip * 0.95 * Math.sign(v);
-    let a = (drive - drag - braking) / m;
+    else if (shiftCut <= 0) drive = throttle * torque(state.rpm) * limiter * ratio * 0.9;
+    // アクセルを離すと、エンジンブレーキ（低いギアほど強い）
+    const engineBrake = (1 - throttle) * (state.reverse ? 0 : THREE.MathUtils.clamp((state.rpm - 1500) / 7000, 0, 1) * 95 * ratio);
 
     // 芝に出るとすべって遅くなる
     const near = T.nearest(group.position.x, group.position.z, state.s, group.position.y);
@@ -508,24 +535,29 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     state.u = near.s / T.length;
     state.lateral = near.lateral;
     state.onGrass = T.onGrass(near);
-    if (state.onGrass) a -= 0.9 * v * 0.25 + Math.sign(v) * 1.5;
-    v += a * dt;
-    // 前進のギアでは後ろへ、R では前へは転がらない（ブレーキや抵抗で 0 を越えないように）
-    if (!state.reverse && v < 0) v = Math.max(v, 0);
-    if (state.reverse) v = THREE.MathUtils.clamp(v, -8, 0);
-
-    // 曲がる：ハンドルの切れ角は速いほど小さく（ハンコンでは切った角度そのまま）
-    const maxSteer = input.kind === 'wheel' ? 0.42 : 0.5 / (1 + Math.abs(v) / 18);
-    const delta = steer * maxSteer;
-    let yawRate = (v * Math.tan(delta)) / GT3.wheelBase;
-    const latMax = (grip / m) * (state.onGrass ? 0.55 : 1);
-    if (Math.abs(v * yawRate) > latMax) yawRate = (Math.sign(yawRate) * latMax) / Math.max(1, Math.abs(v));
-    lastLateralAcc = v * yawRate;
-    state.steer = steer;
-    state.yaw += yawRate * dt;
-    state.travelYaw = state.yaw;
-    group.position.x += Math.sin(state.yaw) * v * dt;
-    group.position.z += Math.cos(state.yaw) * v * dt;
+    // ほかの車に当たったとき（gt3race.js）は、速さが外から変わっている
+    if (Math.abs(state.speed - dyn.state.vx) > 1e-6) dyn.state.vx = state.speed;
+    v = Math.abs(dyn.state.vx);
+    // 曲がる：ハンコンは切った角度そのまま。ほかの入力は、いっぱいに切るとタイヤの限界になる角度まで
+    const beta = v > 6 ? Math.atan2(dyn.state.vy, v) : 0;
+    let delta = wheel ? pedal.steer * 0.42 : pedal.steer * dyn.steerLimit(v);
+    // 後ろが流れたら、流れた向きへ少し当てる（キー・スティック・VR の手では間に合わないので）
+    if (!wheel) delta += Math.max(0, Math.abs(beta) - 0.06) * Math.sign(beta) * 0.9;
+    delta = THREE.MathUtils.clamp(delta, -0.55, 0.55);
+    dyn.step(dt, {
+      delta, drive, engineBrake, brake, handbrake, reverse: state.reverse, slope,
+      grip: state.onGrass ? 0.5 : 1,
+      rolling: state.onGrass ? 2600 : 190,
+      assist: wheel ? 0.4 : 1,
+    });
+    // 進める（向きは、左が +X の車のローカルから）
+    const sinY = Math.sin(state.yaw);
+    const cosY = Math.cos(state.yaw);
+    group.position.x += sinY * dyn.state.dx + cosY * dyn.state.dy;
+    group.position.z += cosY * dyn.state.dx - sinY * dyn.state.dy;
+    state.yaw += dyn.state.dyaw;
+    state.steer = pedal.steer;
+    v = dyn.state.vx;
 
     // 防護壁（橋の上は、路面の縁の壁）
     const after = T.nearest(group.position.x, group.position.z, state.s, group.position.y);
@@ -535,35 +567,58 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       const back = Math.abs(after.lateral) - limit;
       group.position.x -= f.n.x * Math.sign(after.lateral) * back;
       group.position.z -= f.n.z * Math.sign(after.lateral) * back;
-      // 壁に沿う向きへ少し寄せ、速さを落とす
-      const along = Math.atan2(f.t.x, f.t.z);
-      state.yaw += Math.atan2(Math.sin(along - state.yaw), Math.cos(along - state.yaw)) * 0.3;
-      v *= 0.55;
+      // 壁へ向かう速さだけを失い（少しはね返る）、こすったぶん遅くなって、壁に沿う向きへ少し寄る
+      const side = Math.sign(after.lateral);
+      const sy = Math.sin(state.yaw);
+      const cy = Math.cos(state.yaw);
+      let wx = sy * v + cy * dyn.state.vy;
+      let wz = cy * v - sy * dyn.state.vy;
+      const into = (wx * f.n.x + wz * f.n.z) * side;
+      if (into > 0) {
+        wx -= f.n.x * side * into * 1.2;
+        wz -= f.n.z * side * into * 1.2;
+        const rub = Math.max(0.3, 1 - into * 0.025);
+        wx *= rub;
+        wz *= rub;
+        const along = Math.atan2(f.t.x, f.t.z) + (Math.sin(state.yaw) * f.t.x + Math.cos(state.yaw) * f.t.z < 0 ? Math.PI : 0);
+        state.yaw += Math.atan2(Math.sin(along - state.yaw), Math.cos(along - state.yaw)) * Math.min(0.5, into * 0.05);
+        dyn.state.r *= 0.3;
+        v = wx * Math.sin(state.yaw) + wz * Math.cos(state.yaw);
+        v = state.reverse ? Math.min(0, v) : Math.max(0, v);
+        dyn.state.vy = wx * Math.cos(state.yaw) - wz * Math.sin(state.yaw);
+      }
     }
     state.speed = v;
     // 前後の端（行き止まり。高速道路のガレージの奥の壁など）
     if (T.constrain?.(group.position, after)) v *= 0.3;
-    state.speed = v;
+    state.speed = dyn.state.vx = v;
+    // 進む向き（滑っているときは、車の向きとずれる）。追いかける視点はこちらを向く
+    state.travelYaw = state.yaw + (v > 4 ? Math.atan2(dyn.state.vy, v) : 0);
     // 高さ：コースの上は路面、外は平らな地面（橋の上からは外へ出られない）
     const targetY = T.targetY(after);
-    const prevY = group.position.y;
-    group.position.y += (targetY - group.position.y) * Math.min(1, dt * 12);
-    // 傾き：坂の前後・加減速で前後、曲がるときに外へ
-    const slope = Math.abs(v) > 0.5 ? Math.atan2(group.position.y - prevY, Math.abs(v) * dt) : 0;
-    pitch += ((-slope - a * 0.004) - pitch) * Math.min(1, dt * 6);
+    // 坂は、進んだ距離と路面の高さの差から。坂のぶんは遅れずに付いていく（前は、橋を速く上ると路面に沈んでいた）
+    const run = v * dt;
+    const rise = targetY - roadY;
+    roadY = targetY;
+    if (Math.abs(run) > 0.02) slope += (THREE.MathUtils.clamp(Math.abs(rise) < 0.2 + Math.abs(run) * 0.2 ? rise / run : 0, -0.2, 0.2) - slope) * Math.min(1, dt * 10);
+    group.position.y += slope * run;
+    group.position.y += (targetY - group.position.y) * Math.min(1, dt * 25);
+    // 前後の傾き：坂と、加減速の沈み込み（ばねとダンパー。踏んだ瞬間にすっと沈み、離すと戻る）
+    pitchV += ((-dyn.state.ax * 0.0026 - pitch) * 190 - pitchV * 17) * dt;
+    pitch += pitchV * dt;
     // 曲がるときは外へ少しだけ（左へ曲がると右へ）。バイクのように内へ倒れると逆で、大きいと揺れすぎる
     // 運転席から見ているとき（VR・PC の運転席視点）は左右に傾けない。目は水平のままなので、傾けると、ハンドルを切るたびに
     // 車内だけが左右に動いて見える。前後（ブレーキの沈み込み・坂）は残す
     if (fromSeat) roll = 0;
-    else roll += (THREE.MathUtils.clamp(lastLateralAcc * 0.0012, -0.03, 0.03) - roll) * Math.min(1, dt * 6);
+    else roll += (THREE.MathUtils.clamp(dyn.state.ay * 0.0016, -0.03, 0.03) - roll) * Math.min(1, dt * 6);
     group.rotation.set(0, state.yaw, 0);
-    model.body.rotation.set(pitch, 0, roll);
+    model.body.rotation.set(pitch - slope, 0, roll);
     // 車輪
     for (const w of model.wheels) {
       w.spin.rotation.x += (v / GT3.wheelRadius) * dt;
       if (w.front) w.hold.rotation.y = delta;
     }
-    model.steering.rotation.z = steer * (input.kind === 'wheel' ? 1.6 : 1.2);
+    model.steering.rotation.z = pedal.steer * (wheel ? 1.6 : 1.2);
     for (const m of model.tailMats) m.emissiveIntensity = brake > 0.1 ? 2.5 : 0.4;
     dashIn -= dt;
     if (dashIn < 0) { drawDash(); dashIn = 0.1; }
@@ -673,7 +728,11 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     if ((mirrorFrame++ & 1) === 1) return;
     const prevTarget = renderer.getRenderTarget();
     const prevXr = renderer.xr.enabled;
+    // 影の描き直しは、本番の描画に残しておく。ここで使うと、自分の車を隠したままの影になって、
+    // ミラーを描く 1 コマおきに、車内の影が消えてちらついた
     const prevShadow = renderer.shadowMap.autoUpdate;
+    const shadowDue = renderer.shadowMap.needsUpdate;
+    renderer.shadowMap.needsUpdate = false;
     renderer.xr.enabled = false;
     renderer.shadowMap.autoUpdate = false;
     group.visible = false;
@@ -685,6 +744,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     group.visible = true;
     renderer.xr.enabled = prevXr;
     renderer.shadowMap.autoUpdate = prevShadow;
+    renderer.shadowMap.needsUpdate = shadowDue;
     renderer.setRenderTarget(prevTarget);
   }
   /** 運転席から見ていないとき（降りた・追いかけ視点）は、ミラーの面を隠す（古い絵が残らないように） */
@@ -717,6 +777,10 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       return out.set(park.x + Math.cos(park.yaw) * 1.8, 0, park.z - Math.sin(park.yaw) * 1.8);
     },
     get speed() { return state.speed; },
+    /** 車の動き（検証用。cardynamics.js） */
+    dynamics: dyn.state,
+    /** 前輪の手ごたえ（1 = しっかり、限界を越えて滑ると軽くなる）。ハンコンの FFB に使う */
+    get steerFeel() { return THREE.MathUtils.clamp(1.25 - Math.abs(dyn.state.slipFront) / 0.2, 0.35, 1); },
     /** エンジンの音の高さ（0〜1） */
     get rpm01() { return THREE.MathUtils.clamp((state.rpm - GT3.idle) / (GT3.redline - GT3.idle), 0, 1); },
     setAuto(v) { state.auto = Boolean(v); },

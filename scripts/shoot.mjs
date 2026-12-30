@@ -26,6 +26,10 @@ const CHROME = process.env.CHROME ?? (process.platform === 'win32' ? 'C:\\Progra
 /** [場所, カメラの位置, 見る点, 影の範囲の中心（省くと、その場所の決まり）] 目の高さは 1.62m */
 const SHOTS = [
   ['room', [1.6, 1.62, 1.2], [-0.8, 1.1, -4]],
+  ['room-sofa', [-2.3, 1.62, -1.6], [2.6, 0.9, 1.0]],
+  ['room-shelf', [1.7, 1.62, -2.4], [-1.4, 0.9, 3.4]],
+  ['room-left', [2.0, 1.62, 1.6], [-3, 1.1, 0.2]],
+  ['room-floor', [-0.6, 1.62, 2.6], [0.4, 0, 0.2]],
   ['garden', [0, 1.62, -7], [0, 1.2, -20]],
   ['house', [3, 1.62, -15], [0, 1.6, -4]],
   ['lawn', [-4, 1.62, -24], [-14, 0, -34]],
@@ -41,6 +45,10 @@ const SHOTS = [
   ['aerial', [-70, 40, 60], [0, 0, -10]],
 ];
 
+// その場かぎりの場所：--shot "room-a:1.6,1.2,-0.5:2.9,0.6,0.3;..."（名前:カメラ:見る点。名前が room で始まると室内の明るさ）
+const extra = arg('shot', '').split(';').filter(Boolean).map((s) => { const [n, p, q] = s.split(':'); return [n, p.split(',').map(Number), q.split(',').map(Number)]; });
+if (extra.length) SHOTS.splice(0, SHOTS.length, ...extra);
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const server = createServer((req, res) => {
   let f = path.join(root, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)));
@@ -53,7 +61,7 @@ const server = createServer((req, res) => {
 
 fs.mkdirSync(out, { recursive: true });
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'vrsample-shoot-'));
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port + 500}`, `--user-data-dir=${profile}`, '--mute-audio', '--no-first-run', '--window-size=1264,705', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []), 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CHROME, ['--headless=new', '--force-webxr-runtime=no-vr-runtime', `--remote-debugging-port=${port + 500}`, `--user-data-dir=${profile}`, '--mute-audio', '--no-first-run', '--window-size=1264,705', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []), 'about:blank'], { stdio: 'ignore', env: { ...process.env, XR_RUNTIME_JSON: 'none' } });
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 async function main() {
@@ -83,9 +91,11 @@ async function main() {
   await send('Page.enable');
   const started = Date.now();
   await send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html?bgm=off&voice=off&bridge=off&walk=off&dpr=1${query ? `&${query}` : ''}` });
-  for (let i = 0; i < 240; i++) { await sleep(250); if (await ev('Boolean(window.__vrsample?.world)')) break; }
+  for (let i = 0; i < 160; i++) { await sleep(250); if (errors.some((e) => /Error/.test(e)) || await ev('Boolean(window.__vrsample?.world)')) break; }
+  if (!(await ev('Boolean(window.__vrsample?.world)'))) throw new Error("世界を作れませんでした：" + errors.join(' / '));
   const loadSeconds = +((Date.now() - started) / 1000).toFixed(1);
   await ev('Promise.race([window.__vrsample.world.character?.ready, new Promise((r) => setTimeout(r, 30000))]).then(() => 1)');
+  await ev('Promise.race([window.__vrsample.world.natureReady, new Promise((r) => setTimeout(r, 20000))]).then(() => 1)');
   await sleep(1500);   // .glb（木・馬・車）の読み込みを待つ
   // 毎回同じ絵になるよう、ループを止めて、決まった回数だけ世界を進める
   await ev(`(() => { const v = __vrsample; v.renderer.setAnimationLoop(null); v.renderer.setPixelRatio(1); v.renderer.setSize(1264, 705);
@@ -97,8 +107,8 @@ async function main() {
     for (const [name, position, target, shadow] of shots) {
       const r = await ev(`(async () => { const v = __vrsample; const C = window.__cam; const L = v.world.lighting;
         C.position.set(${position}); C.lookAt(${target}); C.updateMatrixWorld(true);
-        L.setInside(${name === 'room'}); ${shadow ? `L.setShadowFocus(${shadow});` : `L.setShadowFocus(${name === 'room' || name === 'house' ? '0, -3' : `${(position[0] + target[0]) / 2}, ${(position[2] + target[2]) / 2}`});`}
-        const old = v.renderer.info.autoReset; v.renderer.render(v.scene, C); v.renderer.info.autoReset = false; v.renderer.info.reset();
+        L.setInside(${name.startsWith('room')}); ${shadow ? `L.setShadowFocus(${shadow});` : `L.setShadowFocus(${name.startsWith('room') || name === 'house' ? '0, -3' : `${(position[0] + target[0]) / 2}, ${(position[2] + target[2]) / 2}`});`}
+        const old = v.renderer.info.autoReset; v.renderer.render(v.scene, C); v.renderer.info.autoReset = false; v.renderer.info.reset(); v.renderer.shadowMap.needsUpdate = true;   /* 影のぶんも必ず数える */
         const t = performance.now(); v.renderer.render(v.scene, C); const gl = v.renderer.getContext(); const px = new Uint8Array(4 * 1264 * 176); gl.readPixels(0, 0, 1264, 176, gl.RGBA, gl.UNSIGNED_BYTE, px); const ms = performance.now() - t;
         let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] * 0.21 + px[i + 1] * 0.72 + px[i + 2] * 0.07;
         const info = { calls: v.renderer.info.render.calls, triangles: v.renderer.info.render.triangles, ms: +ms.toFixed(1), bottomLuma: +(sum / (px.length / 4)).toFixed(1) }; v.renderer.info.autoReset = old;
@@ -108,6 +118,8 @@ async function main() {
     }
     const totals = await ev(`(() => { const v = __vrsample; const mats = new Set(); let meshes = 0; v.scene.traverse((o) => { if (o.isMesh) { meshes++; for (const m of [].concat(o.material)) mats.add(m); } }); return { meshes, materials: mats.size, geometries: v.renderer.info.memory.geometries, textures: v.renderer.info.memory.textures, programs: v.renderer.info.programs.length }; })()`);
     fs.writeFileSync(path.join(out, `stats-${theme}.json`), JSON.stringify({ theme, loadSeconds, totals, shots: stats }, null, 1));
+    const check = await ev('JSON.stringify(window.__vrsample.world.merged?.check() ?? null)');
+    if (check && !check.includes('"bad":{}')) console.log('まとめた部品が動いた', check);
     console.log(theme, JSON.stringify(totals), `読み込み ${loadSeconds}s`);
     for (const [name, s] of Object.entries(stats)) console.log(`  ${name.padEnd(8)} 命令 ${String(s.calls).padStart(5)}  三角形 ${(s.triangles / 1e4).toFixed(0).padStart(4)} 万  ${s.ms}ms  下の明るさ ${s.bottomLuma}`);
   }

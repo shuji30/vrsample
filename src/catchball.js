@@ -719,7 +719,7 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
     // 部屋の外（庭のほか、家の南や東西・公園・厩）にいれば、庭へ行って構える。部屋にいれば部屋のうろうろ
     if (!inRoom(body.position)) {
       body.drive(driver);
-      body.setAttend(true);
+      body.setAttend(true, { steady: true });
       spot = null;
       spotFor = null;
       spotRetry = 0;
@@ -760,7 +760,7 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
         if (outsideFor < 0.8) break;
         if (!body.free) { body.requestStand(); break; }
         body.drive(driver);
-        body.setAttend(true);
+        body.setAttend(true, { steady: true });
         voice?.say('invite');
         const route = body.exitRoute();
         const terrace = route[route.length - 1];

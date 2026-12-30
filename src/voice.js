@@ -692,7 +692,7 @@ function saveVoice(name) {
  * @param {boolean} [options.muted] 声を出さない（吹き出しと口だけ）
  * @param {string|null} [options.clips] VOICEVOX の声の manifest.json（null で使わない。?voice=tts でも使わない）
  */
-export function createVoice({ character, scene, camera, muted = false, clips: clipsUrl = CLIPS_URL }) {
+export function createVoice({ character, scene, camera, muted = false, onLine = null, clips: clipsUrl = CLIPS_URL }) {
   const body = character.body;
   const synth = !muted && typeof window !== 'undefined' ? window.speechSynthesis ?? null : null;
   const bubble = createBubble();
@@ -859,6 +859,7 @@ export function createVoice({ character, scene, camera, muted = false, clips: cl
     const line = choices[Math.floor(Math.random() * choices.length)];
     lastLine[kind] = line;
     lastSaid[kind] = clock;
+    onLine?.(kind, line);
     speak(spokenLine(line, n), { voiceText: spokenLine(line, spoken ?? n) });
     return true;
   }

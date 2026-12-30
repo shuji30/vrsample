@@ -27,8 +27,8 @@ import { createSpine } from './spine.js';
 // 遠くて、そこまで行かないと会えなかった
 export const WHALE_AREA = { x: 80, z: -300, r: 40 };
 const LENGTH = 13;
-const RINGS = 80;
-const SEG = 28;
+const RINGS = 112;
+const SEG = 32;
 const G = 9.8;
 
 // 体の形（鼻先 t=0 → 尾の付け根 t=1）。上・下の半径、横の半幅、中心の高さ（m）、断面の角ばり（2 = 楕円、大きいほど四角）
@@ -43,17 +43,24 @@ const PROFILE = {
   cy:    [0.32, 0.32, 0.28, 0.2,  0.1,  0.05, 0,    0,    0.02, 0.05, 0.08, 0.12, 0.14, 0.15, 0.15],
   n:     [2.8,  2.8,  2.6,  2.45, 2.3,  2.2,  2.1,  2.1,  2.0,  2.0,  2.1,  2.3,  2.4,  2.2,  2.0],
 };
-const BACK = new THREE.Color(0x4c4f55);
-const BELLY = new THREE.Color(0x707278);
+const BACK = new THREE.Color(0x54565a);
+const BELLY = new THREE.Color(0x7d7a74);
 
 function profileAt(key, t) {
   const T = PROFILE.t;
   const v = PROFILE[key];
   let k = 1;
   while (k < T.length - 1 && T[k] < t) k++;
-  const u = THREE.MathUtils.clamp((t - T[k - 1]) / (T[k] - T[k - 1]), 0, 1);
-  const e = u * u * (3 - 2 * u);
-  return v[k - 1] + (v[k] - v[k - 1]) * e;
+  // 決めた点を、なめらかな曲線（3 次）でつなぐ。点ごとに平らになるつなぎ方だと、体が段々に波打って見えた
+  const span = T[k] - T[k - 1];
+  const u = THREE.MathUtils.clamp((t - T[k - 1]) / span, 0, 1);
+  const slope = (i) => (i <= 0 || i >= T.length - 1 ? 0 : (v[i + 1] - v[i - 1]) / (T[i + 1] - T[i - 1]));
+  const u2 = u * u;
+  const u3 = u2 * u;
+  let value = (2 * u3 - 3 * u2 + 1) * v[k - 1] + (u3 - 2 * u2 + u) * slope(k - 1) * span + (3 * u2 - 2 * u3) * v[k] + (u3 - u2) * slope(k) * span;
+  // 鼻先は、丸く閉じる
+  if (key === 'top' || key === 'bot' || key === 'halfW') value *= 0.42 + 0.58 * Math.sqrt(1 - (1 - Math.min(1, t / 0.05)) ** 2);
+  return value;
 }
 /** 背の上のでこぼこ：低いこぶ（背びれ）と、その後ろのナックル */
 function backBumps(t) {
@@ -70,6 +77,7 @@ function bodyGeometry() {
   const ringOf = [];
   const c = new THREE.Color();
   const pw = (v, e) => Math.sign(v) * Math.abs(v) ** e;
+  // 輪は閉じる（始めと終わりの点を分けると、そこだけ光り方が変わって、わき腹に線が見えた）
   for (let r = 0; r <= RINGS; r++) {
     const t = r / RINGS;
     const top = topAt(t);
@@ -78,41 +86,40 @@ function bodyGeometry() {
     const cy = profileAt('cy', t);
     const e = 2 / profileAt('n', t);
     const z = LENGTH / 2 - t * LENGTH;
-    for (let k = 0; k <= SEG; k++) {
+    for (let k = 0; k < SEG; k++) {
       const a = (k / SEG) * Math.PI * 2;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
       // 丸い四角（スーパー楕円）の断面
       pos.push(pw(ca, e) * hw, cy + pw(sa, e) * (sa > 0 ? top : bot), z);
       ringOf.push(r);
-      // 背は濃く、腹は少し明るく。頭の後ろから尾までは、しわのむら（細かい横じわ）
+      // 背は濃く、腹は少し明るく（しわ・傷・むらは素材のほう。whaleSkin）
       c.copy(BELLY).lerp(BACK, THREE.MathUtils.smoothstep(sa, -0.7, 0.2));
-      const wr = THREE.MathUtils.smoothstep(t, 0.28, 0.36);
-      const shade = 1 + wr * (0.07 * Math.sin(t * LENGTH * 11 + Math.sin(a * 3) * 1.6) + 0.04 * Math.sin(t * LENGTH * 29 + a * 5));
       // 頭の前（おでこ）は、傷あとで少し白っぽい
       const scar = (1 - THREE.MathUtils.smoothstep(t, 0.0, 0.1)) * 0.12 * Math.max(0, sa);
-      c.multiplyScalar(shade).lerp(new THREE.Color(0x9a948e), scar);
+      c.lerp(new THREE.Color(0x9a948e), scar);
       col.push(c.r, c.g, c.b);
     }
   }
-  const row = SEG + 1;
+  const row = SEG;
   for (let r = 0; r < RINGS; r++) {
     for (let k = 0; k < SEG; k++) {
       const a = r * row + k;
       const b = a + row;
-      idx.push(a, b, a + 1, a + 1, b, b + 1);
+      const a1 = r * row + ((k + 1) % SEG);
+      idx.push(a, b, a1, a1, b, a1 + row);
     }
   }
   const cap = (r, flip) => {
     const t = r / RINGS;
     const center = pos.length / 3;
-    pos.push(0, profileAt('cy', t), LENGTH / 2 - t * LENGTH + (r === 0 ? 0.32 : 0));
+    pos.push(0, profileAt('cy', t), LENGTH / 2 - t * LENGTH + (r === 0 ? 0.07 : 0));
     ringOf.push(r);
     const base = r * row;
     col.push(col[base * 3], col[base * 3 + 1], col[base * 3 + 2]);
     for (let k = 0; k < SEG; k++) {
-      if (flip) idx.push(center, base + k + 1, base + k);
-      else idx.push(center, base + k, base + k + 1);
+      if (flip) idx.push(center, base + ((k + 1) % SEG), base + k);
+      else idx.push(center, base + k, base + ((k + 1) % SEG));
     }
   };
   // 鼻先は +Z、尾の先は -Z を表に（逆だと、表が内を向いて裏が消され、前から見ると穴が開いて見えた）
@@ -169,26 +176,116 @@ function jawGeometry(anchorT) {
   return g;
 }
 
+/**
+ * 肌：頭の後ろから尾までの、体に沿った深いしわ（マッコウクジラの、干しぶどうのような肌）、頭のイカとの傷あと・丸い吸盤のあと、
+ * まだら、濡れたつや。模様は曲げる前の位置（aRest）で決めるので、泳いでも流れない。fold は、しわの強さ
+ */
+function whaleSkin({ fold = 1, body = true, ...options }) {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.36, metalness: 0, ...options });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aRest;\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vRest;
+        float wHash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float wNoise(vec3 x) {
+          vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(wHash(i), wHash(i + vec3(1, 0, 0)), f.x), mix(wHash(i + vec3(0, 1, 0)), wHash(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(wHash(i + vec3(0, 0, 1)), wHash(i + vec3(1, 0, 1)), f.x), mix(wHash(i + vec3(0, 1, 1)), wHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }
+        float wFade(vec3 p) { return clamp(1.4 - length(fwidth(p)), 0.0, 1.0); }
+        float wHead() { return ${body ? 'smoothstep(1.7, 2.7, vRest.z)' : '0.0'}; }
+        // しわの高さ（m）
+        float wHeight() {
+          vec3 w = vRest + 0.22 * vec3(wNoise(vRest * 1.7), wNoise(vRest * 1.7 + 7.0), wNoise(vRest * 1.7 + 13.0));
+          vec3 a = w * vec3(4.6, 5.6, 1.15);
+          vec3 b = w * vec3(12.0, 13.0, 4.2);
+          float big = 1.0 - abs(wNoise(a) * 2.0 - 1.0);
+          float small = 1.0 - abs(wNoise(b) * 2.0 - 1.0);
+          float fold = ${fold.toFixed(2)} * (1.0 - 0.93 * wHead());
+          return -fold * (0.050 * big * big * wFade(a) + 0.013 * small * small * wFade(b)) + 0.0016 * wNoise(vRest * 45.0) * wFade(vRest * 45.0);
+        }
+        float wH;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        wH = wHeight();
+        {
+          float mottle = wNoise(vRest * 1.3) * 0.6 + wNoise(vRest * 4.1 + 3.0) * 0.4;
+          diffuseColor.rgb *= (0.74 + 0.5 * mottle) * (1.0 + 6.0 * wH);
+          // 頭の傷：細い引っかき傷（向きの違う 2 組）と、吸盤のあとの丸い輪
+          float head = wHead();
+          vec3 s1 = vec3(vRest.x * 1.5 + vRest.y * 6.0 + vRest.z * 2.2, vRest.z * 0.9 - vRest.y * 0.3, 1.0 + vRest.x);
+          vec3 s2 = vec3(vRest.y * 5.0 - vRest.z * 4.5, vRest.y * 0.8 + vRest.z * 0.7, 6.0 + vRest.x);
+          float cut = smoothstep(0.035, 0.0, abs(wNoise(s1) - 0.5)) * smoothstep(0.45, 0.75, wNoise(vRest * 1.9 + 21.0))
+                    + smoothstep(0.03, 0.0, abs(wNoise(s2) - 0.5)) * smoothstep(0.5, 0.8, wNoise(vRest * 2.3 + 33.0));
+          vec2 cellAt = vRest.zy * 2.6;
+          vec2 id = floor(cellAt);
+          float pick = wHash(vec3(id, 3.0));
+          float ringD = length(fract(cellAt) - 0.5 - 0.2 * (vec2(wHash(vec3(id, 5.0)), wHash(vec3(id, 8.0))) - 0.5));
+          float sucker = step(0.72, pick) * smoothstep(0.022, 0.006, abs(ringD - 0.10 - 0.08 * wHash(vec3(id, 11.0))));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.34, 0.32), clamp((cut * 0.55 + sucker * 0.35) * (0.12 + 0.88 * head) * wFade(vRest * 3.0), 0.0, 0.7));
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(0.24 + 0.32 * wNoise(vRest * 6.0) - 2.0 * wH, 0.18, 0.75);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 dpx = dFdx(-vViewPosition);
+          vec3 dpy = dFdy(-vViewPosition);
+          vec3 r1 = cross(dpy, normal);
+          vec3 r2 = cross(normal, dpx);
+          float det = dot(dpx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(wH) * r1 + dFdy(wH) * r2));
+        }`);
+  };
+  mat.customProgramCacheKey = () => `whale${fold}${body}`;
+  return mat;
+}
+/** 曲げる前の位置を覚えさせる（whaleSkin の模様はこれで決める） */
+function withRest(geometry) {
+  geometry.setAttribute('aRest', geometry.attributes.position.clone());
+  return geometry;
+}
+
 function makeWhale() {
   const g = new THREE.Group();
   // 濡れてつやのある肌（日の光が白く光る）
-  const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.08 });
-  const dark = new THREE.MeshStandardMaterial({ color: BACK, roughness: 0.3, metalness: 0.12 });
+  const skin = whaleSkin({ vertexColors: true });
+  const dark = whaleSkin({ color: BACK, fold: 0.14, body: false });
   const shade = (m) => { m.castShadow = true; return m; };
   const { geometry, ringOf } = bodyGeometry();
-  g.add(shade(new THREE.Mesh(geometry, skin)));
+  g.add(shade(new THREE.Mesh(withRest(geometry), skin)));
   const spine = createSpine(geometry, ringOf, { rings: RINGS, length: LENGTH, center: 0.4, headRigid: 0.3, waveStart: 0.45, waveK: 3.5 });
   const anchor = (t, gain) => { const a = spine.anchor(t, gain); g.add(a); return a; };
   // 下あご：頭の下にはめ込んだ細長いあご（先は細く低く、付け根は広い）。頭の下の面に沿って、上半分は頭の中に埋める。
   // 口のふちは白っぽい。以前は丸い棒を頭の下に付けていて、棒が突き出して見えた
   const jawAt = anchor(0.17);
-  jawAt.add(new THREE.Mesh(jawGeometry(0.17), new THREE.MeshStandardMaterial({ color: 0xcbc4bb, roughness: 0.6 })));
+  jawAt.add(new THREE.Mesh(withRest(jawGeometry(0.17)), whaleSkin({ color: 0xa39c94, fold: 0.25, body: false })));
   // 目：頭の後ろの低い所（あごの付け根の上）
   const eyeAt = anchor(0.3);
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2 }));
-    eye.position.set(side * profileAt('halfW', 0.3) * 0.97, profileAt('cy', 0.3) - profileAt('bot', 0.3) * 0.45, 0);
-    eyeAt.add(eye);
+    // 体の表面の、その高さの所（丸い四角の断面から）
+    const down = 0.5;
+    const n = profileAt('n', 0.3);
+    const at = new THREE.Group();
+    at.position.set(side * profileAt('halfW', 0.3) * (1 - down ** n) ** (1 / n), profileAt('cy', 0.3) - profileAt('bot', 0.3) * down, 0);
+    at.rotation.set(0, side * Math.PI / 2, 0);
+    at.rotateX(0.42);
+    at.translateZ(-0.012);
+    eyeAt.add(at);
+    // まわりのふくらみ・上下のまぶた・小さな黒い目
+    const mound = new THREE.Mesh(withRest(new THREE.SphereGeometry(1, 24, 14).scale(0.17, 0.115, 0.032)), dark);
+    at.add(mound);
+    for (const [y, tube, tilt] of [[0.012, 0.024, -0.25], [-0.010, 0.017, 0.25]]) {
+      const lid = new THREE.Mesh(withRest(new THREE.TorusGeometry(0.075, tube, 10, 24, Math.PI).scale(1, y > 0 ? 0.62 : -0.42, 1)), dark);
+      lid.material.side = THREE.DoubleSide;
+      lid.position.set(0, y, 0.028);
+      lid.rotation.x = tilt;
+      at.add(lid);
+    }
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.058, 18, 12), new THREE.MeshStandardMaterial({ color: 0x0b0908, roughness: 0.06 }));
+    eye.position.z = 0;
+    eye.scale.set(1, 0.8, 0.85);
+    at.add(eye);
   }
   // 胸びれ：小さなへら（長さ 1.1m）。体のわきの低い所から、後ろ・下・外へ
   const flipGeo = new THREE.SphereGeometry(1, 14, 8);
@@ -196,7 +293,7 @@ function makeWhale() {
   flipGeo.translate(0.5, 0, 0);
   const flipAt = anchor(0.34);
   for (const side of [-1, 1]) {
-    const f = shade(new THREE.Mesh(flipGeo, dark));
+    const f = shade(new THREE.Mesh(withRest(flipGeo), dark));
     f.position.set(side * profileAt('halfW', 0.34) * 0.85, profileAt('cy', 0.34) - profileAt('bot', 0.34) * 0.7, 0);
     f.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(side * 0.62, -0.5, -0.6).normalize());
     flipAt.add(f);
@@ -219,7 +316,7 @@ function makeWhale() {
   }
   const flukeAt = anchor(1, 1.25);
   for (const side of [-1, 1]) {
-    const f = shade(new THREE.Mesh(flukeGeo, dark));
+    const f = shade(new THREE.Mesh(withRest(flukeGeo), dark));
     f.scale.set(side * 1.15, 1.15, 1);
     f.rotation.x = Math.PI / 2;          // 形の -Y を体の後ろ（-Z）へ
     f.position.set(0, profileAt('cy', 1), 0.1);

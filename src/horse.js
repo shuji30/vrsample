@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { audioContext, bus } from './mixer.js';
+import { loadAnimal } from './animalmodel.js';
 
 /**
  * 馬（乗り物の窓口）。馬場（stable.js の PADDOCK）の中を歩く・走る。
  *
- * 模型は箱・球・円柱の組み合わせ（+Z が前、原点は鞍の真下の地面）。脚は肩・腰と膝の
+ * 姿は Blender で作った models/horse.glb（作り方は blender/horse/make_horse.py。骨入り）。読めないときは、箱・球・円柱を
+ * 組み合わせた模型のまま動く（回転木馬の木馬もこの模型）。+Z が前、原点は鞍の真下の地面。脚は肩・腰と膝の
  * 2 か所で曲がり、歩様ごとに脚の順番を変える。
  *   常歩（なみあし）1.5m/s：4 拍子（左後 → 左前 → 右後 → 右前）
  *   速歩（はやあし）3.0m/s：2 拍子（対角の脚がいっしょ）。体が上下にはずむ
@@ -76,7 +78,7 @@ function createHoofSound() {
  * 馬の模型だけ（厩の飾りの馬にも使う）。
  * @returns {{ root: THREE.Group, pivot: THREE.Group, legs: object[], neck: THREE.Group, head: THREE.Group, tail: THREE.Group, halter: THREE.Object3D, bit: THREE.Object3D }}
  */
-export function createHorseModel({ coat = 0x7a4a2a, dark = 0x2a1d16, blaze = true, saddle = true } = {}) {
+export function createHorseModel({ coat = 0x7a4a2a, dark = 0x2a1d16, blaze = true, saddle = true, real = false } = {}) {
   const root = new THREE.Group();
   const pivot = new THREE.Group();       // 体（上下・前後の揺れはここ）
   root.add(pivot);
@@ -211,7 +213,105 @@ export function createHorseModel({ coat = 0x7a4a2a, dark = 0x2a1d16, blaze = tru
     knee.add(hoof);
     legs.push({ hip, knee, front });
   }
-  return { root, pivot, legs, neck, head, tail, halter, bit };
+  const model = { root, pivot, legs, neck, head, tail, halter, bit, rigged: false };
+  if (real) {
+    pivot.userData.mover = true;     // あとで入れ替えるので、まとめない（merge.js）
+    model.ready = dressHorse(model, { coat, dark, blaze, saddle }).catch((err) => console.warn('[horse] models/horse.glb を読めませんでした。コードで組んだ模型のまま動かします', err));
+  }
+  return model;
+}
+
+/** 毛色・たてがみの素材。頂点の色は塗り分けの割合（R 明るさ・G 黒い所・B 白い所）なので、ここで色にする */
+function paintCoat(geometry, { coat, dark, blaze }) {
+  const g = geometry.clone();
+  const mask = g.attributes.color;
+  const color = new Float32Array(mask.count * 3);
+  const a = new THREE.Color(coat);
+  const b = new THREE.Color(dark);
+  const c = new THREE.Color();
+  const white = new THREE.Color(0xe9e2d6);
+  for (let i = 0; i < mask.count; i++) {
+    c.copy(a).lerp(b, mask.getY(i));
+    if (blaze) c.lerp(white, mask.getZ(i));
+    c.multiplyScalar(mask.getX(i) * 2).toArray(color, i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  return g;
+}
+/** 短い毛のつや：体の元の位置から、毛の流れに沿った細かいむらを付ける */
+function coatMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52 });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vRest;
+        float coatHash(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float coatNoise(vec3 x) {
+          vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(coatHash(i), coatHash(i + vec3(1, 0, 0)), f.x), mix(coatHash(i + vec3(0, 1, 0)), coatHash(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(coatHash(i + vec3(0, 0, 1)), coatHash(i + vec3(1, 0, 1)), f.x), mix(coatHash(i + vec3(0, 1, 1)), coatHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }
+        float coatHair;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 p = vRest * vec3(420.0, 150.0, 90.0);
+          float fade = clamp(1.6 - length(fwidth(p)) * 0.8, 0.0, 1.0);
+          coatHair = (coatNoise(p) - 0.5) * fade;
+          diffuseColor.rgb *= 1.0 + 0.34 * coatHair + 0.14 * (coatNoise(vRest * 9.0) - 0.5);
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + 0.3 * coatHair, 0.2, 1.0);');
+  };
+  mat.customProgramCacheKey = () => 'horseCoat';
+  return mat;
+}
+/** 毛束（帯）に、1 本ずつの毛のすじと、ばらけた毛先を付ける */
+export function hairMaterial(color) {
+  const mat = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.78, side: THREE.DoubleSide });
+  mat.defines = { USE_UV: '' };
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nfloat strand(float x) { return fract(sin(floor(x) * 91.7) * 4375.5); }')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float n = strand(vUv.x * 11.0);
+          float gap = strand(vUv.x * 7.0 + 40.0);
+          if (vUv.y > 0.62 + 0.42 * gap) discard;
+          diffuseColor.rgb *= 2.0 * (0.62 + 0.76 * n) * mix(0.6, 1.1, smoothstep(0.0, 0.25, vUv.y));
+        }`)
+      // 裏表で向きが変わると、帯ごとにちらつくので、どちらの面も外向きに
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  mat.customProgramCacheKey = () => 'horseHair';
+  return mat;
+}
+
+async function dressHorse(model, look) {
+  const rig = await loadAnimal('horse');
+  const { joints, meshes } = rig;
+  const coatMat = coatMaterial();
+  const hairMat = hairMaterial(new THREE.Color(look.dark).multiplyScalar(0.9));
+  for (const m of meshes) {
+    if (!look.saddle && m.name.startsWith('HorseSaddle')) { m.visible = false; continue; }
+    if (m.material.name === 'HorseCoat') { m.geometry = paintCoat(m.geometry, look); m.material = coatMat; }
+    if (m.material.name === 'HorseHair') m.material = hairMat;
+  }
+  // コードの模型を外して、同じ所へ入れる（女の子の席などの台は残す）
+  model.halter.removeFromParent();
+  model.bit.removeFromParent();
+  for (const c of [...model.pivot.children]) if (c.isMesh || c === model.neck || c === model.tail || model.legs.some((l) => l.hip === c)) model.pivot.remove(c);
+  model.pivot.add(rig.root);
+  joints.head.add(model.halter, model.bit);
+  model.neck = joints.neck;
+  model.neck2 = joints.neck2;
+  model.head = joints.head;
+  model.tail = joints.tail;
+  model.tails = [joints.tail2, joints.tail3];
+  model.ears = [joints.earL, joints.earR];
+  model.legs = [['front', 'L'], ['front', 'R'], ['hind', 'L'], ['hind', 'R']].map(([leg, s]) => ({
+    hip: joints[`${leg}Upper${s}`], shank: joints[`${leg}Shank${s}`] ?? null, knee: joints[`${leg}Lower${s}`], hoof: joints[`${leg}Hoof${s}`], front: leg === 'front',
+  }));
+  model.rigged = true;
 }
 
 /**
@@ -234,11 +334,20 @@ export function poseHorse(model, { phase, gait, amount, time = 0, headDown = 0 }
       // 浮いている：後ろから前へ、膝を曲げて
       const s = (p - duty) / (1 - duty);
       hip = THREE.MathUtils.lerp(swingA, -swingA, 0.5 - 0.5 * Math.cos(s * Math.PI));
-      knee = Math.sin(s * Math.PI) * (leg.front ? 1.1 : 0.9) * amount;
+      knee = Math.sin(s * Math.PI) * (leg.front ? 1.1 : 0.9) * amount * (model.rigged ? [1, 0.6, 0.85, 1][g] : 1);
     }
     // 後ろ脚は膝（飛節）が逆に曲がって見えるように、少し前へ倒す
     leg.hip.rotation.x = hip + (leg.front ? 0 : 0.08 * amount);
     leg.knee.rotation.x = knee * (leg.front ? 1 : 0.7);
+    if (model.rigged) {
+      // 後ろ脚は、ひざ（後ろへ）と飛節（前へ）がいっしょに折れる。蹄は、浮いているあいだ後ろへたれ、体重がかかると繋（つなぎ）が沈む
+      const lift = knee / Math.max(amount, 1e-3);
+      const s = p < duty ? p / duty : 0;
+      if (!leg.front) { leg.shank.rotation.x = knee * 0.95; leg.knee.rotation.x = -knee * 0.85; leg.hip.rotation.x = hip - knee * 0.12; }
+      leg.hoof.rotation.x = p < duty
+        ? -0.20 * Math.sin(s * Math.PI) * amount - Math.min(0, hip) * 0.35 - Math.max(0, hip) * (s > 0.75 ? 0.2 : 0.9)
+        : 0.75 * lift * amount;
+    }
     strikes.push(p);
   });
   // 体のはずみ・揺れ
@@ -257,6 +366,22 @@ export function poseHorse(model, { phase, gait, amount, time = 0, headDown = 0 }
   model.neck.rotation.x = nod * amount + headDown * 0.7 + (1 - amount) * 0.03 * Math.sin(time * 0.7);
   model.tail.rotation.z = 0.25 * Math.sin(time * 1.3) * (1 - amount * 0.6);
   model.tail.rotation.x = -0.25 * amount * (gait >= 2 ? 1 : 0.3);
+  if (model.rigged) {
+    // 首は 2 か所で曲がる。草を食むときは、頭が地面の近くまで下がる
+    model.neck.rotation.x += headDown * 0.45;
+    model.neck2.rotation.x = nod * amount * 0.4 + headDown * 0.75;
+    model.head.rotation.x = -nod * amount * 0.5 - headDown * 0.35 + headDown * 0.05 * Math.sin(time * 7);
+    // 尾：根元から先へ遅れて振れる。走ると、根元が上がって後ろへなびく
+    const flow = amount * [0, 0.08, 0.35, 0.6][g];
+    model.tail.rotation.x = flow;
+    model.tail.rotation.z = 0.10 * Math.sin(time * 1.3) * (1 - amount * 0.5);
+    model.tails.forEach((t, i) => {
+      t.rotation.x = flow * (i ? -0.25 : 0.25) + 0.05 * amount * Math.sin(2 * w - 1 - i);
+      t.rotation.z = (0.16 + 0.05 * i) * Math.sin(time * 1.3 - 0.7 * (i + 1)) + 0.05 * amount * Math.sin(w - i);
+    });
+    // 耳：前へ向けたり、片方だけ後ろの音を聞いたり
+    model.ears.forEach((e, i) => { e.rotation.y = (i ? -1 : 1) * (0.25 + 0.5 * THREE.MathUtils.smoothstep(Math.sin(time * 0.53 + i * 2.1), 0.75, 0.95)); e.rotation.x = -0.15 * amount * (gait >= 3 ? 2 : 1); });
+  }
   return { bob, pitch, strikes };
 }
 
@@ -267,7 +392,7 @@ export function poseHorse(model, { phase, gait, amount, time = 0, headDown = 0 }
 export function createHorse({ paddock, park, gate = null, onGait = null, ground = () => 0, blocked = () => false, clampTo = null }) {
   const group = new THREE.Group();
   group.name = 'horse';
-  const model = createHorseModel();
+  const model = createHorseModel({ coat: 0x7d4a28, dark: 0x1c1512, real: true });
   group.add(model.root);
   // 乗るときにつかめる所（鞍のまわりの見えない箱）
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 1.8), new THREE.MeshBasicMaterial({ visible: false }));

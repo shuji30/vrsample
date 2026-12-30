@@ -296,20 +296,15 @@ export function createLighting(renderer, scene, {
     sun.target.position.copy(shadowFocus);
     sun.position.copy(shadowFocus).add(offset);
     sun.target.updateMatrixWorld();
-    shadowDirty = true;
   }
 
   /**
-   * 影の描き直しを 1 コマおきにする（計画書 3-3）。影は動く物を全部もう一度描くので、描画命令の 3〜4 割を占める。
-   * 影の範囲や時間帯が変わったコマは、必ず描き直す（乗り物で走っているあいだは毎コマになる）。1 コマに 1 回呼ぶ
+   * 影を描き直す（1 コマに 1 回呼ぶ）。毎コマ描く：1 コマおきにすると、動いている女の子に 1 つ前の影が重なって、
+   * 体がちらついて（細かく揺れて）見えた。ミラーなど、同じコマの中で 2 度描くときの描き直しだけを省く
    */
-  let shadowDirty = true;
-  let shadowTurn = 0;
   function tickShadow() {
     renderer.shadowMap.autoUpdate = false;
-    shadowTurn ^= 1;
-    if (shadowDirty || shadowTurn) renderer.shadowMap.needsUpdate = true;
-    shadowDirty = false;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   return {

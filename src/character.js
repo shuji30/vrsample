@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createGirlModel } from './girlmodel.js';
 import { SOFA } from './furniture.js';
+import { FEELINGS } from './emotions.js';
 
 /**
  * 部屋を歩きまわる VRM キャラクター。
@@ -60,6 +61,38 @@ const ROUTE = [
   [1.05, 1.15],     // 5 ソファの脇
   [0.75, -0.25],    // 6 ソファの前
 ].map(([x, z]) => new THREE.Vector2(x, z));
+/** 経路の内側の真ん中（テーブルのあたり）。歩くとき・立ち止まったときに、壁ではなくこちらを見る */
+const ROOM_CENTER = ROUTE.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(ROUTE.length);
+/** 経路の角を、この距離だけ手前から曲がり始める（m）。角まで行くと、壁へ向かって歩いてから向きを変えることになる */
+const CORNER = 0.25;
+
+/**
+ * 目を合わせる：ふだんはあたりを見て、ときどき相手（カメラ）を見る。
+ * reach は首と目で届く角度（体の正面から。rad）、far は届く距離（m）。hold / rest は見ている・離しているあいだの長さ（秒。最短と幅）
+ * smile は、目が合ったときに、にこりと微笑む割合。目が合ってから少し置いて笑う
+ */
+const CONTACT = { reach: 1.12, lose: 1.3, far: 9, hold: [2.4, 2.0], rest: [15, 15], smile: 0.6, smileAfter: 1.9,
+  // 目だけで見る割合と、目だけで届く角度（いまの頭の向きから。横・縦、rad）。届かない所にいれば首ごと向く
+  eyesOnly: 0.5, eyeYaw: 0.38, eyePitch: 0.22,
+  // 話し始めに相手を見る割合。前に見てから gap 秒は見ない
+  speak: 0.3, gap: 8 };
+/** 目玉の動く範囲（度）。横・上・下。人の目は、上より下へ大きく動く */
+const EYE_RANGE = { horizontal: 23, up: 13, down: 24 };
+/** アニメ調（MToon）のモデルの範囲。瞳が目の骨から遠く、同じ角度でも大きくずれるので、作者の設定と同じくらいに抑える（広げると、瞳がまぶたに隠れて白目になる） */
+const EYE_RANGE_ANIME = { horizontal: 10, up: 8, down: 10 };
+/** 下を見たとき、上まぶたが目玉についていく量（まばたきの割合）。目玉だけ下がると、正面を見たままに見える。from 度までは動かさない */
+const LID = { from: 8, amount: 0.38 };
+export const lidFollow = (pitch) => LID.amount * smoothstep(LID.from, EYE_RANGE.down, pitch);
+/** 目が合ったときの微笑みと、にっこり笑った顔。目は細めきらない（ひとみが見えていないと、目が合って見えない） */
+const SMILE_FACE = { relaxed: 0.5, happy: 0.16 };
+const GRIN_FACE = { relaxed: 0.5, happy: 0.6 };
+/**
+ * 笑いの流れ（笑い始めてからの秒）：微笑む → にっこり → 微笑みに戻る → しばらく微笑んだまま → ゆっくりふつうの顔へ。
+ * にっこりからすぐ無表情に戻ると、作り笑いに見える。gaze は目を離す時刻（微笑みが薄れてから）
+ */
+const SMILE_FLOW = { soft: [0, 0.9], grin: [1.2, 1.9], back: [3.4, 4.5], fade: [5.8, 8.0], gaze: 7.2 };
+/** セリフなどで笑ったあと、微笑みを残す長さ（秒）と濃さ */
+const AFTERGLOW = { seconds: 1.4, amount: 0.8 };
 
 /**
  * 掃き出し窓から庭へ出る道順。経路のソファの前（節点 6）から、テーブルと
@@ -70,6 +103,18 @@ const EXIT_NODE = 6;
 /** カートで座ったとき、スカートの前・横のボーンを下へ回す角度（ラジアン） */
 const SKIRT_DRAPE_FRONT = 1.3;
 const SKIRT_DRAPE_SIDE = 0.5;
+/** 揺れ骨が腿の子になっているスカート（実写寄りのニットの子）で、座ったとき前の布を腿の上へ下ろす角度 */
+const SKIRT_DRAPE_LAP = 0.8;
+/** そのスカートで、膝の上の手を布の上へ出すために上げる高さ（m） */
+const LAP_HAND_LIFT = 0.06;
+/** 膝の上の手のひら・前腕の中心を、布の表面からどれだけ離すか（m） */
+const LAP_CLEARANCE = 0.022;
+/** 骨 hemFront のあるスカート（深い紫のドレスの子）で、座ったとき前の布を膝のほうへ送る長さ（m） */
+const HEM_SLIDE = 0.11;
+/** そのとき、前の布を腿の上へ下ろす角度（ラジアン） */
+const HEM_DROP = 0.16;
+/** 布の高さを測るとき、1 コマで調べる頂点の数 */
+const LAP_VERTS_PER_FRAME = 700;
 
 /** 背もたれに預けて座るときの腰のソファローカル z（背もたれの前面は -0.22） */
 const LOUNGE_SEAT_Z = -0.11;
@@ -171,6 +216,23 @@ const CROSS_LEGS = {
 };
 
 /**
+ * 姿勢。首の骨が前へ倒れたモデルは、顔が前へ突き出て猫背に見える。首を neckTilt まで起こし、
+ * 胸を少し張る。顔の向きが上を向かないように、起こしたぶんは頭で戻す。
+ */
+const POSTURE = { neckTilt: 0.07, maxNeck: 0.30, spineSit: -0.05, chestSit: -0.07, chestStand: -0.05 };
+/** 姿勢をどれだけ起こすか。肩と首が出ていて猫背が目立つ花柄のワンピースの子は全部、ほかの子は控えめに */
+const postureStrength = (url) => (/girl-(onepiece|dress|blouse)[.-]/.test(url ?? '') ? 1 : 0.4);
+
+/**
+ * 腿まで隠れるスカートの子の「足を組む」：腿を上げると布を突き抜けるので、膝はそろえたまま、
+ * 脛を同じ向きへ斜めに流す。
+ */
+const SLANT_LEGS = {
+  leftLowerLeg: [1.12, 0, 0.24],
+  rightLowerLeg: [1.12, 0, 0.24],
+};
+
+/**
  * 背もたれに背中をつけて、足を前へ伸ばす座り方。骨盤を後ろへ倒して
  * 背もたれに預け、腿は座面に沿わせ、膝を伸ばして踵を床へ出す。
  */
@@ -253,6 +315,14 @@ const NAP_POSE = {
   rightFoot: [0.35, 0, 0],
 };
 
+/** 実写寄りの子たちの寝姿。膝をそろえて重ねる（ふつうの寝姿だと、上の脚が宙に浮いて脚が開き、裾が割れる） */
+const NAP_KNEES_TOGETHER = {
+  leftUpperLeg: [-0.55, 0, -0.15],
+  rightUpperLeg: [-0.55, 0, 0.02],
+  leftLowerLeg: [1.0, 0, 0],
+  rightLowerLeg: [1.0, 0, 0],
+};
+
 /**
  * 横になる / 起き上がる途中だけ、脚を胸のほうへ引き寄せる。座面の縁から
  * 垂れた脛をそのまま回すと、体を倒す途中で脛が座面をなでて沈む（9cm）。
@@ -293,7 +363,7 @@ const REACTIONS = {
   },
 };
 const REACTION_NAMES = Object.keys(REACTIONS);
-const REACTION_FACES = ['happy', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blinkRight'];
+const REACTION_FACES = ['happy', 'relaxed', 'surprised', 'angry', 'sad', 'aa', 'ih', 'ou', 'ee', 'oh', 'blinkRight'];
 /** 口の形（しゃべるとき voice.js が入れる） */
 const MOUTH_SHAPES = ['aa', 'ih', 'ou', 'ee', 'oh'];
 
@@ -340,11 +410,12 @@ const FINGER_GRIP = {
  * 地面を滑る。いまは歩幅と脚の長さから毎フレーム逆算している（solveLeg）。
  */
 const GAIT = {
-  arm: 0.46,        // 腕は脚と逆位相
+  arm: 0.30,        // 腕は脚と逆位相。大きく振ると勇ましく見える
   elbow: 0.12,      // 前に振れた側だけ肘をわずかに曲げる。深く曲げると肘を張って偉そうに見える
   ankle: 0.30,      // 蹴り出し / 着地の足首
-  lift: 0.30,       // 遊脚で足を持ち上げる高さ（歩幅に対する比）
-  dip: 0.014,       // 接地直後に体重が乗って沈む量（m）
+  lift: 0.075,      // 遊脚で足を持ち上げる高さ（歩幅に対する比）。0.3 では足先が 20cm も上がり、足踏みのように見えた
+  rise: 0.62,       // 腰の上下（脚を伸ばしきって歩いたときの上下に対する比）。小さいほど膝がやわらかい
+  sway: 0.012,      // 体重の乗った足のほうへ、腰が寄る量（m）
   roll: 0.050,      // 腰の左右の傾き（遊脚側が下がる）
   twist: 0.075,     // 胸の捻り。骨盤と逆に回る
   lean: 0.050,      // 歩くときの前傾
@@ -507,6 +578,8 @@ function addRimLight(root, uniform) {
       };
       const key = material.customProgramCacheKey?.bind(material);
       material.customProgramCacheKey = () => `${key ? key() : ''}|girlRim`;
+      // 切りぬき（まつ毛・眉・毛先）のふちを、アンチエイリアスでなめらかにする
+      if (material.alphaTest > 0) material.alphaToCoverage = true;
       material.needsUpdate = true;
     }
   });
@@ -585,6 +658,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let straddle = 0;       // 細い板をまたいで脚を開く度合い（シーソー。setSeat の straddle）
   let legCross = 0;       // 足を組んでいる度合い（ふつうの座りのとき）
   let legCrossWant = 0;
+  let longSkirt = false;  // 腿の半分より下まで隠れるスカートか（読み込んだときに測る）
   let armCross = 0;       // 腕を組んでいる度合い
   let armCrossWant = 0;
   let fidgetAt = 0;       // 次に腕や足を組み替える時刻
@@ -626,6 +700,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let footFloor = null;
   // 笑顔のリアクション。いまの顔の重みを faceNow に持って、目標へ寄せる
   let reaction = null;                      // { recipe, start, until, strength }
+  let mood = null;                          // 場面の顔つき（emotions.js の moodFor）。リアクション・微笑み・寝顔が優先
   let lastReaction = '';
   const faceNow = Object.fromEntries(REACTION_FACES.map((n) => [n, 0]));
   // しゃべっている口。リアクションの口（大よろこびの aa など）と大きいほうを使う
@@ -646,8 +721,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let swimKick = 1;
   /** 片手ずつの目標。投球中は両手で 1 点ではなく、左右が別々に動く */
   const hands = {
-    left: { target: new THREE.Vector3(), amount: 0, pole: null, axis: null, flat: null },
-    right: { target: new THREE.Vector3(), amount: 0, pole: null, axis: null, flat: null },
+    left: { target: new THREE.Vector3(), amount: 0, pole: null, axis: null, flat: null, lap: false },
+    right: { target: new THREE.Vector3(), amount: 0, pole: null, axis: null, flat: null, lap: false },
     active: false,
   };                       // 姿勢が決まったあとに呼ぶ（持ったボールを手に付ける）
 
@@ -660,6 +735,26 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let idlePitch = 0;
   let idleUntil = 1.5;
   let headRestY = 1.2;     // 頭のボーンの、足元からの高さ
+  let contact = false;     // いま相手（カメラ）と目を合わせているか
+  let contactUntil = 0;
+  let contactNext = 6;
+  let contactLast = -100;  // 前に目を離した時刻
+  let contactEyes = false; // 目だけで見ている（首は動かさない）
+  let eyesNext = true;     // 次は目だけで見るか。その前に、顔を相手の少し脇へ流しておく（approach）
+  let approach = false;
+  let spoke = false;
+  let steady = false;      // キャッチボールのように、相手をずっと見る遊びか（setAttend の steady）
+  let smileAt = Infinity;  // 微笑み始める時刻（Infinity なら、今回は微笑まない）
+  let smileNow = 0;        // 微笑みの濃さ（0..1）
+  let grinNow = 0;         // そのうえに、にっこり笑う濃さ（0..1）
+  let smileStop = 0;       // 笑うために、この時刻まで立ち止まる（歩いているとき）
+  let laughed = false;     // 直前まで、セリフなどで笑っていたか
+  let glowUntil = 0;       // 笑ったあとの微笑みを残す時刻
+  let aimYaw = 0;          // 目を合わせているあいだの、頭の向きの直し（腰のひねり・背もたれの傾きなどのぶん）
+  let aimPitch = 0;
+  const lookPoint = new THREE.Object3D();   // 目玉が見る点（group の中の座標）。急に飛ばないように追いかけさせる
+  lookPoint.position.set(0, 1.4, 3);
+  group.add(lookPoint);
 
   // url が 'original' なら、コードで作るオリジナルのモデル（girlmodel.js。VRM と同じ口を持つ）。ほかは VRM を読む
   const source = url === 'original'
@@ -696,6 +791,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       curlFingers(vrm.humanoid);
       fixUnskinnedVertices(vrm);
       relaxSkirtWeights(vrm);
+      findHem();
 
       // 腰の高さと腿の長さは、座面に腰を乗せる位置に要る。歩幅も身体に合わせる
       hipsRestY = bones.hips ? bones.hips.position.y : 0.7;
@@ -711,6 +807,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 視線でこちらを追わせる。XR 中も camera の matrixWorld は
       // WebXRManager が更新してくれるので、これで両対応になる
       if (camera && vrm.lookAt) vrm.lookAt.target = camera;
+      calibrateEyes(vrm);
 
       group.add(vrm.scene);
       measureLegs();
@@ -822,6 +919,25 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         else if (hips < 0 && /hips/i.test(name)) hips = i;
       });
       if (hips < 0 || skirt.size === 0 || thigh.size === 0) return;
+      // Blender で作った女の子のスカートは、腿に強く付けて作ってある（すそで腿 0.96。揺れ骨は揺らすぶんだけ）。
+      // 腰へ移すと、揺れ骨の重さで後ろのすそが座面を突き抜けて垂れた。スカートの頂点の腿の重みが平均で大きいメッシュは、
+      // 腿に付けたままにする（座って腿を上げると、すそも腿といっしょに上がる）
+      let thighSum = 0;
+      let skirtVerts = 0;
+      for (let v = 0; v < index.count; v++) {
+        let onSkirt = false;
+        let t = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = weight.getComponent(v, k);
+          const b = index.getComponent(v, k);
+          if (w > 0.01 && skirt.has(b)) onSkirt = true;
+          if (thigh.has(b)) t += w;
+        }
+        if (onSkirt) { skirtVerts++; thighSum += t; }
+      }
+      // スカートの頂点が 1 つもないメッシュ（肌など）も触らない。ニットの子の肌まで切り替えの対象になり、
+      // 席や乗り物に座らせると、手と脚だけが立ち姿のまま体から離れて描かれた
+      if (skirtVerts === 0 || thighSum / skirtVerts > 0.25) return;
       // 元の（腿に乗る）重みも取っておく。カートのように腿を前へ出して座るときは、
       // こちらに戻すと裾が腿の上をおおう（skirtOnLegs）
       const original = { index: index.clone(), weight: weight.clone() };
@@ -867,6 +983,38 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     return moved;
   }
 
+  /** 左右の腿にまたがって付いた布が、腿の半分より下まであるか（ズボンやタイツは、左右にまたがらない） */
+  function hasLongSkirt() {
+    const left = vrm.humanoid?.getRawBoneNode('leftUpperLeg');
+    const right = vrm.humanoid?.getRawBoneNode('rightUpperLeg');
+    const knee = vrm.humanoid?.getRawBoneNode('leftLowerLeg');
+    if (!left || !right || !knee) return false;
+    group.updateMatrixWorld(true);
+    const p = new THREE.Vector3();
+    const half = (left.getWorldPosition(p).y + knee.getWorldPosition(p).y) / 2;
+    let n = 0;
+    vrm.scene.traverse((m) => {
+      if (!m.isSkinnedMesh || !m.skeleton) return;
+      const idx = m.geometry.attributes.skinIndex;
+      const wt = m.geometry.attributes.skinWeight;
+      const l = m.skeleton.bones.indexOf(left);
+      const r = m.skeleton.bones.indexOf(right);
+      const hems = m.skeleton.bones.map((b) => /^hem(Front|Back)$/.test(b?.name ?? ''));   // 前後の布の骨は、左右の腿に半分ずつとして数える
+      if (!idx || !wt || l < 0 || r < 0) return;
+      for (let i = 0; i < idx.count; i++) {
+        let a = 0;
+        let b = 0;
+        for (let k = 0; k < 4; k++) {
+          const j = idx.getComponent(i, k);
+          if (j === l) a += wt.getComponent(i, k); else if (j === r) b += wt.getComponent(i, k);
+          else if (hems[j]) { a += wt.getComponent(i, k) / 2; b += wt.getComponent(i, k) / 2; }
+        }
+        if (a > 0.15 && b > 0.15 && m.getVertexPosition(i, p).applyMatrix4(m.matrixWorld).y < half) n++;
+      }
+    });
+    return n > 20;
+  }
+
   /**
    * 脚の寸法を、立ちポーズの実体から測る。
    *
@@ -876,6 +1024,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * はじめた瞬間に靴がそのぶん床へめり込む。実際に一度これで沈めた。
    */
   function measureLegs() {
+    longSkirt = hasLongSkirt();
     const legTop = new THREE.Vector3();
     const ankle = new THREE.Vector3();
     group.updateMatrixWorld(true);
@@ -1006,6 +1155,44 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       .distanceTo(knee.getWorldPosition(new THREE.Vector3()));
   }
 
+  /**
+   * 目玉の動きを、見る相手の角度に合わせる。モデルの設定は「90° 横で 8〜10° だけ動く」で、相手が 30° 横にいても
+   * 目玉は 3° しか動かず、ほとんど目が合わなかった。同じ範囲（8〜10°）の中で、角度のとおりに動かす（目だけで見られるよう、範囲は EYE_RANGE まで広げる）。残りは首が向く。
+   * 目の位置（offsetFromHeadBone）も、モデルによって頭の骨より下になっていたので、目の骨から取り直す
+   */
+  function calibrateEyes(model) {
+    const lookAt = model.lookAt;
+    if (!lookAt?.applier) return;
+    let range = EYE_RANGE;
+    model.scene.traverse((o) => { if ([o.material].flat().some((m) => m?.isMToonMaterial)) range = EYE_RANGE_ANIME; });
+    for (const name of ['rangeMapHorizontalInner', 'rangeMapHorizontalOuter', 'rangeMapVerticalDown', 'rangeMapVerticalUp']) {
+      const map = lookAt.applier[name];
+      if (map && lookAt.applier.constructor.type === 'bone') {
+        // three-vrm は、下向き（pitch が正）のとき VerticalUp のほうを使う
+        map.inputMaxValue = map.outputScale = /Horizontal/.test(name) ? range.horizontal : name === 'rangeMapVerticalUp' ? range.down : range.up;
+      }
+    }
+    const [head, left, right] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid?.getNormalizedBoneNode(n));
+    if (!head || !left || !right) return;
+    eyeMid.addVectors(left.position, right.position).multiplyScalar(0.5);
+    // lookAt が使うのは実体の頭の骨。ドレス・ブラウスの子は、その骨の元の向きが傾いているので、実体の骨から見た位置に直す
+    // （正規化した骨の値のまま渡すと、目の高さが数 cm ずれて、視線がいつも 1〜2° 上へそれていた）
+    const [rawHead, rawLeft, rawRight] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid.getRawBoneNode(n));
+    model.scene.updateMatrixWorld(true);
+    rawLeft.getWorldPosition(lookAt.offsetFromHeadBone).add(rawRight.getWorldPosition(_eyeAt)).multiplyScalar(0.5);
+    rawHead.worldToLocal(lookAt.offsetFromHeadBone);
+  }
+  const eyeMid = new THREE.Vector3(0, 0.06, 0);   // 両目の真ん中（正規化した頭の骨から）
+  const _eyeAt = new THREE.Vector3();
+  /**
+   * 黒目の描かれた位置の癖（度）。目の骨が正面を向いていても黒目が上に寄っている子は、下の白目が見えて、
+   * 相手の頭の上を見ているように見える。そのぶん視線を下げる
+   */
+  const eyeDrop = Math.tan(THREE.MathUtils.degToRad(/girl-blouse[.-]/.test(url ?? '') ? 7 : /girl-dress[.-]/.test(url ?? '') ? 3 : 0));
+
+  const posture = postureStrength(url);
+  const napTogether = /girl-\w+[.-]/.test(url ?? '');
+  let neckRaise = 0;      // 首を起こす角度（モデルごと。cacheBones で測る）
   /** 使うボーンを引いておく。正規化ボーンに角度を入れると vrm.update() が実体に流す */
   function cacheBones(humanoid) {
     if (!humanoid) return;
@@ -1019,6 +1206,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if (node) bones[name] = node;
     }
     if (!bones.chest) bones.chest = bones.upperChest;
+    // 首の骨の前への傾き（休止姿勢）。モデルごとに違うので測っておき、applyPosture で起こす
+    const tilt = bones.neck && bones.head ? Math.atan2(bones.head.position.z, bones.head.position.y) : 0;
+    neckRaise = Math.max(0, Math.min(POSTURE.maxNeck, tilt - POSTURE.neckTilt));
   }
 
   /** 指のボーンを引いておく。姿勢は毎フレーム applyFingers が入れる */
@@ -1090,15 +1280,28 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (Math.random() < 0.4) {
       state = 'idle';
       stateUntil = clock + 2.5 + Math.random() * 4.5;
+      idleFace = pickIdleFace();
       return;
     }
     walkToNextNode();
   }
 
+  /** 立ち止まったときに体を向ける先。壁を向いたままにせず、部屋の中か、近くにいる相手のほうへ */
+  let idleFace = null;
+  function pickIdleFace() {
+    let to = ROOM_CENTER;
+    if (camera && Math.random() < 0.2) {
+      camera.getWorldPosition(_gazeAt);
+      if (Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z) < 5) to = { x: _gazeAt.x, y: _gazeAt.z };
+    }
+    const face = Math.atan2(to.x - group.position.x, to.y - group.position.z);
+    return Math.abs(angleDelta(face, yaw)) > 0.35 ? face : null;
+  }
+
   function walkToNextNode() {
     if (Math.random() < 0.15) direction = -direction; // たまに引き返す
     nodeIndex = (nodeIndex + direction + ROUTE.length) % ROUTE.length;
-    goal = { point: ROUTE[nodeIndex] };
+    goal = { point: ROUTE[nodeIndex], corner: true };
     state = 'walk';
   }
 
@@ -1136,7 +1339,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const distance = Math.hypot(dx, dz);
     if (distance < 0.02) return true;
 
-    const turned = turnTowards(Math.atan2(dx, dz), dt);
+    const turned = turnTowards(Math.atan2(dx, dz), dt, { inward: !driver });
 
     // 向きが大きくずれているあいだは前に出ない（その場で回る）
     const facing = Math.abs(angleDelta(Math.atan2(dx, dz), yaw));
@@ -1152,18 +1355,35 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   /** 旋回。実際に回った角度を返す */
-  function turnTowards(wanted, dt) {
+  function turnTowards(wanted, dt, { inward = false, rate = CHARACTER.turnRate } = {}) {
     const delta = angleDelta(wanted, yaw);
-    const step = Math.sign(delta) * Math.min(Math.abs(delta), CHARACTER.turnRate * dt);
+    let way = Math.sign(delta);
+    // 引き返すときは、壁の側ではなく部屋の内側を通って向きを変える
+    if (inward && Math.abs(delta) > 2.3) {
+      way = Math.sign(angleDelta(Math.atan2(ROOM_CENTER.x - group.position.x, ROOM_CENTER.y - group.position.z), yaw)) || way;
+    }
+    const step = way * Math.min(Math.abs(delta), rate * dt);
     yaw += step;
     group.rotation.y = yaw;
     return step;
+  }
+
+  /** 低い台（観覧車の乗り場の板など）の上では、台の高さに立つ。floorAt は world.js が渡す（丘の上の地面からの高さ） */
+  let floorAt = null;
+  let onFloor = false;
+  function settle(dt) {
+    if (!floorAt || sitAmount > 0.01 || Math.abs(group.position.y) > 0.2) { onFloor = false; return; }
+    const want = floorAt(group.position.x, group.position.z);
+    if (!want && !onFloor) return;
+    group.position.y += clamp(want - group.position.y, -0.35 * dt, 0.35 * dt);
+    onFloor = want > 0 || group.position.y > 1e-4;
   }
 
   /** 歩きの位相と「歩いている度合い」を進める */
   function advanceGait(distance, dt, wanted) {
     phase += (Math.PI * distance) / (stride * strideGain);
     gait += (wanted - gait) * Math.min(1, dt * 8);
+    settle(dt);
   }
 
   // ------------------------------------------------------------------------
@@ -1175,12 +1395,23 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
     switch (state) {
       case 'idle':
-        advanceGait(0, dt, 0);
+        if (idleFace !== null) {
+          const turned = turnTowards(idleFace, dt, { rate: 1.7 });
+          advanceGait(Math.abs(turned) * 0.2, dt, 0.5);
+          if (Math.abs(angleDelta(idleFace, yaw)) < 0.05) idleFace = null;
+        } else advanceGait(0, dt, 0);
         if (clock > stateUntil) decide();
         break;
 
       case 'walk':
-        if (stepTowards(goal.point, dt)) {
+        if (contact && elapsed < smileStop) {
+          camera.getWorldPosition(_gazeAt);
+          const want = Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z);
+          const turned = Math.abs(angleDelta(want, yaw)) > 0.3 ? turnTowards(want, dt, { rate: 1.2 }) : 0;
+          advanceGait(Math.abs(turned) * 0.2, dt, turned ? 0.5 : 0);
+          break;
+        }
+        if (stepTowards(goal.point, dt) || (goal.corner && Math.hypot(goal.point.x - group.position.x, goal.point.y - group.position.z) < CORNER)) {
           if (goal.seat) {
             seated = goal.seat;
             state = 'turn';
@@ -1394,11 +1625,11 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const up = SIT_POSE[name];
     for (let i = 0; i < 3; i++) {
       let v = up?.[i] ?? 0;
-      const cross = CROSS_LEGS[name];
+      const cross = (longSkirt ? SLANT_LEGS : CROSS_LEGS)[name];
       if (cross) v = lerp(v, cross[i], legCross);
       v = lerp(v, LOUNGE_POSE[name]?.[i] ?? 0, lounge);
       if (kartSeat > 0) v = lerp(v, KART_POSE[name]?.[i] ?? 0, kartSeat);
-      v = lerp(v, NAP_POSE[name]?.[i] ?? 0, napAmount);
+      v = lerp(v, ((napTogether && NAP_KNEES_TOGETHER[name]) || NAP_POSE[name])?.[i] ?? 0, napAmount);
       const tuckValue = TUCK_POSE[name];
       if (tuckValue && tuck > 0) v = lerp(v, tuckValue[i], tuck);
       const straddleValue = STRADDLE_POSE[name];
@@ -1448,8 +1679,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
     // 遊脚。前へ運びながら持ち上げる
     const t = (u - Math.PI) / Math.PI;
-    const eased = t * t * (3 - 2 * t);
-    return { offset: step * (eased - 0.5), lift: Math.sin(t * Math.PI) * step * GAIT.lift, stance: -1 };
+    // 前後は、離れる・着く瞬間の速さを地面に合わせる（3 次。合わせないと、着くたびに足が急に止まってドスンと見える）。
+    // 高さは、離れてすぐがいちばん高く、つま先からそっと降りる
+    const eased = t * (-1 + t * (6 - 4 * t));
+    return { offset: step * (eased - 0.5), lift: Math.sin(Math.PI * t ** 0.8) ** 2 * step * GAIT.lift, stance: -1, swing: t };
   }
 
   /**
@@ -1477,13 +1710,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       tilt = GAIT.ankle * smoothstep(0.55, 1, plan.stance)
         - GAIT.ankle * 0.45 * (1 - smoothstep(0, 0.18, plan.stance));
     } else {
-      tilt = -GAIT.ankle * 0.35;
+      // 蹴った向き（つま先が下）から、なめらかに着地の向き（つま先が少し上）へ
+      tilt = GAIT.ankle * (1 - smoothstep(0, 0.55, plan.swing)) - GAIT.ankle * 0.45 * smoothstep(0.5, 1, plan.swing);
     }
     // 足首を軸に足を傾けると、足首より低い所（ヒールのある靴のつま先・かかと）が地面へもぐる。傾けたぶんだけ足首を
     // 持ち上げて、足のいちばん低い所を地面に乗せたままにする（踵を上げるときは、つま先を支点に足首が上がる）。
     // これが無いと、もぐった足を体ごと持ち上げて隠し（keepFeetAboveGround）、足が離れた瞬間に体が 2cm 落ちて、
     // ドスンドスンと歩いて見えた（ニットの女の子：つま先が 3cm もぐっていた）
-    const rise = footShape && plan.stance >= 0 ? Math.max(0, footRestLow - footLowest(tilt)) : 0;
+    const rise = footShape ? Math.max(0, footRestLow - footLowest(tilt)) : 0;
     const dy = (ankleRestY + plan.lift + lift + rise) - rootY;
     const reach = Math.min(
       Math.max(Math.hypot(dy, dz), Math.abs(thighLen - shinLen) + 0.001),
@@ -1532,10 +1766,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   /**
    * 歩きを重ねる。
    *
-   * 腰の高さは腕まかせの sin ではなく、立脚の幾何から決める。脚を伸ばした
-   * まま前に振り出すと、腰は脚が真下に来たとき最も高く、両足が前後に開いた
-   * 着地の瞬間に最も低くなる（コンパス歩行）。以前の実装はこれが逆位相で、
-   * 着地の瞬間に腰が持ち上がっていたので、踏んだ手ごたえが出なかった。
+   * 腰の高さは、立脚の幾何から決める。両足が前後に開いた着地の瞬間に最も低く、脚が真下に来たとき最も高い。
+   * ただし脚を伸ばしきった弧（コンパス）のままだと、足が入れ替わる瞬間に腰の上下の速さが急に変わり
+   * （0.6〜0.7m/s）、どすどす歩いて見えた。膝を少しやわらかく使い、いちばん低い所も高い所もなめらかな波にする。
    */
   function applyGait() {
     const amount = gait * (1 - sitAmount);
@@ -1547,16 +1780,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // 立脚している側の脚から腰の高さを決める（同時に接地するのは片脚だけ）
     const legs = [['left', phase], ['right', phase + Math.PI]];
     let hipY = hipsRestY;
-    let dip = 0;
     for (const [, p] of legs) {
       const plan = footPlan(p);
       if (plan.stance < 0) continue;
-      hipY = ankleRestY - legTopOffset
-        + Math.sqrt(Math.max(0, legLength * legLength - plan.offset * plan.offset));
-      // 接地直後の沈み込み。実際の歩行でも立脚初期に膝が曲がって体重を受ける
-      dip = GAIT.dip * Math.sin(Math.PI * clamp01(plan.stance / 0.38));
+      const half = (stride * strideGain) / 2;
+      const low = Math.sqrt(Math.max(0, legLength * legLength - half * half));
+      hipY = ankleRestY - legTopOffset + low + (legLength - low) * GAIT.rise * (0.5 - 0.5 * Math.cos(TAU * plan.stance));
     }
-    hipY -= dip + CROUCH_DEPTH * crouch;
+    hipY -= CROUCH_DEPTH * crouch;
 
     if (bones.hips) {
       bones.hips.position.y += (hipY - bones.hips.position.y) * amount;
@@ -1564,9 +1795,18 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 混ぜ込み中に腰と足の辻褄が合わず、接地した足が浮いたり沈んだりする
       hipY = bones.hips.position.y;
       bones.hips.rotation.z = GAIT.roll * s * amount;
+      bones.hips.position.x = GAIT.sway * s * amount;
     }
 
     for (const [leg, p] of legs) solveLeg(leg, p, hipY, amount);
+    // 腰を傾けた・寄せたぶん、腿を戻す（戻さないと、足が左右へ 4cm 振れて、がに股に見える）
+    if (bones.hips) {
+      const back = bones.hips.rotation.z + bones.hips.position.x / Math.max(legLength, 0.3);
+      for (const side of ['left', 'right']) {
+        if (bones[`${side}UpperLeg`]) bones[`${side}UpperLeg`].rotation.z -= back;
+        if (bones[`${side}Foot`]) bones[`${side}Foot`].rotation.z += bones.hips.position.x / Math.max(legLength, 0.3);
+      }
+    }
 
     // 腕は脚と逆位相。肩を上げずに前後に振り、前へ出た側だけ肘を曲げる。
     // 肘が伸びたままだと腕が棒のように見え、上半身が止まって感じられる。
@@ -1603,8 +1843,79 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    *
    * 首だけでなく頭にも配分するのは、片方だけだと可動域に対して曲がりすぎて
    * 不自然になるため。目玉は VRM の lookAt に任せる。
+   *
+   * ときどき相手（カメラ）を見て、目を合わせる（CONTACT）。声を出しているあいだとリアクションのあいだも見る。
    */
+  /** 目を合わせるかどうかを決める。rel は体の正面から見た相手の向き */
+  function updateContact(rel, distance, pitch) {
+    const awake = napAmount < 0.1 && gaze < 0.45;
+    const speaking = Boolean(reaction && elapsed < reaction.until) || MOUTH_SHAPES.some((n) => mouthNow[n] > 0.08);
+    const starts = speaking && !spoke;
+    spoke = speaking;
+    if (contact) {
+      if (speaking) contactUntil = Math.max(contactUntil, Math.min(elapsed + 0.4, contactStart + 5));
+      if (!awake || elapsed > contactUntil || Math.abs(rel) > CONTACT.lose || distance > CONTACT.far + 1) {
+        contact = false;
+        contactLast = elapsed;
+        contactNext = elapsed + CONTACT.rest[0] + Math.random() * CONTACT.rest[1];
+        // 目を離したら、すぐ別の所を見る
+        idleUntil = 0;
+      }
+      return;
+    }
+    const inReach = awake && Math.abs(rel) < CONTACT.reach && distance < CONTACT.far;
+    // 首ごと向くか、目だけ動かすか。目だけのときは、顔が近くを向くのを待つ（待っても届かなければ首ごと）
+    const near = Math.abs(rel - lookYaw) < CONTACT.eyeYaw - 0.05 && Math.abs(pitch - lookPitch) < CONTACT.eyePitch;
+    const due = inReach && elapsed > contactNext;
+    approach = due && eyesNext && !near && elapsed < contactNext + 7;
+    if ((due && !approach) || (inReach && starts && elapsed > contactLast + CONTACT.gap && Math.random() < CONTACT.speak)) {
+      contact = true;
+      contactStart = elapsed;
+      approach = false;
+      contactEyes = near && eyesNext;
+      eyesNext = Math.random() < CONTACT.eyesOnly;
+      contactUntil = elapsed + CONTACT.hold[0] + Math.random() * CONTACT.hold[1];
+      // 笑うのは、顔ごと向き合ったときだけ（横目のまま笑うと、不気味に見える）
+      planSmile(!contactEyes && Math.random() < CONTACT.smile);
+    }
+  }
+
+  let contactStart = 0;
+  /** 微笑むなら、しばらく見つめてから笑う。微笑みが薄れるまで目を離さない（SMILE_FLOW） */
+  function planSmile(yes) {
+    smileAt = yes ? elapsed + CONTACT.smileAfter + Math.random() * 0.4 : Infinity;
+    if (!yes) return;
+    contactUntil = Math.max(contactUntil, smileAt + SMILE_FLOW.gaze);
+    // 笑い終わるまでは、歩き出したり立ち上がったりしない。歩いていたら、立ち止まって相手のほうを向く
+    // （前は、笑いかけたところで道を曲がり、すぐ真顔でそっぽを向いて見えた）
+    smileStop = contactUntil;
+    if (state === 'idle' || state === 'sit') stateUntil = Math.max(stateUntil, clock + contactUntil - elapsed + 0.8);
+  }
+
+  /** 目を合わせているあいだ、実際の頭の向きと相手とのずれを測って、首の角度を少しずつ直す（骨が決まったあとに呼ぶ） */
+  const _headDir = new THREE.Vector3();
+  const _headAt = new THREE.Vector3();
+  const _headQuat = new THREE.Quaternion();
+  function trimAim(dt) {
+    if (!((contact && !contactEyes) || (attend && steady)) || gaze > 0.45 || !bones.head || !camera) {
+      const keep = Math.max(0, 1 - dt * 1.5);
+      aimYaw *= keep;
+      aimPitch *= keep;
+      return;
+    }
+    bones.head.updateWorldMatrix(true, false);
+    bones.head.getWorldQuaternion(_headQuat);
+    _headDir.set(0, 0, 1).applyQuaternion(_headQuat);
+    _headAt.copy(eyeMid).applyMatrix4(bones.head.matrixWorld);
+    camera.getWorldPosition(_gazeAt).sub(_headAt);
+    const k = Math.min(1, dt * 2.5);
+    const flat = Math.max(0.05, Math.hypot(_gazeAt.x, _gazeAt.z));
+    aimYaw = Math.max(-0.3, Math.min(0.3, aimYaw + angleDelta(Math.atan2(_gazeAt.x, _gazeAt.z), Math.atan2(_headDir.x, _headDir.z)) * k));
+    aimPitch = Math.max(-0.4, Math.min(0.4, aimPitch + (Math.atan2(_gazeAt.y, flat) - Math.asin(Math.max(-1, Math.min(1, _headDir.y)))) * k));
+  }
+
   const _gazeAt = new THREE.Vector3();
+  const _lookLocal = new THREE.Vector3();
   function applyGaze(dt) {
     const data = watched?.userData;
     const speed = data?.velocity ? data.velocity.length() : 0;
@@ -1614,7 +1925,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const heldByMe = data?.heldBy === 'character';
     // キャッチボール中は、相手が手に持っている球ではなく相手の顔を見る
     const heldByOther = Boolean(data?.held && !heldByMe);
-    const interested = Boolean(data && !heldByMe && (focus || (heldByOther && !attend) || (!data.held && speed > 0.6)));
+    // 遊びの側が「相手の顔を見る」と言っているときも、見つめ続けない。ときどき目を合わせる（updateContact）
+    const atFace = Boolean(watched && camera && !data?.velocity && camera.getWorldPosition(_gazeAt).distanceToSquared(watched.getWorldPosition(_lookLocal)) < 0.2);
+    const interested = Boolean(data && !atFace && !heldByMe && (focus || (heldByOther && !attend) || (!data.held && speed > 0.6)));
     gaze += ((interested ? 1 : 0) - gaze) * Math.min(1, dt * (interested ? 7 : 1.1));
 
     // --- 目標の向きを決める -----------------------------------------------
@@ -1643,12 +1956,34 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // ふだんの見る先。キャッチボール中はきょろきょろせず相手の顔を見る
     let baseYaw = idleYaw + driftYaw;
     let basePitch = idlePitch + driftPitch;
-    if (attend && camera) {
+    // 部屋を歩いているあいだは、壁ではなく部屋の内側（進む先と真ん中のあいだ）を見る
+    if (!driver && sitAmount < 0.5 && napAmount < 0.1) {
+      const inward = angleDelta(Math.atan2(ROOM_CENTER.x - group.position.x, ROOM_CENTER.y - group.position.z), yaw);
+      baseYaw = Math.max(-0.62, Math.min(0.62, inward * 0.5)) + idleYaw * 0.55 + driftYaw;
+    }
+    let toYaw = 0;
+    let toPitch = 0;
+    if (camera) {
       camera.getWorldPosition(_gazeAt);
+      const flat = Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z);
+      toYaw = angleDelta(Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z), yaw);
+      toPitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, flat));
+      updateContact(toYaw, flat, toPitch);
+      if (approach) {
+        baseYaw = toYaw - Math.sign(toYaw - lookYaw) * 0.26;
+        basePitch = Math.max(toPitch - 0.12, Math.min(toPitch + 0.12, basePitch));
+      }
+    }
+    const facing = Boolean(camera && ((attend && steady) || contact));
+    if (facing && contactEyes && !(attend && steady)) {
+      // 目だけで見る：首はいまの向きのまま。体が動いて目が届かなくなるぶんだけ付いていく
+      baseYaw = Math.max(toYaw - CONTACT.eyeYaw, Math.min(toYaw + CONTACT.eyeYaw, lookYaw));
+      basePitch = Math.max(toPitch - CONTACT.eyePitch, Math.min(toPitch + CONTACT.eyePitch, lookPitch));
+    } else if (facing) {
       const dx = _gazeAt.x - group.position.x;
       const dz = _gazeAt.z - group.position.z;
-      baseYaw = angleDelta(Math.atan2(dx, dz), yaw) + driftYaw * 0.3;
-      basePitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, Math.hypot(dx, dz))) + driftPitch * 0.3;
+      baseYaw = angleDelta(Math.atan2(dx, dz), yaw) + driftYaw * 0.3 + aimYaw;
+      basePitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, Math.hypot(dx, dz))) + driftPitch * 0.3 + aimPitch;
     }
     wantYaw = lerp(baseYaw, wantYaw, gaze);
     wantPitch = lerp(basePitch, wantPitch, gaze);
@@ -1658,7 +1993,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     wantPitch = Math.max(-0.5, Math.min(0.45, wantPitch));
 
     // 追うときは速く、ふだんはゆっくり
-    const follow = Math.min(1, dt * lerp(1.8, 9, gaze));
+    const follow = Math.min(1, dt * lerp(facing ? 3.6 : 1.8, 9, gaze));
     lookYaw += (wantYaw - lookYaw) * follow;
     lookPitch += (wantPitch - lookPitch) * follow;
 
@@ -1678,8 +2013,21 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.head.rotation.z += lookYaw * 0.10 * gaze;
     }
 
-    // 目玉は VRM の lookAt に任せる。見る相手を切り替えるだけ
-    if (vrm.lookAt) vrm.lookAt.target = gaze > 0.45 && watched ? watched : camera;
+    // 目玉は VRM の lookAt に任せる。見る点を動かすだけ（首より先に目が動く）。
+    // 点は体から見た座標で追いかけさせる（乗り物で動いていても遅れない）
+    if (vrm.lookAt) {
+      if (gaze > 0.45 && watched) watched.getWorldPosition(_lookLocal);
+      else if (facing) _lookLocal.copy(_gazeAt);
+      else {
+        const a = yaw + wantYaw;
+        _lookLocal.set(group.position.x + Math.sin(a) * 3, group.position.y + headRestY + Math.tan(wantPitch) * 3, group.position.z + Math.cos(a) * 3);
+        if (group.parent) group.parent.localToWorld(_lookLocal);
+      }
+      group.worldToLocal(_lookLocal);
+      _lookLocal.y -= eyeDrop * Math.hypot(_lookLocal.x, _lookLocal.z);
+      lookPoint.position.lerp(_lookLocal, Math.min(1, dt * 16));
+      vrm.lookAt.target = lookPoint;
+    }
   }
 
   /**
@@ -1727,14 +2075,32 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       tiltWant = (step.tilt ?? 0) * reaction.strength;
       nodWant = (step.nod ?? 0) * reaction.strength;
     }
+    // セリフなどで笑ったあとは、微笑みを少し残してから、ふつうの顔へ戻る
+    if (want) { laughed = (want.happy ?? 0) > 0.3; glowUntil = 0; } else if (laughed) { laughed = false; glowUntil = elapsed + AFTERGLOW.seconds; }
+    // 目が合ったときの笑い（SMILE_FLOW）。途中で目が離れたら、にっこりを先に、微笑みはゆっくり消す
+    const smiling = contact && !contactEyes && elapsed > smileAt && !want;
+    const at = elapsed - smileAt;
+    const glow = elapsed < glowUntil ? AFTERGLOW.amount : 0;
+    const F = SMILE_FLOW;
+    const softWant = smiling ? Math.max(glow, smoothstep(...F.soft, at) * (1 - smoothstep(...F.fade, at))) : glow;
+    const grinWant = smiling ? smoothstep(...F.grin, at) * (1 - smoothstep(...F.back, at)) : 0;
+    smileNow += (softWant - smileNow) * Math.min(1, dt * (want ? 2.6 : smiling || glow ? 8 : 1.1));
+    grinNow += (grinWant - grinNow) * Math.min(1, dt * (smiling ? 8 : 2));
+    const smileOf = (name) => { const a = SMILE_FACE[name] ?? 0; return (a + ((GRIN_FACE[name] ?? 0) - a) * grinNow) * smileNow; };
+    if (smiling && smileNow > 0.4) { tiltWant = 0.05; nodWant = 0.02; }
     // 口は速く動かす（1 拍 0.13 秒ほど）。表情ほどなめらかにするとぼやける
     for (const name of MOUTH_SHAPES) {
       mouthNow[name] += (mouthWant[name] - mouthNow[name]) * Math.min(1, dt * 22);
     }
+    // 場面の顔つきは、リアクションも微笑みも寝てもいないときだけ
+    const calm = want ? 0 : (1 - smileNow) * (1 - napAmount);
+    // おどろいた口はもう開いているので、しゃべる口の形を重ねすぎない（あごが外れたように開く）
+    const jaw = 1 - 0.75 * Math.min(1, faceNow.surprised);
     for (const name of REACTION_FACES) {
-      const target = (want?.[name] ?? 0) * (reaction?.strength ?? 1);
-      faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? 9 : 2.4));
-      expressions.setValue(name, Math.max(faceNow[name], mouthNow[name] ?? 0));
+      const target = want ? (want[name] ?? 0) * (reaction?.strength ?? 1) : (mood?.[name] ?? 0) * calm;
+      faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? (want ? 9 : 2) : 2.4));
+      const awake = name === 'surprised' || name === 'angry' || name === 'sad' ? 1 - napAmount : 1;
+      expressions.setValue(name, Math.max(faceNow[name] * awake, (mouthNow[name] ?? 0) * jaw, smileOf(name)));
     }
     tiltNow += (tiltWant - tiltNow) * Math.min(1, dt * 5);
     nodNow += (nodWant - nodNow) * Math.min(1, dt * 5);
@@ -1743,13 +2109,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.head.rotation.x += nodNow;
     }
     // 目を細めた笑顔（happy）にまばたきを重ねると潰れすぎる
-    const smile = faceNow.happy;
+    const smile = Math.max(faceNow.happy, smileOf('happy'));
     // 笑っている目（細めた目）に、まばたきを重ねると目が潰れすぎる
     const open = 1 - Math.min(1, smile * 1.4);
     // 眠っているあいだは目を閉じ、表情を少しゆるめる
     const shut = Math.max((blink <= 1 ? blink : 2 - blink) * open, napAmount);
-    expressions.setValue('blink', shut);
-    expressions.setValue('relaxed', Math.max(faceNow.relaxed, napAmount * 0.35));
+    const lid = lidFollow(vrm.lookAt?.pitch ?? 0) * open;
+    expressions.setValue('blink', lid + (1 - lid) * shut);
+    expressions.setValue('relaxed', Math.max(faceNow.relaxed, smileOf('relaxed'), napAmount * 0.35));
   }
 
   /**
@@ -1844,6 +2211,22 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 顔は少しだけ起こす。拾うときは手元を見るので起こしすぎない
       if (bones.neck) bones.neck.rotation.x -= BEND_ANGLE * 0.2 * bend;
     }
+  }
+
+  /**
+   * 首を起こして胸を張る（POSTURE）。寝ているとき・泳いでいるときはしない。
+   * 乗り物や遊具では手の位置が決まっているので、胸は動かさず首だけ起こす
+   */
+  function applyPosture() {
+    const w = (1 - napAmount) * (1 - swimAmount) * posture;
+    if (w < 0.001 || !bones.neck || !bones.head) return;
+    const body = driver ? 0 : w * (1 - lounge) * (1 - bend);
+    const spine = POSTURE.spineSit * sitAmount * body;
+    const chest = lerp(POSTURE.chestStand, POSTURE.chestSit, sitAmount) * body;
+    if (bones.spine) bones.spine.rotation.x += spine;
+    if (bones.chest) bones.chest.rotation.x += chest;
+    bones.neck.rotation.x -= neckRaise * w;
+    bones.head.rotation.x += neckRaise * w - spine - chest;
   }
 
   /**
@@ -2105,6 +2488,70 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _seatB = new THREE.Vector3();
   const _poleL = new THREE.Vector3();
   const _poleR = new THREE.Vector3();
+  /**
+   * 膝の上の布（スカートや腿）の高さを測り、手がその上に出るのに要る高さを返す。
+   * ふくらんだスカート（白いワンピースの子）では、決め打ちの高さだと手首から先が布の中へ入ってしまう。
+   * 布の頂点は最初に一度だけ選ぶ。全部を 1 コマで測ると VR でカクつくので、LAP_VERTS_PER_FRAME 個ずつ測り、手はなめらかに動かす
+   */
+  let lapVerts = null;
+  let lapLiftWant = 0;
+  let lapLift = 0;
+  let lapSamples = null;   // 測っている途中の点（null なら次のコマで測り始める）
+  let lapCursor = 0;
+  let lapLastAt = 0;
+  const _lapP = new THREE.Vector3();
+  const _lapE = new THREE.Vector3();
+  function collectLapVerts() {
+    lapVerts = [];
+    vrm.scene.traverse((m) => {
+      if (!m.isSkinnedMesh || !m.skeleton) return;
+      const idx = m.geometry.attributes.skinIndex;
+      const wt = m.geometry.attributes.skinWeight;
+      if (!idx || !wt) return;
+      const lap = m.skeleton.bones.map((b) => /hips|upperleg|upper_leg|skirt|^hem(front|back)$/i.test(b?.name ?? ''));
+      const picked = new Set();      // 複数の材質の部品は、同じ頂点を共有していることがある
+      for (let i = 0; i < idx.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (lap[idx.getComponent(i, k)]) w += wt.getComponent(i, k);
+        if (w > 0.6) picked.add(i);
+      }
+      const list = [...picked];
+      const step = Math.max(1, Math.floor(list.length / 6000));
+      for (let i = 0; i < list.length; i += step) lapVerts.push([m, list[i]]);
+    });
+  }
+  function clothLift(targets) {
+    if (!lapVerts) collectLapVerts();
+    if (!lapSamples) {
+      // 手のひらと、そこからひじへ向かう前腕の上の点（t：0 手のひら 〜 1 ひじ）
+      lapSamples = [];
+      lapCursor = 0;
+      for (const [side, p] of targets) {
+        bones[`${side}LowerArm`].getWorldPosition(_lapE);
+        for (const t of [-0.12, 0, 0.2, 0.4]) lapSamples.push({ t, x: lerp(p.x, _lapE.x, t), y: lerp(p.y, _lapE.y, t), z: lerp(p.z, _lapE.z, t), top: -Infinity });
+      }
+    }
+    const end = Math.min(lapVerts.length, lapCursor + LAP_VERTS_PER_FRAME);
+    for (; lapCursor < end; lapCursor++) {
+      const [m, i] = lapVerts[lapCursor];
+      m.getVertexPosition(i, _lapP).applyMatrix4(m.matrixWorld);
+      for (const q of lapSamples) {
+        const dx = _lapP.x - q.x;
+        const dz = _lapP.z - q.z;
+        if (dx * dx + dz * dz < 0.03 * 0.03 && _lapP.y > q.top) q.top = _lapP.y;
+      }
+    }
+    if (lapCursor >= lapVerts.length) {
+      let want = 0;
+      for (const q of lapSamples) if (q.top > -Infinity) want = Math.max(want, (q.top + (q.t > 0 ? 0.6 : 1) * LAP_CLEARANCE - q.y) / (1 - Math.max(0, q.t)));
+      lapLiftWant = Math.min(want, 0.20);
+      lapSamples = null;
+    }
+    const dt = Math.min(0.1, Math.max(0, elapsed - lapLastAt));
+    lapLastAt = elapsed;
+    lapLift += (lapLiftWant - lapLift) * Math.min(1, dt * 6);
+    return lapLift;
+  }
   function applySeatedArms() {
     if (driver || sitAmount < 0.01) return false;
     const cross = armCross * (1 - lounge) * (1 - napAmount);
@@ -2121,6 +2568,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const lz = -Math.sin(yaw);
     const at = (base, f, l, u, out) => out.set(base.x + fx * f + lx * l, base.y + u, base.z + fz * f + lz * l);
 
+    // 布が腿の上に乗るスカートでは、手が布の下へ入らないように、布の厚みのぶん上へ置く
+    findDrapeBones();
+    const lift = lapSkirt ? LAP_HAND_LIFT + (longSkirt ? 0 : 0.03 * legCross) : 0;
     let left;
     let right;
     if (nap > cross && nap > belly) {
@@ -2131,6 +2581,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 上になった左手は腰の前（スカートの裾のあたり）に置く
       bones.hips.getWorldPosition(_b);
       left = at(_b, 0.16, 0.06, 0.02, _seatB);
+      // スカートがふくらんでいると、ここは布の中になるので、布の上へ出す
+      const lifted = clothLift([['left', left]]);
+      left.y += lifted + Math.min(0.012, lifted);
       // 下の右ひじは体の前（ソファーの前側）へ向ける。真下へ向けると、横に寝ているので座面の中を指し、
       // 二の腕と前腕が座面より 21cm 下まで埋まった
       _poleR.set(fx, 0.15, fz);
@@ -2139,15 +2592,15 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.hips.getWorldPosition(_a);
       // 手はそろえた腿の付け根の前に置く。短いスカートなので、低い目線からは
       // ここが見えてしまう（実際の人も手で押さえる位置）
-      left = at(_a, 0.22, 0.045, -0.01, _seatA);
-      right = at(_a, 0.23, -0.045, 0.0, _seatB);
+      left = at(_a, 0.22, 0.045, -0.01 + lift, _seatA);
+      right = at(_a, 0.23, -0.045, lift, _seatB);
       _poleL.set(lx, -0.8, lz);
       _poleR.set(-lx, -0.8, -lz);
     } else if (belly > cross) {
       // 下腹の上で手を重ねる（スカートの前を押さえる位置）
       bones.hips.getWorldPosition(_a);
-      left = at(_a, 0.24, 0.035, 0.0, _seatA);
-      right = at(_a, 0.25, -0.035, 0.02, _seatB);
+      left = at(_a, 0.24, 0.035, lift, _seatA);
+      right = at(_a, 0.25, -0.035, 0.02 + lift, _seatB);
       _poleL.set(lx, -0.8, lz);
       _poleR.set(-lx, -0.8, -lz);
     } else {
@@ -2157,6 +2610,16 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       right = at(_a, 0.19, 0.10, -0.06, _seatB);
       _poleL.set(lx + fx * 0.25, -0.5, lz + fz * 0.25);
       _poleR.set(-lx + fx * 0.25, -0.5, -lz + fz * 0.25);
+    }
+    if (Math.max(lap, belly) > Math.max(nap, cross)) {
+      left.y -= lift;
+      right.y -= lift;
+      // 布がふくらんでいるほど、手を膝のほうへ出す（腰の近くは布がいちばん高い）
+      const out = Math.min(0.12, lapLift * 1.2);
+      for (const p of [left, right]) { p.x += fx * out; p.z += fz * out; }
+      const up = Math.max(lift, clothLift([['left', left], ['right', right]]));
+      left.y += up;
+      right.y += up;
     }
     solveArm('left', left, w, _poleL.normalize());
     solveArm('right', right, w, _poleR.normalize());
@@ -2200,13 +2663,37 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       let hi = bend;
       set(lo);
       if (soleY(side) < footFloor) continue;
-      for (let i = 0; i < 10; i++) {
+      // 10 回では刻みが 0.4mm ほど残り、上下するゴンドラの中で足が細かく震えた
+      for (let i = 0; i < 20; i++) {
         const mid = (lo + hi) / 2;
         set(mid);
         if (soleY(side) >= footFloor) lo = mid; else hi = mid;
       }
       set(lo);
     }
+  }
+
+  /**
+   * 席や乗り物で膝の上に置く手（reachHands の lap: true）を、布の上へ出す。遊びの側は座面からの決め打ちの高さを渡すので、
+   * ふくらんだスカート（白いワンピースの子）では、手首から先が布の中へ 3〜9cm 入っていた。
+   * 目標の点は毎コマ入れ直されるので、ここで足してよい
+   */
+  const _lapF = new THREE.Vector3();
+  const _lapQ = new THREE.Quaternion();
+  function liftLapHands() {
+    if (sitAmount < 0.5 || !hands.left.lap || !hands.right.lap || !bones.hips) return;
+    _lapF.set(0, 0, 1).applyQuaternion(group.getWorldQuaternion(_lapQ)).setY(0).normalize();
+    bones.hips.getWorldPosition(_a);
+    for (const side of ['left', 'right']) {
+      // 腰の近くは布がいちばん高いので、膝のほうへ出す（膝より先へは出さない）
+      const p = hands[side].target;
+      const ahead = (p.x - _a.x) * _lapF.x + (p.z - _a.z) * _lapF.z;
+      p.addScaledVector(_lapF, Math.min(0.12, lapLift * 1.2, Math.max(0, 0.34 - ahead)));
+    }
+    const lifted = clothLift([['left', hands.left.target], ['right', hands.right.target]]);
+    const up = lifted + Math.min(0.012, lifted);      // 軽く曲げた小指の先が布に触れるぶん
+    hands.left.target.y += up;
+    hands.right.target.y += up;
   }
 
   function applyArms(dt) {
@@ -2223,6 +2710,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     }
     if (hands.active) {
       group.updateMatrixWorld(true);
+      liftLapHands();
       for (const side of ['left', 'right']) {
         const hand = hands[side];
         if (hand.amount <= 0.001) continue;
@@ -2358,9 +2846,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     /** 止まっているボールでも見続ける（拾いにいくとき） */
     setFocus(value) { focus = Boolean(value); },
     /** ボールを見ていないときは、相手（camera）の顔を見る */
-    setAttend(value) { attend = Boolean(value); },
+    /** 相手の顔を見る。steady なら見つめ続ける（キャッチボール）。でなければ、ときどき目を合わせる */
+    setAttend(value, { steady: keep = false } = {}) { attend = Boolean(value); steady = Boolean(keep); },
+    /** このあとすぐ、目を合わせる（届く所にいれば） */
+    glance() { contactNext = Math.min(contactNext, elapsed); },
     /** にっこり笑う（seconds 秒、strength 0..1） */
     smile(seconds = 2, strength = 1, kind = null) {
+      // セリフに合わせた気持ち（emote）を出した直後は、ただの笑顔で上書きしない
+      if (!kind && reaction?.feeling && elapsed < reaction.until && elapsed - reaction.start < 0.5) return;
       // 前回と違う笑い方を選ぶ（kind を渡せばそれ）
       let name = kind;
       if (!name) {
@@ -2370,6 +2863,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       lastReaction = name;
       reaction = { recipe: REACTIONS[name], start: elapsed, until: elapsed + seconds, strength, name };
     },
+    /** 気持ちを顔に出す（emotions.js の FEELINGS の名前。seconds 秒、strength 0..1） */
+    emote(name, seconds = 2.6, strength = 1) {
+      const recipe = FEELINGS[name];
+      if (recipe) reaction = { recipe, start: elapsed, until: elapsed + seconds, strength, name, feeling: true };
+    },
+    /** 場面の顔つき（{ 表情: 重み }）。null でふだんの顔 */
+    setMood(face) { mood = face ?? null; },
     /** 口の形を入れる（{ aa, ih, ou, ee, oh }、0..1）。null で閉じる */
     setMouth(shape) {
       for (const name of MOUTH_SHAPES) mouthWant[name] = shape?.[name] ?? 0;
@@ -2390,6 +2890,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       gripSide.left = gripSide.right = null;
     },
     /** 座っているとき、足の裏をこの高さより下へ下ろさない（地面なら 0。null でやめる） */
+    /** 低い台の高さを返す関数（(x, z) => m） */
+    setFloorAt(fn) { floorAt = fn; },
     setFootFloor(y) { footFloor = y ?? null; },
     /** 投球の体幹・脚の姿勢。null で解除 */
     setThrowPose(pose) { throwPose = pose; },
@@ -2439,6 +2941,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         hands[side].amount = src ? clamp01(src.amount ?? 1) : 0;
         if (src?.target) hands[side].target.copy(src.target);
         hands[side].pole = src?.pole ?? null;
+        // 膝の上に置く手：スカートがふくらんでいれば、target より上へ（布の上へ）出す
+        hands[side].lap = Boolean(src?.lap);
         // 棒を握る：axis は握る棒の向き（親指の側）。target は棒の中心（拳の穴）になる
         if (src?.grip) hands[side].axis = (hands[side].axis ?? new THREE.Vector3()).copy(src.grip).normalize();
         else hands[side].axis = null;
@@ -2485,6 +2989,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     applyIdle(dt);
     applyGaze(dt);
     applyCrouch(dt);
+    applyPosture();
     applyThrow();
     applyFootFloor();
     applyArms(dt);
@@ -2493,8 +2998,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     onPosed?.();
     // スプリングボーン（髪・服）、視線、表情をまとめて進める
     vrm.update(dt);
+    trimAim(dt);
     // 足が地面に沈まないように（vrm.update で骨が決まったあとで測る）
     keepFeetAboveGround(dt);
+    followHem();
     // 影は足の骨の位置から置くので、骨が決まってから
     updateFootShadows();
     updateRim(dt);
@@ -2508,8 +3015,46 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (sitAmount > 0.5 || settleSprings > 0) {
       if (settleSprings > 0) settleSprings--;
       vrm.springBoneManager?.reset?.();
-      if (kartSeat > 0 && sitAmount > 0.5) drapeSkirt();
+      if (sitAmount > 0.5) drapeSkirt();
     }
+  }
+
+  /**
+   * 前の布・後ろの布の骨（hemFront・hemBack。ドレスの子）を、脚に合わせて回す。
+   * 前の布は前に出ているほうの腿、後ろの布は後ろのほうの腿に付く。左右の脚に別々に付けると、歩くとズボンのように見える。
+   * 座って両脚がそろうと、どちらも腿と同じ向きになるので、布は腿の上に乗ったまま
+   */
+  let hem = null;
+  const _hemL = new THREE.Quaternion();
+  const _hemR = new THREE.Quaternion();
+  const _hemV = new THREE.Vector3();
+  function findHem() {
+    const front = vrm.scene.getObjectByName('hemFront');
+    const back = vrm.scene.getObjectByName('hemBack');
+    const left = vrm.humanoid?.getRawBoneNode('leftUpperLeg');
+    const right = vrm.humanoid?.getRawBoneNode('rightUpperLeg');
+    if (!front || !back || !left || !right) return;
+    // 腰の骨は傾いて作られていることがあるので、「前」と「下」を腰の骨から見た向きに直しておく
+    vrm.scene.updateWorldMatrix(true, true);
+    const toHips = left.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(vrm.scene.getWorldQuaternion(new THREE.Quaternion()));
+    hem = { front, back, left, right, ahead: new THREE.Vector3(0, 0, 1).applyQuaternion(toHips), down: new THREE.Vector3(0, -1, 0).applyQuaternion(toHips), restL: left.quaternion.clone().invert(), restR: right.quaternion.clone().invert(), at: front.position.clone() };
+  }
+  function followHem() {
+    if (!hem) return;
+    _hemL.copy(hem.left.quaternion).multiply(hem.restL);
+    _hemR.copy(hem.right.quaternion).multiply(hem.restR);
+    const pitch = (q) => { _hemV.copy(hem.down).applyQuaternion(q); return Math.atan2(_hemV.dot(hem.ahead), _hemV.dot(hem.down)); };   // 前へ上げると +
+    const t = clamp01((pitch(_hemL) - pitch(_hemR)) / 0.3 + 0.5);
+    const k = t * t * (3 - 2 * t);      // 1 で左脚が前
+    hem.front.quaternion.slerpQuaternions(_hemR, _hemL, k);
+    hem.back.quaternion.slerpQuaternions(_hemL, _hemR, k);
+    // 座ると、お尻と腰まわりに布を取られて前の裾が腿の半ばまで上がる。両脚がそろって上がったぶんだけ、前の布を膝のほうへ送る（歩きでは 0）
+    const up = clamp01((Math.min(pitch(_hemL), pitch(_hemR)) - 0.7) / 0.6);
+    const e = up * up * (3 - 2 * up);
+    // 布は立ったときに腿より前へ張り出しているので、そのまま上げると腿から浮いて、前から中が見える。腿の上へ下ろす
+    hem.front.quaternion.premultiply(_hemL.setFromAxisAngle(_hemV.crossVectors(hem.ahead, hem.down).normalize(), HEM_DROP * e));
+    _hemV.copy(hem.down).applyQuaternion(hem.front.quaternion);
+    hem.front.position.copy(hem.at).addScaledVector(_hemV, HEM_SLIDE * e);
   }
 
   /**
@@ -2524,22 +3069,35 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _drapeLocal = new THREE.Vector3();
   const _drapeParent = new THREE.Quaternion();
   const _drapeQ = new THREE.Quaternion();
-  function drapeSkirt() {
+  let lapSkirt = false;   // 揺れ骨が腿の子のスカートか（座ったとき、布が腿の少し上に乗る）
+  function findDrapeBones() {
     if (!drapeBones) {
       drapeBones = [];
+      const thighs = ['leftUpperLeg', 'rightUpperLeg'].map((n) => vrm.humanoid?.getRawBoneNode(n)).filter(Boolean);
       for (const joint of vrm.springBoneManager?.joints ?? []) {
         const bone = joint.bone;
         // チェーンの根元（親がスカートのボーンでないもの）の、前と横
         if (!/skirt/i.test(bone.name) || /coat/i.test(bone.name) || /skirt/i.test(bone.parent?.name ?? '')) continue;
+        // 腿の子の揺れ骨は、腿といっしょに持ち上がって布が腿から浮く。座席の種類によらず、前だけを腿の上へ下ろす
+        if (thighs.includes(bone.parent)) {
+          lapSkirt = true;
+          if (/front/i.test(bone.name)) drapeBones.push({ bone, angle: SKIRT_DRAPE_LAP, lap: true });
+          continue;
+        }
         if (/front/i.test(bone.name)) drapeBones.push({ bone, angle: SKIRT_DRAPE_FRONT });
         else if (/side/i.test(bone.name)) drapeBones.push({ bone, angle: SKIRT_DRAPE_SIDE });
       }
     }
+    return drapeBones;
+  }
+  function drapeSkirt() {
+    findDrapeBones();
     _drapeAxis.set(Math.cos(yaw), 0, -Math.sin(yaw));   // 体の左（+X）。この軸まわりの + が前を下げる向き
-    for (const { bone, angle } of drapeBones) {
+    for (const { bone, angle, lap } of drapeBones) {
+      if (!lap && kartSeat <= 0) continue;
       bone.parent.updateWorldMatrix(true, false);
       bone.parent.getWorldQuaternion(_drapeParent).invert();
-      _drapeQ.setFromAxisAngle(_drapeLocal.copy(_drapeAxis).applyQuaternion(_drapeParent), angle);
+      _drapeQ.setFromAxisAngle(_drapeLocal.copy(_drapeAxis).applyQuaternion(_drapeParent), lap ? angle * Math.min(1, (sitAmount - 0.5) * 2) * (longSkirt ? 1 : 1 - legCross) : angle);
       bone.quaternion.premultiply(_drapeQ);
       bone.updateMatrix();
       bone.updateMatrixWorld(true);
@@ -2558,6 +3116,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
      */
     setRim(color, strength = 1) { rimWant.set(color).multiplyScalar(strength); },
     get vrm() { return vrm; },
+    /** 検証用。腿まで隠れるスカートの子か */
+    get longSkirt() { return longSkirt; },
     /** ライセンス表記用。読み込み前は null */
     get meta() { return vrm?.meta ?? null; },
     /** キャッチボールなど、外から体を動かすための窓口 */
@@ -2592,6 +3152,14 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     },
     /** デバッグ用 */
     get state() { return driver ? `driven:${driver.state ?? ''}` : state; },
+    /** 検証用。いま相手と目を合わせているか */
+    get eyeContact() { return contact; },
+    /** 検証用。微笑みの濃さ（0..1） */
+    get smiling() { return smileNow; },
+    /** 検証用。にっこり笑っている濃さ（0..1） */
+    get grinning() { return grinNow; },
+    /** 検証用。目だけで見ているか */
+    get eyesOnly() { return contact && contactEyes; },
     route: ROUTE,
     seats: SEATS,
   };

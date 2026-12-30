@@ -173,18 +173,22 @@ export function createCircuit() {
   const asphaltMap = asphaltTexture();
   asphaltMap.wrapS = asphaltMap.wrapT = THREE.RepeatWrapping;
   asphaltMap.repeat.set(0.25, 0.25);
-  const asphalt = new THREE.MeshStandardMaterial({ map: asphaltMap, roughness: 0.92, metalness: 0 });
+  asphaltMap.anisotropy = 8;
+  // 重ねて置く面（路面・縁石・白線）は、遠くで前後が入れ替わってちらつかないように、上のものほど手前に扱う
+  const over = (n) => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n * 4 });
+  const asphalt = new THREE.MeshStandardMaterial({ map: asphaltMap, roughness: 0.92, metalness: 0, ...over(1) });
   const road = shade(new THREE.Mesh(ribbon({ from: -W, to: W, cols: 6, step: 2 }), asphalt));
   road.name = 'circuitRoad';
   group.add(road);
   // 白線（両端）
-  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6, ...over(2) });
   for (const side of [-1, 1]) {
     group.add(shade(new THREE.Mesh(ribbon({ from: side * (W - 0.55), to: side * (W - 0.3), lift: 0.05, step: 2 }), white)));
   }
   // 縁石（曲がっている所の両側。赤白）
   const curbTex = stripes('#d2352e', '#f4f4f0', 2);
-  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7 });
+  curbTex.anisotropy = 8;
+  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.7, ...over(3) });
   const bendy = (s) => Math.abs(circuitCurvature(s, 10)) > 1 / 140;
   for (const side of [-1, 1]) {
     const a = side * W;
@@ -207,7 +211,7 @@ export function createCircuit() {
   const lineHolder = new THREE.Group();
   lineHolder.position.copy(f.p).setY(f.p.y + 0.065);
   lineHolder.rotation.y = Math.atan2(f.t.x, f.t.z);
-  const lineMesh = new THREE.Mesh(new THREE.PlaneGeometry(CIRCUIT.width, 1.6), new THREE.MeshStandardMaterial({ map: checker, roughness: 0.7 }));
+  const lineMesh = new THREE.Mesh(new THREE.PlaneGeometry(CIRCUIT.width, 1.6), new THREE.MeshStandardMaterial({ map: checker, roughness: 0.7, ...over(4) }));
   lineMesh.rotation.x = -Math.PI / 2;
   lineHolder.add(lineMesh);
   group.add(lineHolder);
@@ -334,6 +338,7 @@ export function createCircuit() {
     const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.32, 16), mat);
     lamp.position.set((k - 2) * 1.2, 6.6, -0.26);
     lamp.rotation.y = Math.PI;
+    lamp.userData.mover = true;   // 色を変えるので、まとめない（merge.js）
     gantry.add(lamp);
     lamps.push(mat);
   }

@@ -160,6 +160,33 @@ function coniferGeometry() {
   return g;
 }
 
+/**
+ * 広葉樹の樹冠：でこぼこの球（高さ 1・半径 1 ほど、原点は真ん中）。針葉樹だけだと、同じ形が並んで見える。
+ * 上ほど明るく、下とくぼみを影の色にする
+ */
+function broadleafGeometry() {
+  const g = new THREE.IcosahedronGeometry(1, 2);
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const light = new THREE.Color(0x6c9a42);
+  const dark = new THREE.Color(0x2c4a26);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const bump = Math.sin(x * 4.1 + 1.3) * Math.sin(y * 4.7 + 0.4) * Math.sin(z * 4.3 + 2.1) + 0.5 * Math.sin(x * 8.3 + z * 7.1) * Math.sin(y * 7.7);
+    const r = 1 + bump * 0.2;
+    p.setXYZ(i, x * r, (y * r) * (y < 0 ? 0.42 : 0.56), z * r);
+    c.copy(dark).lerp(light, Math.max(0, Math.min(1, 0.45 + y * 0.4 + bump * 0.35)));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // 面ごとの法線だと多面体に見える。中心からの向きを法線にして、丸い茂みに見せる
+  const normal = g.attributes.normal;
+  const n = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { n.set(p.getX(i), p.getY(i) * 2.2, p.getZ(i)).normalize(); normal.setXYZ(i, n.x, n.y, n.z); }
+  return g;
+}
+
 /** 波の凹凸（法線の模様）。いくつかの向きの正弦波を重ねて、つなぎ目の無い模様にする */
 function waveNormalTexture(size = 256) {
   const canvas = document.createElement('canvas');
@@ -280,19 +307,99 @@ export function createHill(tex) {
   geo.computeVertexNormals();
   // 急な斜面は岩
   const normals = geo.attributes.normal;
-  for (let k = 0; k < nx * nz; k++) rock[k] = 1 - smooth((normals.getY(k) - 0.62) / 0.18);
+  for (let k = 0; k < nx * nz; k++) {
+    rock[k] = 1 - smooth((normals.getY(k) - 0.62) / 0.18);
+    // 切り立った所に砂は積もらない（崖のすそが、白い漆喰の壁に見えていた）
+    sand[k] *= 1 - rock[k];
+  }
   geo.setAttribute('sand', new THREE.BufferAttribute(sand, 1));
   geo.setAttribute('rock', new THREE.BufferAttribute(rock, 1));
-  const ground = tex.material('grass', { uvInMeters: true, normalScale: new THREE.Vector2(0.6, 0.6) });
+  const ground = tex.material('grass', { uvInMeters: true, normalScale: new THREE.Vector2(0.22, 0.22) });
   ground.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float sand;\nattribute float rock;\nvarying float vSand;\nvarying float vRock;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = sand;\nvRock = rock;');
+      .replace('#include <common>', '#include <common>\nattribute float sand;\nattribute float rock;\nvarying float vSand;\nvarying float vRock;\nvarying vec3 vHillPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = sand;\nvRock = rock;\nvHillPos = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSand;\nvarying float vRock;')
+      .replace('#include <common>', `#include <common>
+varying float vSand;
+varying float vRock;
+varying vec3 vHillPos;
+// 砂浜（計画書 5-4）。0 = 乾いた砂、1 = 波に濡れた砂。高さで決めるので、どの浜でも水ぎわが濡れる
+float sandWet = 0.0;
+float sandBump = 0.0;
+/** 足あと：x の向きに歩いた列。line は列の z、stride は 1 歩（m） */
+float footTrack( vec2 p, float line, float stride, float seed ) {
+  float path = line + 0.55 * sin( p.x * 0.13 + seed ) + 0.12 * sin( p.x * 0.7 + seed * 2.0 );
+  float n = floor( p.x / stride );
+  float side = mod( n, 2.0 ) * 2.0 - 1.0;
+  vec2 d = p - vec2( ( n + 0.5 ) * stride, path + side * 0.085 );
+  d.y -= d.x * side * 0.12;                                   // つま先が少し外を向く
+  float ball = length( ( d - vec2( 0.055, 0.0 ) ) / vec2( 0.075, 0.05 ) );
+  float heel = length( ( d + vec2( 0.075, 0.0 ) ) / vec2( 0.05, 0.036 ) );
+  float arch = length( ( d + vec2( 0.012, 0.0 ) ) / vec2( 0.09, 0.028 ) );
+  float inside = min( min( ball, heel ), arch );
+  return ( 1.0 - smoothstep( 0.65, 1.05, inside ) ) - 0.22 * smoothstep( 1.0, 1.15, inside ) * ( 1.0 - smoothstep( 1.15, 1.6, inside ) );
+}
+float hillHash( vec3 p ) { p = fract( p * 0.1031 ); p += dot( p, p.zyx + 31.32 ); return fract( ( p.x + p.y ) * p.z ); }
+float hillNoise( vec3 p ) {
+  vec3 i = floor( p ); vec3 f = p - i; f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( mix( hillHash( i ), hillHash( i + vec3( 1, 0, 0 ) ), f.x ), mix( hillHash( i + vec3( 0, 1, 0 ) ), hillHash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+              mix( mix( hillHash( i + vec3( 0, 0, 1 ) ), hillHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( hillHash( i + vec3( 0, 1, 1 ) ), hillHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.40, 0.36) * (0.8 + 0.4 * diffuseColor.g), vRock);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.78, 0.58) * (0.85 + 0.3 * diffuseColor.r), vSand);`);
+        if ( vRock > 0.01 ) {
+          // 岩：横に走る地層と、割れ目の影、ところどころの草
+          float warp = hillNoise( vHillPos * vec3( 0.13, 0.3, 0.13 ) );
+          float band = hillNoise( vec3( vHillPos.x * 0.05, vHillPos.y * 1.7 + warp * 3.0, vHillPos.z * 0.05 ) );
+          float grain = hillNoise( vHillPos * 2.6 ) * 0.6 + hillNoise( vHillPos * 7.0 ) * 0.4;
+          float crack = smoothstep( 0.30, 0.42, hillNoise( vHillPos * vec3( 1.5, 0.35, 1.5 ) ) );
+          vec3 stone = mix( vec3( 0.12, 0.10, 0.082 ), vec3( 0.26, 0.22, 0.175 ), band ) * ( 0.7 + 0.55 * grain ) * ( 0.55 + 0.45 * crack );
+          float ivy = smoothstep( 0.45, 0.8, hillNoise( vHillPos * 0.3 + 9.0 ) * 0.55 + hillNoise( vHillPos * 1.3 ) * 0.3 + hillNoise( vHillPos * 4.5 ) * 0.2 );
+          stone = mix( stone, diffuseColor.rgb * 0.8, ivy * 0.75 );
+          diffuseColor.rgb = mix( diffuseColor.rgb, stone, vRock );
+        }
+        if ( vSand > 0.01 ) {
+          vec3 q = vHillPos;
+          float far = length( vViewPosition );
+          float close = 1.0 - smoothstep( 6.0, 26.0, far );
+          float broad = hillNoise( vec3( q.xz * 0.21, 3.0 ) );
+          float lumps = hillNoise( vec3( q.xz * 1.7, 7.0 ) );
+          float dimple = hillNoise( vec3( q.xz * 5.2, 1.0 ) );
+          float grains = mix( 0.5, hillNoise( vec3( q.xz * 95.0, 2.0 ) ), close );
+          float above = q.y - seaTop + ( broad - 0.5 ) * 0.16 + ( lumps - 0.5 ) * 0.04;
+          sandWet = 1.0 - smoothstep( 0.16, 0.44, above );
+          // 踏み荒らされた浜のでこぼこ。波がならした所は平ら
+          float dry = 1.0 - sandWet;
+          sandBump = ( lumps * 0.07 + dimple * 0.03 * close ) * ( 0.12 + 0.88 * dry );
+          // 足あと：波打ちぎわに沿って、ふたり並んで歩いた跡
+          float walk = smoothstep( -4.0, 0.0, q.x ) * ( 1.0 - smoothstep( 22.0, 26.0, q.x ) ) * close;
+          float foot = 0.0;
+          if ( walk > 0.0 && q.z < -82.0 && q.z > -87.0 ) foot = ( footTrack( q.xz, -84.1, 0.36, 0.0 ) + footTrack( q.xz + vec2( 0.13, 0.0 ), -83.45, 0.31, 0.25 ) ) * walk;
+          sandBump -= foot * 0.016;
+          vec3 sandCol = vec3( 0.47, 0.375, 0.245 ) * ( 0.8 + 0.22 * broad + 0.16 * lumps + 0.1 * dimple ) * ( 0.86 + 0.28 * grains );
+          sandCol *= 1.0 - 0.22 * max( foot, 0.0 );
+          // 満ち潮の線：乾いた海藻や木くずの、細い黒っぽい帯
+          float tide = exp( -pow( ( above - 0.62 ) / 0.03, 2.0 ) );
+          float bits = smoothstep( 0.62, 0.74, hillNoise( vec3( q.x * 17.0, q.z * 34.0, 5.0 ) ) * 0.75 + 0.3 * dimple ) * mix( 0.5, 1.0, close );
+          sandCol = mix( sandCol, vec3( 0.075, 0.055, 0.03 ), tide * bits * 0.7 );
+          sandCol *= mix( vec3( 1.0 ), vec3( 0.42, 0.40, 0.40 ), sandWet );
+          diffuseColor.rgb = mix( diffuseColor.rgb, sandCol, vSand );
+        }`)
+      .replace( '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix( roughnessFactor, mix( 0.95, 0.24, sandWet * sandWet ), vSand );` )
+      .replace( '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          // 砂のでこぼこ（高さ sandBump から面の傾きを出す）
+          float h = sandBump * vSand;
+          vec3 px = dFdx( - vViewPosition );
+          vec3 py = dFdy( - vViewPosition );
+          vec3 r1 = cross( py, normal );
+          vec3 r2 = cross( normal, px );
+          float det = dot( px, r1 );
+          if ( vSand > 0.01 && abs( det ) > 1e-12 ) normal = normalize( abs( det ) * normal - sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) );
+        }` );
+    shader.uniforms.seaTop = { value: SEA_LEVEL };
+    shader.fragmentShader = 'uniform float seaTop;\n' + shader.fragmentShader;
   };
   const terrain = new THREE.Mesh(geo, ground);
   terrain.name = 'hillTerrain';
@@ -321,21 +428,33 @@ export function createHill(tex) {
     if (y < SEA_LEVEL + 2.5 || circuitFlat(x, z) > 0.05) continue;
     spots.push([x, y, z, 5 + rand() * 6]);
   }
-  const leaves = new THREE.InstancedMesh(coniferGeometry(), leafMat, spots.length);
+  // 3 本に 1 本は広葉樹。1 本ごとに、向き・太さ・傾きも変える
+  const broad = spots.map((_, i) => (i * 29) % 3 === 0);
+  const broadCount = broad.filter(Boolean).length;
+  const leaves = new THREE.InstancedMesh(coniferGeometry(), leafMat, spots.length - broadCount);
+  const crowns = new THREE.InstancedMesh(broadleafGeometry(), leafMat, broadCount);
+  const turn = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const used = [0, 0];
   const treeTint = new THREE.Color();
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.2, 1, 6), trunkMat, spots.length);
   const m4 = new THREE.Matrix4();
   spots.forEach(([x, y, z, h], i) => {
-    m4.compose(new THREE.Vector3(x, y + h * 0.62, z), new THREE.Quaternion(), new THREE.Vector3(h * 0.32, h * 0.8, h * 0.32));
-    leaves.setMatrixAt(i, m4);
+    const wide = 0.82 + ((i * 41) % 13) / 12 * 0.42;
+    turn.setFromEuler(euler.set((((i * 17) % 9) / 8 - 0.5) * 0.09, i * 2.4, (((i * 23) % 9) / 8 - 0.5) * 0.09));
+    const mesh = broad[i] ? crowns : leaves;
+    const slot = used[broad[i] ? 1 : 0]++;
+    if (broad[i]) m4.compose(new THREE.Vector3(x, y + h * 0.56, z), turn, new THREE.Vector3(h * 0.36 * wide, h * 0.62, h * 0.36 * wide));
+    else m4.compose(new THREE.Vector3(x, y + h * 0.62, z), turn, new THREE.Vector3(h * 0.3 * wide, h * 0.8, h * 0.3 * wide));
+    mesh.setMatrixAt(slot, m4);
     // 1 本ごとに、明るさと色味を少しずらす（同じ色が並ぶと、判で押したように見える）
     const k = ((i * 37) % 11) / 10;
-    leaves.setColorAt(i, treeTint.setRGB(0.85 + k * 0.3, 0.9 + ((i * 53) % 7) / 6 * 0.2, 0.85 + k * 0.15));
+    mesh.setColorAt(slot, treeTint.setRGB(0.85 + k * 0.3, 0.9 + ((i * 53) % 7) / 6 * 0.2, 0.85 + k * 0.15));
     m4.compose(new THREE.Vector3(x, y + h * 0.12, z), new THREE.Quaternion(), new THREE.Vector3(h * 0.5, h * 0.3, h * 0.5));
     trunks.setMatrixAt(i, m4);
   });
-  if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
-  group.add(leaves, trunks);
+  for (const mesh of [leaves, crowns]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  group.add(leaves, crowns, trunks);
 
   // --- 海 ------------------------------------------------------------------------
   const normalMap = waveNormalTexture();
@@ -439,25 +558,36 @@ void main() {
   sea.name = 'sea';
   group.add(sea);
   // --- 沖の景色：島・灯台・ヨット ------------------------------------------------
-  const islandMat = new THREE.MeshStandardMaterial({ color: 0x4f7a42, roughness: 0.95, flatShading: true });
+  const islandMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true });
+  const islands = [];   // nature.js が Blender の島に入れ替える
   for (const [x, z, r, h] of [[-260, -520, 70, 36], [340, -760, 110, 55], [-60, -900, 50, 22]]) {
     // 円すいに凹凸を付けて、ピラミッドに見えないように（頂上は丸め、すそは広げる）
-    const g = new THREE.ConeGeometry(r, h, 28, 6);
+    const g = new THREE.ConeGeometry(r, h, 64, 16);
     const p = g.attributes.position;
+    const tint = new Float32Array(p.count * 3);
     for (let k = 0; k < p.count; k++) {
       const vx = p.getX(k);
       const vy = p.getY(k);
       const vz = p.getZ(k);
       const t = (vy + h / 2) / h;                    // 0 = すそ、1 = 頂上
-      const bump = 1 + 0.18 * Math.sin(vx * 0.09 + vz * 0.05) * Math.cos(vz * 0.07);
+      // 尾根と谷：向きごとに張り出しを変える（すその海岸線も、まっすぐな円にならない）
+      const a = Math.atan2(vz, vx);
+      const ridge = Math.sin(a * 3 + r) * 0.5 + Math.sin(a * 7 + r * 1.7 + t * 2) * 0.3 + Math.sin(a * 13 + r * 0.6 - t * 3) * 0.2;
+      const bump = 1 + ridge * 0.2 * (1 - t * 0.5);
+      // すそは岩、上は木の緑（尾根ほど明るい）
+      const shore = Math.max(0, Math.min(1, (0.2 + ridge * 0.05 - t) / 0.07));
+      const lit = 0.8 + ridge * 0.35;
+      tint.set([(0.07 * lit) * (1 - shore) + 0.24 * shore, (0.155 * lit) * (1 - shore) + 0.21 * shore, (0.05 * lit) * (1 - shore) + 0.17 * shore], k * 3);
       const flare = 1 + 0.35 * (1 - t) ** 2;
-      p.setXYZ(k, vx * bump * flare, (vy + h / 2) * (0.75 + 0.25 * Math.sqrt(t)) - h / 2, vz * bump * flare);
+      p.setXYZ(k, vx * bump * flare, (vy + h / 2) * (0.62 + 0.3 * Math.sqrt(t)) * (1 + ridge * 0.14 * t * (1 - t) * 4) - h / 2, vz * bump * flare);
     }
+    g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
     g.computeVertexNormals();
     const island = new THREE.Mesh(g, islandMat);
     island.position.set(x, SEA_LEVEL + h / 2 - 3, z);
     island.scale.z = 0.7;
     group.add(island);
+    islands.push({ mesh: island, x, z, r, h });
   }
   const lighthouse = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
@@ -502,6 +632,8 @@ void main() {
   return {
     group,
     sea,
+    groundMaterial: ground,
+    far: { spots, broad, old: [leaves, crowns, trunks], islands },
     lighthouseLamp: lampMat,
     update(dt) {
       time += dt;

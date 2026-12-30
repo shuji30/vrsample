@@ -11,7 +11,11 @@ models/girl-street.vrm  Blender で作った自前のモデル・ストリート
 models/girl-knit.vrm    Blender で作った自前のモデル・ニットコーデ（VRM 1.0。作り方は blender/girl-knit/。既定）
 models/girl-onepiece.vrm Blender で作った自前のモデル・ワンピースコーデ（VRM 1.0。作り方は blender/girl-onepiece/）
 models/girl-onepiece2.vrm Blender で作った自前のモデル・ワンピースコーデ 2（VRM 1.0。白いレースのワンピース・昭和のアイドル風。作り方は blender/girl-onepiece2/）
-models/corgi.glb        Blender で作った自前のモデル・コーギーの「こむぎ」（GLB。骨入り。作り方は blender/corgi/）
+models/girl-dress.vrm   Blender で作った自前のモデル・ドレスコーデ（VRM 1.0。深い紫のミニドレスとレースの袖。作り方は blender/girl-dress/）
+models/girl-blouse.vrm  Blender で作った自前のモデル・ブラウスコーデ（VRM 1.0。白いレース柄のブラウスとグレーのミニ、おだんご。作り方は blender/girl-blouse/）
+models/corgi.glb        Blender で作った自前のモデル・コーギーの「こむぎ」（GLB。骨入り。作り方は blender/corgi/make_corgi_real.py）
+models/horse.glb        Blender で作った自前のモデル・馬（GLB。骨入り。鞍・頭絡つき。毛色は src/horse.js が付ける。作り方は blender/horse/make_horse.py）
+models/nature.glb       Blender で作った自前のモデル・木、岩、草花（GLB。作り方は blender/nature/make_nature.py。src/nature.js が読む）
 models/sarusuberi.glb   Blender で作った自前のモデル・さるすべりの木（GLB。満開のピンク。作り方は blender/sarusuberi/）
 models/gt3.glb          GT3 の車。porsche_gt3_rs.glb（"Porsche GT3 RS" by Black Snow、Sketchfab、CC BY 4.0）を Blender で軽くしたもの
 models/kart.glb         カート。modular_go-kart.glb（"Modular Go-kart" by Jungle Jim、Sketchfab、CC BY 4.0）を Blender で軽くし、塗装を色を掛けられる灰色に抜いたもの（blender/cars/build_kart.py。src/kart.js が読む）

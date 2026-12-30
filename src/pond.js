@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { boards, dressPlay, plankTones } from './playground.js';
+import { createPondPlants } from './pondplants.js';
 
 /**
  * 庭の左の池と釣り。
@@ -159,53 +161,69 @@ function makeBobber() {
 }
 
 /** 池・石・睡蓮・桟橋・ベンチ */
-export function createPond() {
+export function createPond(tex) {
   const group = new THREE.Group();
   group.name = 'pond';
-  // 水：縁のほうが浅く明るく見えるよう、少し小さい円を重ねる
+  // 水：縁の浅い所は底の土が透け、真ん中ほど深い色に、なめらかに変わる
   const water = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshStandardMaterial({ color: 0x2f6f8c, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.92 }));
   water.rotation.x = -Math.PI / 2;
   water.scale.set(POND.rx, POND.rz, 1);
   water.position.set(POND.cx, WATER_Y, POND.cz);
   water.receiveShadow = true;
   group.add(water);
-  const deep = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshStandardMaterial({ color: 0x1d4a60, roughness: 0.1, transparent: true, opacity: 0.6, depthWrite: false }));
-  deep.rotation.x = -Math.PI / 2;
-  deep.scale.set(POND.rx * 0.7, POND.rz * 0.65, 1);
-  deep.position.set(POND.cx, WATER_Y + 0.002, POND.cz);
-  group.add(deep);
+  water.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPond;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPond = position.xy;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPond;').replace('#include <map_fragment>', `#include <map_fragment>
+      float pondR = length( vPond ) + 0.035 * sin( atan( vPond.y, vPond.x ) * 5.0 ) + 0.02 * sin( atan( vPond.y, vPond.x ) * 11.0 + 1.0 );
+      diffuseColor.rgb = mix( vec3( 0.012, 0.055, 0.075 ), vec3( 0.075, 0.115, 0.085 ), smoothstep( 0.35, 1.0, pondR ) );
+      diffuseColor.a = mix( 0.97, 0.8, smoothstep( 0.8, 1.0, pondR ) );`);
+  };
+  water.material.customProgramCacheKey = () => 'pondWater';
   // 縁の石
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 0.95 });
-  const stoneGeo = new THREE.DodecahedronGeometry(0.28, 0);
+  // 川石：角の取れた、でこぼこの丸い石（頂点を共有する球を、ゆるい波でゆがめる）。1 つの InstancedMesh にまとめる
+  const stoneGeo = new THREE.SphereGeometry(0.3, 14, 10);
+  {
+    const p = stoneGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+      const r = 1 + 0.13 * Math.sin(x * 11 + 0.7) * Math.cos(z * 9 + 1.1) + 0.08 * Math.sin(y * 15 + x * 13) + 0.05 * Math.sin(z * 23 + 0.3);
+      p.setXYZ(i, x * r, y * r, z * r);
+    }
+    stoneGeo.computeVertexNormals();
+  }
+  const stoneAt = [];
   for (let i = 0; i < 46; i++) {
     const a = (i / 46) * Math.PI * 2;
     const x = POND.cx + Math.cos(a) * (POND.rx + 0.15);
     const z = POND.cz + Math.sin(a) * (POND.rz + 0.15);
     if (x > DECK.minX - 0.2 && x < DECK.maxX + 0.2 && z > DECK.minZ) continue;   // 桟橋の付け根は空ける
-    const stone = new THREE.Mesh(stoneGeo, stoneMat);
-    const k = 0.7 + ((i * 37) % 10) / 20;
-    stone.scale.set(k, 0.45 * k, k * 0.9);
-    stone.position.set(x, 0.08, z);
-    stone.rotation.y = i * 1.7;
-    stone.castShadow = true;
-    stone.receiveShadow = true;
-    group.add(stone);
+    const k = 0.72 + ((i * 37) % 10) / 18;
+    stoneAt.push([x, z, k, i]);
   }
-  // 睡蓮の葉
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x4f8f3a, roughness: 0.6, side: THREE.DoubleSide });
-  for (const [x, z, r] of [[-27.4, -13.4, 0.35], [-27.9, -12.6, 0.28], [-21.6, -14.0, 0.32], [-22.3, -14.6, 0.24], [-26.2, -15.0, 0.3], [-21.0, -11.2, 0.26]]) {
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(r, 16, 0.3, Math.PI * 2 - 0.6), padMat);
-    pad.rotation.x = -Math.PI / 2;
-    pad.position.set(x, WATER_Y + 0.006, z);
-    group.add(pad);
-  }
+  stoneMat.color.set(0xffffff);
+  const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneAt.length);
+  stones.name = 'pondStones';
+  stones.castShadow = true;
+  stones.receiveShadow = true;
+  stoneAt.forEach(([x, z, k, i], n) => {
+    stones.setMatrixAt(n, new THREE.Matrix4().compose(
+      new THREE.Vector3(x, 0.06, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler((((i * 13) % 7) / 6 - 0.5) * 0.3, i * 1.7, (((i * 19) % 7) / 6 - 0.5) * 0.3)),
+      new THREE.Vector3(k * (0.95 + ((i * 11) % 5) * 0.06), 0.55 * k, k * 0.92),
+    ));
+    const g = 0.11 + ((i * 53) % 9) / 9 * 0.11;
+    stones.setColorAt(n, new THREE.Color(g * 1.05, g, g * 0.9));
+  });
+  stones.computeBoundingSphere();
+  group.add(stones);
+  // 睡蓮とガマ
+  group.add(createPondPlants(POND, WATER_Y));
   // 桟橋とベンチ
-  const wood = new THREE.MeshStandardMaterial({ color: 0x9a7248, roughness: 0.85 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(DECK.maxX - DECK.minX, 0.08, DECK.maxZ - DECK.minZ), wood);
-  deck.position.set((DECK.minX + DECK.maxX) / 2, 0.02, (DECK.minZ + DECK.maxZ) / 2);
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  group.add(deck);
+  const tones = plankTones(tex, [0xffffff, 0xe2dcd2, 0xcfc4b4]);
+  const wood = tones[0];
+  // 床は、横に渡した板（上面は 6cm）
+  group.add(...boards(tones, [(DECK.minX + DECK.maxX) / 2, 0.02, (DECK.minZ + DECK.maxZ) / 2], [DECK.maxX - DECK.minX, 0.08, DECK.maxZ - DECK.minZ], 'z', 0.145));
   for (const x of [DECK.minX + 0.1, DECK.maxX - 0.1]) {
     for (const z of [DECK.minZ + 0.1, DECK.minZ + 1.5]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), wood);
@@ -236,6 +254,7 @@ export function createPond() {
     leg.position.set(BENCH.x + side, 0.06 + (BENCH.top - 0.06) / 2, BENCH.z);
     group.add(leg);
   }
+  dressPlay(group, { dirt: 0.3 });
   return group;
 }
 

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { lightFoliage } from './foliage.js';
 import { roundedBox, postCap } from './shapes.js';
+import { playMaterials, dressPlay, footing, sandPatch } from './playground.js';
 import { GARAGE, F40_PARK } from './roaddata.js';
 import { ROOM } from './room.js';
 import { createKartCourse } from './karttrack.js';
@@ -237,7 +239,7 @@ function roundFoliage(material) {
     );
   };
   material.customProgramCacheKey = () => `roundFoliage:${material.type}`;
-  return material;
+  return material.isMeshLambertMaterial ? lightFoliage(material) : material;
 }
 
 // --- 空 -------------------------------------------------------------------
@@ -282,7 +284,6 @@ function createSky() {
     uniforms,
     side: THREE.BackSide,
     depthWrite: false,
-    toneMapped: false,
     vertexShader: /* glsl */ `
       varying vec3 vWorldPosition;
       void main() {
@@ -321,8 +322,11 @@ function createSky() {
       // 雲の濃さ（0..1）。3 オクターブ。Quest でも軽いように、テクスチャは使わず、回数も少なく
       float cloudField(vec2 p) {
         // 大きなむら（雲のある所・無い所）に、中くらいと細かい形を重ねる
-        float n = vnoise(p * 0.45 + 11.3) * 0.4 + vnoise(p) * 0.3 + vnoise(p * 2.3 + 7.1) * 0.2 + vnoise(p * 5.1 + 3.7) * 0.1;
-        return n;
+        // 位置を大きなむらでずらして、同じ大きさの雲が並ばないようにする
+        vec2 w = p + (vec2(vnoise(p * 0.6 + 3.1), vnoise(p * 0.6 + 19.7)) - 0.5) * 1.1;
+        float n = vnoise(w * 0.42 + 11.3) * 0.42 + vnoise(w * 1.05) * 0.27 + vnoise(w * 2.4 + 7.1) * 0.17 + vnoise(w * 5.3 + 3.7) * 0.09 + vnoise(w * 11.0 + 1.9) * 0.05;
+        // 雲の多い方角と少ない方角
+        return n + (vnoise(p * 0.17 + 5.3) - 0.5) * 0.16;
       }
       void main() {
         // 見ている所からの向き（天球はカメラについてくるが、念のため）
@@ -361,6 +365,9 @@ function createSky() {
           ccol += glowColor * pow(max(d, 0.0), 6.0) * 0.6;
           // 地平線の近くは空の色へ溶かす（遠くの雲がくっきり見えると、天井に貼った絵に見える）
           sky = mix(sky, ccol, cover * smoothstep(0.03, 0.3, y) * 0.9);
+          // 高い所の薄いすじ雲
+          float wisp = vnoise(vec2(cp.x * 0.35 + cp.y * 0.12, cp.y * 1.5 - cp.x * 0.3) + 31.0) * 0.65 + vnoise(vec2(cp.x * 0.9, cp.y * 4.6) + 47.0) * 0.35;
+          sky = mix(sky, cloudColor, smoothstep(0.56, 0.86, wisp) * smoothstep(0.08, 0.4, y) * (1.0 - cover) * cloudAmount * 0.55);
         }
         // 太陽・月のまわりの光の輪
         sky += glowColor * pow(max(d, 0.0), glowPow);
@@ -387,6 +394,10 @@ function createSky() {
         // 地平線の少し上までは霧の色へ寄せ、地平線より下は霧の色
         sky = mix(horizonColor, sky, smoothstep(-0.01, 0.12, y));
         gl_FragColor = vec4(sky, 1.0);
+        // 海・霧と同じ色の変換（トーンマッピングと sRGB）を通す。通していなかったので、同じ色の霧と空が違う色に見え、
+        // 水平線に白い帯が出ていた
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -632,21 +643,15 @@ function createCrapeMyrtle(tex, { height = 5.0, trunks = 4, seed = 7 } = {}) {
 // --- 滑り台 ---------------------------------------------------------------
 
 /** 滑り台。ステップ・踊り場・手すり・U 字のシュート。 */
-function createSlide() {
+function createSlide(tex) {
   const group = new THREE.Group();
+  const play = playMaterials(tex);
 
-  const chuteMaterial = new THREE.MeshStandardMaterial({
-    color: 0x2f7fd0, roughness: 0.34, metalness: 0.0, side: THREE.DoubleSide,
-  });
-  const frameMaterial = new THREE.MeshStandardMaterial({
-    color: 0xd6432e, roughness: 0.42, metalness: 0.25,
-  });
-  const railMaterial = new THREE.MeshStandardMaterial({
-    color: 0xe8b021, roughness: 0.4, metalness: 0.25,
-  });
-  const deckMaterial = new THREE.MeshStandardMaterial({
-    color: 0x3f8f57, roughness: 0.6, metalness: 0.1,
-  });
+  const chuteMaterial = play.paint(0x2f74b8).clone();
+  chuteMaterial.side = THREE.DoubleSide;
+  const frameMaterial = play.paint(0xc4402c);
+  const railMaterial = play.paint(0xdca52a);
+  const deckMaterial = play.paint(0x3f8455);
 
   const DECK_Y = 1.45;
   const HALF = 0.46;
@@ -656,10 +661,10 @@ function createSlide() {
     const mesh = new THREE.Mesh(post, frameMaterial);
     mesh.position.set(x, DECK_Y / 2, z - 0.4);
     mesh.castShadow = true;
-    group.add(mesh);
+    group.add(mesh, footing(tex, x, z - 0.4));
   }
 
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2 + 0.08, 0.05, 0.88), deckMaterial);
+  const deck = new THREE.Mesh(roundedBox(HALF * 2 + 0.08, 0.05, 0.88, 0.012), deckMaterial);
   deck.position.set(0, DECK_Y, -0.43);
   deck.castShadow = true;
   deck.receiveShadow = true;
@@ -675,10 +680,13 @@ function createSlide() {
       rail.castShadow = true;
       group.add(rail);
     }
-    const upright = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8), railMaterial);
-    upright.position.set(x, DECK_Y + 0.36, -0.86);
-    upright.castShadow = true;
-    group.add(upright);
+    // 前後の柱（以前は後ろだけで、手すりの前の端が宙に浮いていた）
+    for (const z of [-0.86, 0]) {
+      const upright = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8), railMaterial);
+      upright.position.set(x, DECK_Y + 0.36, z);
+      upright.castShadow = true;
+      group.add(upright);
+    }
   }
 
   // 滑り出しのフープ
@@ -727,7 +735,14 @@ function createSlide() {
   profile.push({ x: W, y: 0.10 });
   profile.push({ x: W, y: 0.20 });
 
-  const chute = new THREE.Mesh(sweepProfile(chuteCurve, profile, 44), chuteMaterial);
+  const chuteGeometry = sweepProfile(chuteCurve, profile, 44);
+  {
+    // UV を実寸に。擦り傷（絵の u の向き）が滑る向きにそろうよう、u を長さにする
+    const uv = chuteGeometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i) * 0.95);
+    chuteGeometry.userData.metric = true;
+  }
+  const chute = new THREE.Mesh(chuteGeometry, chuteMaterial);
   chute.castShadow = true;
   chute.receiveShadow = true;
   group.add(chute);
@@ -741,7 +756,29 @@ function createSlide() {
     group.add(leg);
   }
 
-  return group;
+  // シュートの両ふちの丸い縁（板の切り口が紙のように薄く見えていた）
+  for (const side of [-1, 1]) {
+    const edge = [];
+    const tangent = new THREE.Vector3();
+    for (let i = 0; i <= 14; i++) {
+      const at = chuteCurve.getPointAt(i / 14);
+      chuteCurve.getTangentAt(i / 14, tangent);
+      const right = new THREE.Vector3().crossVectors(tangent, UP).normalize();
+      const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
+      edge.push(at.addScaledVector(right, side * W).addScaledVector(up, 0.2));
+    }
+    const curve = new THREE.CatmullRomCurve3(edge);
+    const g = new THREE.TubeGeometry(curve, 44, 0.014, 7, false);
+    const uv = g.attributes.uv;
+    const length = curve.getLength();
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * length, uv.getY(i) * 0.09);
+    g.userData.metric = true;
+    const lip = new THREE.Mesh(g, play.paint(0x2f74b8));
+    lip.castShadow = true;
+    group.add(lip);
+  }
+
+  return dressPlay(group);
 }
 
 // --- 小物 -----------------------------------------------------------------
@@ -749,10 +786,8 @@ function createSlide() {
 /** 公園のベンチ。人のサイズの手がかりになるので、距離感がぐっと出る。 */
 function createBench(tex) {
   const group = new THREE.Group();
-  const slatMaterial = tex.material('walnut', {
-    sizeX: 1.6, sizeY: 0.09, color: 0xa8825a, roughness: 0.74,
-  });
-  const ironMaterial = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.55, metalness: 0.7 });
+  const slatMaterial = playMaterials(tex).timber;
+  const ironMaterial = playMaterials(tex).paint(0x33383b);
 
   const slat = roundedBox(1.6, 0.035, 0.085, 0.01);
   for (let i = 0; i < 3; i++) {
@@ -780,16 +815,16 @@ function createBench(tex) {
     back.castShadow = true;
     group.add(back);
   }
-  return group;
+  return dressPlay(group);
 }
 
 /**
  * 横桟の低い柵。テラスと芝生の境目に置いて奥行きの層を作る。
  * gap を渡すと中央をその幅だけ空ける（掃き出し窓から庭へ出る通り道）。
  */
-function createFence(length, { gap = 0, seed = 3 } = {}) {
+function createFence(tex, length, { gap = 0, seed = 3 } = {}) {
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.78, metalness: 0 });
+  const material = playMaterials(tex).whitewood;
   const rand = makeRandom(seed);
   const half = gap / 2;
 
@@ -822,7 +857,7 @@ function createFence(length, { gap = 0, seed = 3 } = {}) {
     }
   }
 
-  return group;
+  return dressPlay(group);
 }
 
 /**
@@ -850,6 +885,8 @@ function createBackdrop(tex, seed = 11) {
 
   const leaves = [];
   const trunks = [];
+  // 木と生け垣を置いた所（nature.js が Blender の木に入れ替えるときに使う）
+  const spots = { trees: [], hedges: [], old: [] };
   // ガレージから東へ出る取り付け道路（roaddata.js、z 3.4）の上とそのまわり（中心から 9m）には植えない（道の入口をふさがない）。
   // 乱数は置かない所でも同じだけ引く（ほかの木の位置が変わらないように）
   const onRoad = (x, z) => x > GARAGE.maxX - 1 && x < 40 && Math.abs(z - F40_PARK.z) < 9;
@@ -870,6 +907,7 @@ function createBackdrop(tex, seed = 11) {
       };
       if (!onRoad(leaf.x, leaf.z) && !atStairs(leaf.x, leaf.z, size)) {
         leaves.push(leaf);
+        spots.hedges.push({ x: leaf.x, z: leaf.z, size, along: from.x === to.x ? Math.PI / 2 : 0 });
         // こんもりさせる：まわりに、向きと傾きの違う小さめの板を足す（1 枚の板だと、横から見ると線になる）。
         // 足す分は別の乱数で決める（元の乱数の並びを変えると、ほかの木の位置が変わってしまう）
         for (let k = 0; k < 4; k++) {
@@ -893,6 +931,7 @@ function createBackdrop(tex, seed = 11) {
       const z = from.z + (to.z - from.z) * t + (rand() - 0.5) * 2.2;
       const h = 5 + rand() * 3.5;
       const skip = onRoad(x, z);
+      if (!skip) spots.trees.push({ x, z, h });
       if (!skip) trunks.push({ x, y: h * 0.275, z, sy: h * 0.55 });
       for (let k = 0; k < 3; k++) {
         const size = h * (0.5 + rand() * 0.2);
@@ -975,8 +1014,9 @@ function createBackdrop(tex, seed = 11) {
   });
   trunkMesh.instanceMatrix.needsUpdate = true;
   group.add(trunkMesh);
+  spots.old.push(leafMesh, trunkMesh);
 
-  return group;
+  return { group, spots };
 }
 
 // --- 組み立て -------------------------------------------------------------
@@ -1269,7 +1309,9 @@ export function createPark(scene, tex) {
   const hill = createHill(tex);
   group.add(hill.group);
   {
-    const fenceMat = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.7 });
+    const fenceMat = playMaterials(tex).whitewood;
+    const cliffFence = new THREE.Group();
+    group.add(cliffFence);
     const z = PLATEAU.minZ + 0.4;
     // 崖の階段の入口（beach.js の門）のところは柵を切る。門の柱が切れ目の両端になる
     // （以前は横木が門の前を横切っていて、通れないように見えた）
@@ -1282,26 +1324,27 @@ export function createPark(scene, tex) {
       const post = new THREE.Mesh(roundedBox(0.1, 1.1, 0.1, 0.014), fenceMat);
       post.position.set(x, 0.55, z);
       post.castShadow = true;
-      group.add(post);
+      cliffFence.add(post);
       const cap = new THREE.Mesh(postCap(0.1), fenceMat);
       cap.position.set(x, 1.1, z);
-      group.add(cap);
+      cliffFence.add(cap);
     }
     for (const [x0, x1] of [[PLATEAU.minX, gapMin], [gapMax, PLATEAU.maxX]]) {
       for (const y of [0.5, 1.0]) {
         const rail = new THREE.Mesh(roundedBox(x1 - x0, 0.08, 0.05, 0.012), fenceMat);
         rail.position.set((x0 + x1) / 2, y, z);
         rail.castShadow = true;
-        group.add(rail);
+        cliffFence.add(rail);
       }
     }
+    dressPlay(cliffFence);
   }
 
   // --- 地面 ---------------------------------------------------------------
   // 丘の上の平らな所（hill.js の PLATEAU）。まわりは丘の地形が下っていく
   const lawn = new THREE.Mesh(
     new THREE.PlaneGeometry(PLATEAU.maxX - PLATEAU.minX, PLATEAU.maxZ - PLATEAU.minZ),
-    tex.material('grass', { sizeX: PLATEAU.maxX - PLATEAU.minX, sizeY: PLATEAU.maxZ - PLATEAU.minZ, normalScale: new THREE.Vector2(0.6, 0.6) }),
+    tex.material('grass', { sizeX: PLATEAU.maxX - PLATEAU.minX, sizeY: PLATEAU.maxZ - PLATEAU.minZ, normalScale: new THREE.Vector2(0.22, 0.22) }),
   );
   lawn.rotation.x = -Math.PI / 2;
   lawn.position.set((PLATEAU.minX + PLATEAU.maxX) / 2, -0.005, (PLATEAU.minZ + PLATEAU.maxZ) / 2);
@@ -1324,7 +1367,7 @@ export function createPark(scene, tex) {
   group.add(terrace);
 
   // 掃き出し窓の正面を 2.2m 空けて、庭へ出る通り道にする
-  const fence = createFence(PARK.fence.length, { gap: PARK.fence.gap });
+  const fence = createFence(tex, PARK.fence.length, { gap: PARK.fence.gap });
   fence.position.set(PARK.fence.gapX, 0, PARK.fence.z);
   group.add(fence);
 
@@ -1340,6 +1383,8 @@ export function createPark(scene, tex) {
   const smallTree = createCrapeMyrtle(tex, { height: 3.2, trunks: 3, seed: 91 });
   smallTree.position.set(PARK.smallTree.x, 0, PARK.smallTree.z);
   smallTree.rotation.y = 1.1;
+  // Blender の木と入れ替わるので、部品をまとめない（merge.js）
+  tree.userData.mover = smallTree.userData.mover = true;
   group.add(smallTree);
 
   // Blender で作ったさるすべり（models/sarusuberi.glb。作り方は blender/sarusuberi/）が読めたら、上の 2 本と入れ替える。
@@ -1353,7 +1398,7 @@ export function createPark(scene, tex) {
       // 葉と花の板は、つやのない材質に替える。見上げると、浅い角度の照り返しで葉が白く光ってしまった
       if (o.name !== 'SaruBark') {
         const m = o.material;
-        o.material = new THREE.MeshLambertMaterial({ map: m.map, alphaTest: m.alphaTest || 0.5, side: THREE.DoubleSide });
+        o.material = lightFoliage(new THREE.MeshLambertMaterial({ map: m.map, alphaTest: m.alphaTest || 0.5, side: THREE.DoubleSide }), { ambient: 0.7, through: 0.7 });
         m.dispose();
       }
     });
@@ -1371,32 +1416,31 @@ export function createPark(scene, tex) {
   }).catch((err) => console.warn('[park] models/sarusuberi.glb を読めませんでした。コードで作った木のままにします', err));
 
   // --- 滑り台 -------------------------------------------------------------
-  const slide = createSlide();
+  const slide = createSlide(tex);
   slide.position.set(PARK.slide.x, 0, PARK.slide.z);
   slide.rotation.y = PARK.slide.yaw;
   group.add(slide);
 
   // 滑り降りた先の砂場
-  const sand = new THREE.Mesh(
-    new THREE.CircleGeometry(PARK.sand.r, 28),
-    new THREE.MeshStandardMaterial({ color: 0xcdb794, roughness: 0.98, metalness: 0 }),
-  );
+  const sand = sandPatch(tex, PARK.sand.r);
   sand.rotation.x = -Math.PI / 2;
   sand.position.set(PARK.sand.x, 0.012, PARK.sand.z);
-  sand.receiveShadow = true;
   group.add(sand);
 
   // --- 小物 ---------------------------------------------------------------
   // 通り道の飛び石。歩ける場所が見た目で分かるようにする
-  const stone = new THREE.BoxGeometry(0.52, 0.04, 0.38);
-  const stoneMaterial = tex.material('plaster', { sizeX: 0.52, sizeY: 0.38, color: 0x9d9890, roughness: 0.95 });
+  const stone = roundedBox(0.52, 0.04, 0.38, 0.014);
+  const stoneMaterial = playMaterials(tex).concrete;
+  const stones = new THREE.Group();
+  group.add(stones);
   for (let i = 0; i < 5; i++) {
     const slab = new THREE.Mesh(stone, stoneMaterial);
     slab.position.set((i % 2 ? 0.16 : -0.16), 0.02, ROOM.minZ - ROOM.wall - 2.6 - i * 0.62);
     slab.rotation.y = (i % 2 ? 0.05 : -0.04);
     slab.receiveShadow = true;
-    group.add(slab);
+    stones.add(slab);
   }
+  dressPlay(stones);
 
   // ベンチは柵の切れ目の正面から外して置く。以前は切れ目のすぐ先にあり、
   // 庭へ出る通り道をふさいでいた
@@ -1405,7 +1449,8 @@ export function createPark(scene, tex) {
   bench.rotation.y = PARK.bench.yaw;
   group.add(bench);
 
-  group.add(createBackdrop(tex));
+  const backdrop = createBackdrop(tex);
+  group.add(backdrop.group);
 
   // --- テニスコート ---------------------------------------------------------
   const court = createTennisCourt(tex);
@@ -1416,5 +1461,5 @@ export function createPark(scene, tex) {
   group.add(createKartCourse({ grass: lawn.material }));
   group.add(createBikeCourse());
 
-  return { group, sky, skyUniforms, hill, lawnMaterial: lawn.material };
+  return { group, sky, skyUniforms, hill, lawnMaterial: lawn.material, slopeMaterial: hill.groundMaterial, backdrop: backdrop.spots };
 }

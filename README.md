@@ -770,6 +770,9 @@ TURBO KART VR と同じものをそのまま使えます（`ws://127.0.0.1:18765
 
 ### 厩と乗馬
 
+馬の見た目は Blender で作ったモデルです（`models/horse.glb`。`blender -b --factory-startup -P blender/horse/make_horse.py` で作り直せます）。
+ファイルが読めないときは、コードで組んだ前の模型のまま動きます。
+
 池の奥（ポケバイのコースの左）に、厩（うまごや。馬房が 3 つ。左の馬房の白い馬が戸の上から顔を出しています）と、
 白い柵で囲んだ楕円の馬場（10m × 8.4m、手前の右に幅 2m の入口）があります。馬場の手前に鞍をつけた馬が立っています。
 
@@ -793,7 +796,7 @@ TURBO KART VR と同じものをそのまま使えます（`ws://127.0.0.1:18765
 庭と公園に、ウェルシュ・コーギー（ペンブローク）の「こむぎ」が放し飼いになっています。
 
 見た目は Blender で作ったモデルです（`models/corgi.glb`。骨入りで、歩く・走る・座る・伏せるは `src/corgi.js` が骨を回して動かします。
-作り方は `blender/corgi/` の `make_corgi.py` と `export_corgi.py`）。ファイルが読めないときは、コードで組んだ前の模型のまま動きます。
+作り方は `blender/corgi/make_corgi_real.py`）。ファイルが読めないときは、コードで組んだ前の模型のまま動きます。
 女の子なので、左耳の前にピンクのリボン、ピンクの首輪に金のハートの札を付け、まつ毛とほおの桃色を足してあります。
 体の毛並みは、体の表面を少しずつふくらませた殻を 8 枚重ねて、毛の先だけを残して描いています（シェルファー）。
 重いときは URL に `?fur=0` を付けると毛並みなしで描きます（`?fur=4` のように枚数も変えられます）。
@@ -967,7 +970,7 @@ TURBO KART VR と同じものをそのまま使えます（`ws://127.0.0.1:18765
 | `?mute` | 足音を鳴らさない |
 | `?sit=off` | キャラクターをソファに座らせない |
 | `?debug` | VR 内にデバッグパネルを出す（PC では D キーでも切替） |
-| `?model=classic\|swim\|street\|knit\|onepiece\|onepiece2` | 女の子の見た目（もとの女の子・水着コーデ・ストリートコーデ・ニットコーデ・ワンピースコーデ・ワンピースコーデ 2）。説明画面の「女の子の見た目」で選んだものより先に使う（覚え直しはしない） |
+| `?model=classic\|swim\|street\|knit\|onepiece\|onepiece2\|dress\|blouse` | 女の子の見た目（もとの女の子・水着コーデ・ストリートコーデ・ニットコーデ・ワンピースコーデ・ワンピースコーデ 2・ドレスコーデ・ブラウスコーデ）。説明画面の「女の子の見た目」で選んだものより先に使う（覚え直しはしない） |
 | `?vrm=./models/other.vrm` | 読み込む VRM を差し替える（既定 `./models/character.vrm`。`?model=` より先に効く） |
 | `?girl=original` | 女の子を、コードで作るオリジナルのモデル（`src/girlmodel.js`）にする。外から持ち込むアセットが無い（試作） |
 | `?name=さくら` | 女の子の名前（説明画面で付けた名前より先に使う。覚え直しはしない） |
@@ -982,14 +985,17 @@ VRM 1.0 モデル）です。リポジトリで唯一のバイナリアセット
 読み込みは非同期なので起動は待たせません。ファイルを消した場合はキャラクターが
 居ないだけで、部屋はそのまま動きます。
 
-女の子の見た目は、説明画面（I キー）の「女の子の見た目」で 6 つから選べます（`src/girlchoice.js`）。
+女の子の見た目は、説明画面（I キー）の「女の子の見た目」で 8 つから選べます（`src/girlchoice.js`）。
 `models/girl-swim.vrm`（水着コーデ）と `models/girl-street.vrm`（ストリートコーデ）は、Blender で作った自前の
-モデルです（VRM 1.0・各 7.5MB ほど。元データと作り方は vrgame2 の `blender/girl/`）。
+モデルです（VRM 1.0・水着 8MB・ストリート 11MB ほど。元データと作り方は vrgame2 の `blender/girl/`。実写寄りの仕上げは `blender/common/real_vrm.py`）。
 `models/girl-knit.vrm`（ニットコーデ。黒のハイネックニットとリボン柄のフレアスカート、ぱっつん前髪の黒髪ロング）も
-Blender で作った自前のモデルです（VRM 1.0・6MB ほど。元データと作り方は `blender/girl-knit/`）。
+Blender で作った自前のモデルです（VRM 1.0・15MB ほど。元データと作り方は `blender/girl-knit/`）。
 `models/girl-onepiece.vrm`（ワンピースコーデ。黒地に花柄のジャカードのワンピース、薄い前髪のゆるふわセミロングボブ）も
-Blender で作った自前のモデルです（VRM 1.0・9MB ほど。元データと作り方は `blender/girl-onepiece/`）。
-`models/girl-onepiece2.vrm`（ワンピースコーデ 2。白いレースのワンピース、昭和のアイドル風の顔と、前髪の厚い丸いボブの黒髪）は、ワンピースコーデを写して作った 5 人目です（VRM 1.0・31MB ほど。元データと作り方は `blender/girl-onepiece2/`）。選ぶとページを読み込み直します。
+Blender で作った自前のモデルです（VRM 1.0・14MB ほど。元データと作り方は `blender/girl-onepiece/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。
+`models/girl-onepiece2.vrm`（ワンピースコーデ 2。白いレースのワンピース、頭頂からふくらみ、横が後ろへ流れる 80 年代風のレイヤーの髪）は、ワンピースコーデを写して作った 5 人目です（VRM 1.0・18MB ほど。元データと作り方は `blender/girl-onepiece2/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。
+`models/girl-dress.vrm`（ドレスコーデ。深い紫のカシュクールのミニドレス、レースの袖、波打つダークブラウンのロング、紫の花の髪飾り）は、ワンピースコーデを土台にした 6 人目です（VRM 1.0・19MB ほど。元データと作り方は `blender/girl-dress/`）。選ぶとページを読み込み直します。
+
+`models/girl-blouse.vrm`（ブラウスコーデ。白いレース柄のハイネックのブラウス、グレーのサテンのラップ風ミニ、薄手の黒いストッキング、低い位置のおだんごと後れ毛）は、ドレスコーデを土台にした別の衣装です（VRM 1.0・25MB ほど。元データと作り方は `blender/girl-blouse/`）。選ぶとページを読み込み直します。
 
 別のモデルを試すときは `models/` に置いて URL で差し替えられます。
 
@@ -1031,6 +1037,13 @@ const vrm = (await loader.loadAsync(url)).userData.vrm;
 
 毎フレーム `vrm.update(dt)` を呼ぶのを忘れないでください（スプリングボーン・
 視線・表情がまとめて進みます）。`src/world.js` の `update()` から呼んでいます。
+
+### 気持ちと表情
+
+セリフを言うと、その内容に合う顔をします（負けて悔しい、ぶつけられて怒る、コースターで叫ぶ、など）。
+どのセリフでどの顔をするかは `src/emotions.js` の `BY_KIND`（種類）と `BY_TEXT`（文）、顔の重みは `FEELINGS` です。
+勝負の最中・コースターの上り・観覧車などの、だまっているときの顔つきは `moodFor` で決めます。
+目が合ったときの微笑みと寝顔は、いつもこれより優先します。
 
 ### 歩きと座り（モーションデータなし）
 
@@ -1124,6 +1137,8 @@ models/character.vrm    キャラクター（唯一の外部アセット。15MB�
 scripts/
   serve.mjs             依存なしの静的サーバー
   vendor.mjs            three.js と three-vrm を vendor/ にコピーするスクリプト
+  shoot.mjs             決まった場所を昼・夕・夜で自動撮影し、描画命令や明るさも記録する
+                        （`node scripts/shoot.mjs --out shots/after --theme day --only garden,cliff`）
 vendor/three/           three.js 本体と addons（リポジトリに同梱）
 vendor/three-vrm/       @pixiv/three-vrm（MIT。同梱）
 ```

@@ -13,10 +13,10 @@ export const THEMES = {
     label: '昼',
     swatch: 0x8fc9f0,
 
-    skyTop: 0x3b7fd6,
-    skyBottom: 0xcfe6f7,
+    skyTop: 0x1450b4,
+    skyBottom: 0x86b9e6,
     // 霧は遠くまで（丘から海と沖の島が見えるように）。以前は 48m で白く溶かして、世界の端を隠していた
-    fog: 0xcfe0ee,
+    fog: 0x9dc3e2,
     fogNear: 60,
     fogFar: 1500,
 
@@ -35,6 +35,8 @@ export const THEMES = {
     ambientSky: 0xbcd4ea,
     ambientGround: 0x7a705e,
     ambientIntensity: 0.46,
+    // 屋外：環境マップ（空の光）と環境光の強さ、葉と草に足す空の光・透ける日の光（foliage.js）
+    outdoor: { environment: 1.25, ambient: 0.62, foliageAmbient: [0.62, 0.8, 0.98], foliageThrough: [0.5, 0.48, 0.36] },
 
     lampColor: 0xffd9a8,
     lampIntensity: 0,
@@ -46,25 +48,27 @@ export const THEMES = {
     label: '夕',
     swatch: 0xff9a56,
 
-    skyTop: 0x34407e,
-    skyBottom: 0xff9c58,
-    fog: 0xe6a070,
+    skyTop: 0x2b4390,
+    skyBottom: 0xe08648,
+    fog: 0xdc8a50,
     fogNear: 50,
     fogFar: 1200,
 
-    sunColor: 0xffa14e,
-    sunIntensity: 3.1,
+    sunColor: 0xffb469,
+    sunIntensity: 3.6,
     sunDirection: [-13, 2.3, -3.0],
 
     // 上の紫が見えるよう指数を小さく（0.55 では空全体がほぼ同じ赤橙だった）。地平線の上に明るい帯
-    sky: { pow: 0.32, disc: 0xffb060, discRadius: 2.2, discGain: 1.6, discSoft: 0.4, moon: false, glow: 0xcc7b40, glowPow: 40, band: 0x5a3a14, stars: 0, clouds: 0.4, cloud: 0xffa878, cloudShade: 0x7a4a66 },
+    sky: { pow: 0.40, disc: 0xffc070, discRadius: 2.2, discGain: 5, discSoft: 0.4, moon: false, glow: 0xd8904c, glowPow: 26, band: 0x7a4e1c, stars: 0, clouds: 0.42, cloud: 0xffae78, cloudShade: 0x6a5684 },
 
     windowColor: 0xffb277,
     windowIntensity: 2.2,
 
-    ambientSky: 0xe0a47c,
-    ambientGround: 0x3b2c2a,
-    ambientIntensity: 0.30,
+    // 日の当たらない所は、空の青紫で照らす（日なたの金色との差で、夕方に見える）
+    ambientSky: 0xb0a4c4,
+    ambientGround: 0x5a4a44,
+    ambientIntensity: 0.34,
+    outdoor: { environment: 1.5, ambient: 0.9, foliageAmbient: [0.62, 0.58, 0.72], foliageThrough: [0.62, 0.36, 0.14] },
 
     lampColor: 0xffce90,
     lampIntensity: 0.55,
@@ -76,19 +80,19 @@ export const THEMES = {
     label: '夜',
     swatch: 0x2b3a6b,
 
-    skyTop: 0x04060f,
-    skyBottom: 0x1a2850,
-    fog: 0x0e1730,
+    skyTop: 0x0b1530,
+    skyBottom: 0x2a3c68,
+    fog: 0x24345a,
     fogNear: 30,
     fogFar: 700,
 
     // 夜の「太陽」は月。青くて弱く、影はうっすら
     sunColor: 0x9fb4ff,
-    sunIntensity: 0.45,
+    sunIntensity: 0.8,
     sunDirection: [-7, 6.5, -5.0],
 
     // 月（光の向きと同じ所。実物の約 4 倍の 2°）と星
-    sky: { pow: 0.55, disc: 0xd8e0f6, discRadius: 1.8, discGain: 1, discSoft: 0.2, moon: true, glow: 0x1c2440, glowPow: 200, band: 0x000000, stars: 1, clouds: 0.38, cloud: 0x222c44, cloudShade: 0x0c1020 },
+    sky: { pow: 0.55, disc: 0xd8e0f6, discRadius: 1.8, discGain: 1, discSoft: 0.2, moon: true, glow: 0x1c2440, glowPow: 200, band: 0x000000, stars: 1, clouds: 0.38, cloud: 0x3a4766, cloudShade: 0x18203a },
 
     windowColor: 0x3d4f84,
     windowIntensity: 0.40,
@@ -96,6 +100,7 @@ export const THEMES = {
     ambientSky: 0x2a3560,
     ambientGround: 0x080b14,
     ambientIntensity: 0.18,
+    outdoor: { environment: 1.6, ambient: 1.5, foliageAmbient: [0.10, 0.14, 0.26], foliageThrough: [0.02, 0.03, 0.05] },
 
     lampColor: 0xffc98a,
     lampIntensity: 1.0,

@@ -6,6 +6,11 @@ import { createBilliardGame } from './billiardgame.js';
 import { createPark, PARK, COURT_BACKSTOP } from './park.js';
 import { createGrass } from './grass.js';
 import { dressLawn } from './lawn.js';
+import { createGardenLights } from './gardenlights.js';
+import { plantNature, natureSpots } from './nature.js';
+import { createTrackside, circuitGroves } from './trackside.js';
+import { mergeStatic, checkMerged } from './merge.js';
+import { createFarCull } from './farcull.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
 import { createMemory } from './memory.js';
@@ -16,10 +21,12 @@ import { KART_TRACK, groundHeight as kartGround } from './karttrack.js';
 import { createKart, gridSlot } from './kart.js';
 import { createKartGame } from './kartgame.js';
 import { createFurniture, TABLE } from './furniture.js';
+import { createRoomDecor } from './roomdecor.js';
 import { createLighting } from './lighting.js';
 import { createCharacter } from './character.js';
 import { createCatchGame } from './catchball.js';
 import { createVoice } from './voice.js';
+import { feelingFor, moodFor } from './emotions.js';
 import { createRacketPhysics, createRacket, createTennisBall, createBallBasket, NET, hitsNet, surfaceBounce, addMagnus, spinBounce } from './tennis.js';
 import { createTennisGame, HER_RACKET_SPOT } from './tennisgame.js';
 import { createImpactSound } from './audio.js';
@@ -31,14 +38,14 @@ import { createSeesaw } from './seesaw.js';
 import { createSeesawGame } from './seesawgame.js';
 import { createBuranko } from './buranko.js';
 import { createBurankoGame } from './burankogame.js';
-import { createPond, createFishing, inPond, outOfPond } from './pond.js';
+import { createPond, createFishing, inPond, outOfPond, POND } from './pond.js';
 import { createFishingGame } from './fishinggame.js';
 import { createStable, stableBlocks, HORSE_PARK, PADDOCK, GATE } from './stable.js';
 import { createHorse } from './horse.js';
 import { createHorseGame } from './horsegame.js';
 import { createCarousel, carouselBlocks } from './carousel.js';
 import { createCarouselGame } from './carouselgame.js';
-import { createFerrisWheel, ferrisBlocks, FERRIS } from './ferriswheel.js';
+import { createFerrisWheel, ferrisBlocks, FERRIS, ferrisDeckY } from './ferriswheel.js';
 import { createFerrisGame } from './ferrisgame.js';
 import { createCircuit } from './circuit.js';
 import { createGT3 } from './gt3.js';
@@ -68,15 +75,15 @@ import { createFlyingFish } from './flyingfish.js';
 import { createJetskiGame } from './jetskigame.js';
 import { createCessna, inAirfield, AIRFIELD_ARRIVAL, HILL_RETURN, APRON, RUNWAY } from './cessna.js';
 import { createCessnaGame } from './cessnagame.js';
-import { AIRFIELD_ZONE, SEA_LEVEL, hillHeight, circuitFlat } from './hill.js';
+import { AIRFIELD_ZONE, BEACH, COASTER_ZONE, SEA_LEVEL, airfieldFlat, golfFlat, hillHeight, circuitFlat } from './hill.js';
 import { createRoad } from './road.js';
 import { F40_PARK, GARAGE, nearRoad } from './roaddata.js';
 import { setListener } from './mixer.js';
 import { createF40Game } from './f40game.js';
 import { createTalk } from './talk.js';
 
-/** 地面の高さ：カートコースの起伏と、崖の下の砂浜（そのほかの丘の上は 0） */
-const groundHeight = (x, z) => (onPier(x, z) ? pierDeckY(x, z) : inBeach(x, z) ? beachGround(x, z) : inAirfield(x, z) ? AIRFIELD_ZONE.y : kartGround(x, z));
+/** 地面の高さ：カートコースの起伏と、観覧車の乗り場の板、崖の下の砂浜（そのほかの丘の上は 0） */
+const groundHeight = (x, z) => (onPier(x, z) ? pierDeckY(x, z) : inBeach(x, z) ? beachGround(x, z) : inAirfield(x, z) ? AIRFIELD_ZONE.y : kartGround(x, z) + ferrisDeckY(x, z));
 /** 屋外の地面の種類（足音を変える）。家の中かどうかは world の中で見る */
 const outdoorSurface = (x, z) => (onPier(x, z) ? 'wood' : inBeach(x, z) ? 'sand'
   : (inAirfield(x, z) || circuitFlat(x, z) > 0.9 || nearRoad(x, z, 1.5)) ? 'stone' : 'grass');
@@ -172,10 +179,16 @@ export function createWorld(renderer, scene, {
     // 家の外灯（夕方から灯す）
     houseExterior?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
     updateHeadlights?.();
+    nature?.setTheme(key);
+    gardenLights?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
   }
+  let gardenLights = null;
+  let nature = null;
+  const _grassEye = new THREE.Vector3();
   let road = null;
   let updateHeadlights = null;
   const furniture = createFurniture(scene, tex, (key) => applyTheme(key));
+  createRoomDecor(room.group, tex);
 
   lighting = createLighting(renderer, scene, {
     windows: room.windows,
@@ -201,7 +214,11 @@ export function createWorld(renderer, scene, {
   // 投げられたボールを目で追わせる
   character.watch(furniture.ball);
   // 女の子の声（音声合成 + 口の動き + 吹き出し）。?voice=off で声だけ切る
-  const voice = camera ? createVoice({ character, scene, camera, muted: !voiceOn }) : null;
+  const voice = camera ? createVoice({
+    character, scene, camera, muted: !voiceOn,
+    // セリフに合う気持ちを顔に出す（emotions.js）
+    onLine: (kind, line) => { const f = feelingFor(kind, line); if (f) character.body.emote(f.name, f.seconds); },
+  }) : null;
   // 庭に出るとキャッチボールが始まる（プレイヤーの頭 = camera の位置で判定）
   const catchGame = camera
     ? createCatchGame({ character, ball: furniture.ball, camera, scene, voice })
@@ -295,7 +312,7 @@ export function createWorld(renderer, scene, {
   }
 
   // シーソー（庭の左の芝生）。プレイヤーが片方に乗ると、女の子が反対に座る
-  const seesaw = createSeesaw();
+  const seesaw = createSeesaw(tex);
   scene.add(seesaw.group);
   const seesawGame = camera ? createSeesawGame({ character, seesaw, voice }) : null;
   if (seesawGame) {
@@ -317,7 +334,7 @@ export function createWorld(renderer, scene, {
   fireworks.active = themeKey === 'night';
 
   // 二人乗りのブランコ（シーソーの左）。プレイヤーが右の席に乗ると、女の子が左の席に乗る
-  const buranko = createBuranko();
+  const buranko = createBuranko(tex);
   scene.add(buranko.group);
   const burankoGame = camera ? createBurankoGame({ character, buranko, voice }) : null;
   if (burankoGame) {
@@ -328,7 +345,7 @@ export function createWorld(renderer, scene, {
   }
 
   // 庭の左の池と釣り。プレイヤーが桟橋のベンチの右に座ると、女の子が左に座って一緒に釣る
-  scene.add(createPond());
+  scene.add(createPond(tex));
   let fishingGame = null;
   const fishing = createFishing({
     scene,
@@ -354,6 +371,7 @@ export function createWorld(renderer, scene, {
   // サーキットのグリッドへ移る（女の子も自分の GT3 で並ぶ）。降りると、暗くなって丘の上へ戻る
   const circuit = createCircuit();
   scene.add(circuit.group);
+  scene.add(createTrackside({ quality: textureQuality }).group);   // 看板・タイヤの壁・観客・タイヤの跡
   const GT3_PARK = { x: 14.5, z: -0.6, yaw: -Math.PI / 2, y: 0.08 };   // y は飾り台の上面
   const gt3 = createGT3({ park: GT3_PARK });
   scene.add(gt3.group);
@@ -463,7 +481,7 @@ export function createWorld(renderer, scene, {
   }
 
   // 崖の下の砂浜。看板で行き来する（暗くしてから移す）。女の子も下りてきてビーチボールで遊ぶ
-  const beach = createBeach();
+  const beach = createBeach(tex);
   scene.add(beach.group);
   const beachGame = camera ? createBeachGame({ character, beach, voice, playerPosition: () => camera.getWorldPosition(beachEye) }) : null;
   const beachEye = new THREE.Vector3();
@@ -546,9 +564,12 @@ export function createWorld(renderer, scene, {
     whaleFound = true;
     cruiserGame?.look(whaleSeenAt.set(x, y, z), 3.5);
   };
+  // クジラの音は、砂浜と海の上（高さ -12m より下）でだけ鳴らす。丘の上では、姿も見えないのに音だけ聞こえて不自然だった
+  const whaleAudible = () => Boolean(camera) && camera.getWorldPosition(whaleHearAt).y < -12;
+  const whaleHearAt = new THREE.Vector3();
   whales.onBlow = (x, y, z, strong) => {
     // 潮吹きの音（プシューッ）。遠くまで聞こえる（30m で半分）
-    soundAt(whaleSeenAt.set(x, y, z), 'whaleBlow', Math.min(1, strong), 30);
+    if (whaleAudible()) soundAt(whaleSeenAt.set(x, y, z), 'whaleBlow', Math.min(1, strong), 30);
     whaleWatch(x, y + 2.5, z, 'whaleBlow', 0.8);
   };
   whales.onFluke = (x, z) => whaleWatch(x, SEA_LEVEL + 2, z, 'whaleDive', 0.9);
@@ -571,13 +592,22 @@ export function createWorld(renderer, scene, {
     };
   }
   // 水の中の見え方：霧を青緑に濃く（見通し 30m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
-  const WATER = 0x1d6f8c;
+  // 時間帯ごとの、水の色・水面の色・差しこむ光の強さ（夜は、月明かりだけの暗い青）
+  const WATER_LOOK = {
+    day: { water: 0x1d6f8c, surface: 0xffffff, light: 1 },
+    sunset: { water: 0x2b5a72, surface: 0xf0b9a0, light: 0.6 },
+    night: { water: 0x0a2b47, surface: 0x2c4f78, light: 0.2 },
+  };
   let savedBackground = null;
   diver.onUnderwater = (on) => {
     reefFish.group.visible = on;
     if (!on) { scene.background = savedBackground; lighting?.setTheme(themeKey); return; }
     // 背景も水の色に（何も描かれない所が黒く見えないように）
     savedBackground = scene.background;
+    const look = WATER_LOOK[themeKey] ?? WATER_LOOK.day;
+    const WATER = look.water;
+    diver.setSurface(look.surface);
+    reef.setLight(look.light);
     scene.background = new THREE.Color(WATER);
     if (scene.fog) { scene.fog.color.setHex(WATER); scene.fog.near = 1; scene.fog.far = 32; }
     const u = park.skyUniforms;
@@ -589,7 +619,7 @@ export function createWorld(renderer, scene, {
   diver.onBreath = (kind) => impact.play(kind === 'in' ? 'regIn' : 'bubbles', 0.55);
   whales.onBreach = (x, y, z) => whaleWatch(x, y, z, 'whaleJump', 1);
   // 跳んだクジラが水に落ちる「ザバーン」（遠くまで聞こえる）
-  whales.onSplash = (x, y, z, strength) => soundAt(whaleSeenAt.set(x, y, z), 'whaleSplash', Math.min(1, strength), 40);
+  whales.onSplash = (x, y, z, strength) => { if (whaleAudible()) soundAt(whaleSeenAt.set(x, y, z), 'whaleSplash', Math.min(1, strength), 40); };
   let jetskiRidden = false;
   let jetskiWait = 0;
   const jetskiGame = camera ? createJetskiGame({ character, jetski, beach, voice, scene, playerHead: (out) => camera.getWorldPosition(out) }) : null;
@@ -770,7 +800,7 @@ export function createWorld(renderer, scene, {
   };
 
   // 池の奥の厩と馬場。馬に乗ると、はじめは女の子が引き馬で 1 周、そのあとは自分で乗る
-  const stable = createStable();
+  const stable = createStable(tex);
   scene.add(stable.group);
   let horseGame = null;
   let horseRidden = false;
@@ -1079,6 +1109,8 @@ export function createWorld(renderer, scene, {
     camera.getWorldQuaternion(earQ);
     setListener(earPos, earF.set(0, 0, -1).applyQuaternion(earQ), earU.set(0, 1, 0).applyQuaternion(earQ));
   }
+  // 車で遠くを走っているあいだは、丘の上の小さな部品を描かない。いっしょに動く物は除く
+  const farCull = createFarCull(scene, { skip: () => [gt3.group, f40.group, gt3Race?.herCar?.root, character.body.group ?? character.group, corgi?.group, camera, camera?.parent] });
   function updateShadowFocus() {
     if (!camera) return;
     // 環境マップ：家の中は室内用、外は屋外用（夜の庭が室内灯の色で照らされないように）
@@ -1091,8 +1123,16 @@ export function createWorld(renderer, scene, {
       shadowAt = 'road';
       return;
     }
+    // 観覧車に乗っているあいだは、影の範囲をゴンドラに付けて動かす（止めておくと、上るにつれて影のふちが体の上を流れて、揺れて見える）
+    if (ferrisRidden) {
+      ferris.eye(eye);
+      lighting.setShadowFocus(eye.x, eye.z, eye.y - 1.2);
+      shadowAt = 'gondola';
+      return;
+    }
     if (gt3.state.atCircuit) {
-      lighting.setShadowFocus(gt3.group.position.x, gt3.group.position.z);
+      // （高さも合わせる。丘の上の高さのままだと、10m 低いサーキットでは影の範囲が横へずれて、車が出入りしてちらついた）
+      lighting.setShadowFocus(gt3.group.position.x, gt3.group.position.z, gt3.group.position.y + 0.5);
       shadowAt = 'circuit';
       return;
     }
@@ -1226,6 +1266,8 @@ export function createWorld(renderer, scene, {
 
   function update(dt) {
     updateShadowFocus();
+    lighting?.tickShadow();
+    if (camera) farCull.update(dt, gt3.state.atCircuit || (f40Ridden && !f40AtHome()), camera.getWorldPosition(eye));
     updateBelowCliff();
     if (ambience && camera) {
       camera.getWorldPosition(ambienceEye);
@@ -1344,11 +1386,14 @@ export function createWorld(renderer, scene, {
       const a = KART_TRACK.area;
       if (bp.x > a.minX && bp.x < a.maxX && bp.z > a.minZ && bp.z < a.maxZ) bp.y = groundHeight(bp.x, bp.z);
     }
+    character.body.setFloorAt(ferrisDeckY);
+    character.body.setMood(moodFor(character.state, { coaster: coaster.section, fireworks: fireworks.active }));
     character.update(dt);
     hideGirlIfInside();
     tennisGame?.afterPose();
     updateListener();
-    grass.update(dt);
+    nature?.update(dt);
+    grass.update(dt, camera?.getWorldPosition(_grassEye));
     voice?.update(dt);
 
     // --- スイッチの押し込み ------------------------------------------------
@@ -1511,7 +1556,23 @@ export function createWorld(renderer, scene, {
   // 芝の草の束：庭の物をすべて置いたあとで、芝の見えている所だけに生やす（grass.js）。軽い設定では数を減らす
   // 芝の色むら・刈り跡・際の土（草の束より前。束の色もこのむらに合わせる）
   dressLawn(renderer, scene, { lawnMaterial: park.lawnMaterial, bounds: PLATEAU });
-  const grass = createGrass(renderer, scene, { lawnMaterial: park.lawnMaterial, bounds: PLATEAU, count: textureQuality >= 1 ? 30000 : 14000 });
+  const grass = createGrass(renderer, scene, { lawnMaterial: park.lawnMaterial, slopeMaterial: park.slopeMaterial, bounds: PLATEAU, margin: 26, height: hillHeight, count: textureQuality >= 1 ? 62000 : 16000 });
+  // 庭の足もと灯（夜、小道をたどれるように）
+  gardenLights = createGardenLights(scene, { isLawn: grass.isLawn });
+  // Blender で作った木・生け垣・花・岩・島（nature.js）。読めなければ、コードで作った木のまま
+  const natureReady = plantNature(scene, {
+    backdrop: park.backdrop,
+    far: park.hill.far,
+    height: (x, z) => (x > PLATEAU.minX && x < PLATEAU.maxX && z > PLATEAU.minZ && z < PLATEAU.maxZ ? 0 : hillHeight(x, z)),
+    quality: textureQuality,
+    groves: circuitGroves({ height: hillHeight, avoid: (x, z) => nearRoad(x, z, 12) }),
+    plants: natureSpots({
+      isLawn: grass.isLawn, height: hillHeight, seaLevel: SEA_LEVEL, fence: PARK.fence, tree: PARK.tree, smallTree: PARK.smallTree, pond: POND, plateau: PLATEAU, beach: BEACH, stairsX: STAIRS.x,
+      avoid: (x, z) => nearRoad(x, z, 11) || golfFlat(x, z) > 0.02 || airfieldFlat(x, z) > 0.02 || circuitFlat(x, z) > 0.02
+        || (x > COASTER_ZONE.minX - 4 && x < COASTER_ZONE.maxX + 4 && z > COASTER_ZONE.minZ - 4 && z < COASTER_ZONE.maxZ + 4),
+    }),
+  }).then((n) => { nature = n; nature.setTheme(themeKey); return n; })
+    .catch((err) => { console.warn('[nature] models/nature.glb を読めませんでした。コードで作った木のままにします', err); return null; });
 
   // --- 描画の軽量化（売り物の水準 A8） ------------------------------------------
   // 崖の下（砂浜と海辺）の物は、丘の上からは崖の縁に隠れて見えないのに、毎フレーム 300 ほどの描画命令を使っていた。
@@ -1566,9 +1627,25 @@ export function createWorld(renderer, scene, {
     if (g.boundingSphere.radius * scale < 0.08) o.castShadow = false;
   });
 
+  // 動かない部品をまとめて、描画命令を減らす（merge.js。計画書 3-1）。?merge=off で切れる
+  if (new URLSearchParams(globalThis.location?.search ?? '').get('merge') !== 'off') {
+    const find = (name) => { let hit = null; scene.traverse((o) => { if (!hit && o.name === name) hit = o; }); return hit; };
+    // 全体が動かない物：下の Group もまたいでまとめる
+    for (const name of ['road', 'houseExterior', 'kartCourse', 'bikeCourse', 'circuit']) mergeStatic(find(name), { deep: true, cell: 60 });
+    mergeStatic(park.group, { deep: true, cell: 40, skip: (o) => ['hill', 'sarusuberi', 'kartCourse', 'bikeCourse'].includes(o.name) });
+    mergeStatic(find('roomDecor'), { deep: true, cell: 60 });
+    mergeStatic(find('furniture'), { deep: true, cell: 60, skip: (o) => o.userData.grabbable });
+    // 動く部分のある物：同じ親の部品どうしだけ
+    for (const name of ['ferrisWheel', 'carousel', 'stable', 'golf', 'coaster', 'airfield', 'horse', 'seesaw', 'buranko', 'ballBasket', 'pond']) mergeStatic(find(name));
+  }
+
   return {
     surfaceAt,
     grass,
+    /** 検証用。まとめた部品が、あとから動いていないか（merge.js） */
+    merged: { check: checkMerged },
+    natureReady,
+    farCull,
     billiardGame,
     billiards,
     dolphins,

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { playMaterials, dressPlay, footing } from './playground.js';
+import { roundedBox } from './shapes.js';
 
 /**
  * シーソー。庭の左の芝生（ポケバイのコースの手前）に置く。プレイヤーは片方の席に乗り、
@@ -30,23 +32,25 @@ export const SEESAW = {
 const HANDLE = { forward: 0.1, side: 0.2, height: 0.42 };
 const MAX_ANGLE = Math.asin((SEESAW.pivotHeight - SEESAW.endClearance - 0.05) / SEESAW.halfLength);
 
-export function createSeesaw({ x = -9.6, z = -9.4, yaw = Math.PI / 2, color = 0xe8573a } = {}) {
+export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color = 0xe8573a } = {}) {
   const group = new THREE.Group();
   group.name = 'seesaw';
   group.position.set(x, 0, z);
   // ローカルの +X が板の向き。+X の端がプレイヤー、-X の端が女の子
   group.rotation.y = yaw - Math.PI / 2;
 
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.2 });
-  const seatPaint = new THREE.MeshStandardMaterial({ color: 0x2f6fd8, roughness: 0.6 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.35, metalness: 0.8 });
+  const play = playMaterials(tex);
+  const paint = play.paint(color);
+  const seatPaint = play.paint(0x2f66b8);
+  const metal = play.steel;
   const add = (mesh, parent) => { mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh; };
 
   // 支点の台
   for (const side of [-1, 1]) {
-    const leg = add(new THREE.Mesh(new THREE.BoxGeometry(0.08, SEESAW.pivotHeight + 0.1, 0.08), metal), group);
+    const leg = add(new THREE.Mesh(roundedBox(0.08, SEESAW.pivotHeight + 0.1, 0.08, 0.01), metal), group);
     leg.position.set(0, (SEESAW.pivotHeight + 0.1) / 2 - 0.05, side * 0.2);
     leg.rotation.x = side * 0.18;
+    group.add(footing(tex, 0, side * (0.2 - 0.06), 0.11));
   }
   const axle = add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.48, 12), metal), group);
   axle.rotation.x = Math.PI / 2;
@@ -56,7 +60,7 @@ export function createSeesaw({ x = -9.6, z = -9.4, yaw = Math.PI / 2, color = 0x
   const beam = new THREE.Group();
   beam.position.y = SEESAW.pivotHeight;
   group.add(beam);
-  const plank = add(new THREE.Mesh(new THREE.BoxGeometry(SEESAW.halfLength * 2, 0.07, 0.22), paint), beam);
+  const plank = add(new THREE.Mesh(roundedBox(SEESAW.halfLength * 2, 0.07, 0.22, 0.014), paint), beam);
   plank.position.y = 0.045;
   // 席と取っ手（両端）。body（乗るときにつかめる所）はプレイヤーの側の席
   const body = new THREE.Group();
@@ -67,7 +71,7 @@ export function createSeesaw({ x = -9.6, z = -9.4, yaw = Math.PI / 2, color = 0x
   // （肩から 0.63m。腕は手のひらまで 0.45m）。脇なら脚に当たらず、板のどの角度でも届く
   const gripMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.8 });
   for (const end of [1, -1]) {
-    const seat = add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.3), seatPaint), end > 0 ? body : beam);
+    const seat = add(new THREE.Mesh(roundedBox(0.36, 0.07, 0.3, 0.022), seatPaint), end > 0 ? body : beam);
     seat.position.set(end * SEESAW.seatAt, 0.08 + 0.035, 0);
     const handle = new THREE.Group();
     handle.position.set(end * (SEESAW.seatAt - HANDLE.forward), 0.08, 0);
@@ -88,6 +92,7 @@ export function createSeesaw({ x = -9.6, z = -9.4, yaw = Math.PI / 2, color = 0x
     const bumper = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 12), new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.9 })), beam);
     bumper.position.set(end * (SEESAW.halfLength - 0.1), -0.035, 0);
   }
+  dressPlay(group);
 
   const state = {
     angle: -MAX_ANGLE,   // はじめはプレイヤーの側が下

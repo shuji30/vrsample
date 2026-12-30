@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { wornAt } from './playground.js';
 
 /**
  * 芝の地面の仕上げ（売り物の水準 A3）。
@@ -186,8 +187,13 @@ function soilMap(renderer, scene, isLawnMaterial, bounds) {
       }
     }
   }
+  // 遊具のまわりの踏まれた所（playground.js の WORN）は、土を出す
   const data = new Uint8Array(mw * mh);
-  for (let i = 0; i < mw * mh; i++) data[i] = Math.round(a[i] * 255);
+  for (let i = 0; i < mw * mh; i++) {
+    const x = bounds.minX + ((i % mw) + 0.5) / RES;
+    const z = bounds.maxZ - (Math.floor(i / mw) + 0.5) / RES;   // 画像は下の行（+Z）から
+    data[i] = Math.round(Math.min(a[i], 1 - wornAt(x, z)) * 255);
+  }
   const texture = new THREE.DataTexture(data, mw, mh, THREE.RedFormat, THREE.UnsignedByteType);
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;

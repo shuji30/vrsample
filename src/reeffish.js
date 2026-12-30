@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
+import { createFishBody, createFishMaterial } from './fishbody.js';
 
 /**
- * サンゴ礁の熱帯魚（reef.js の根のまわり）。種類ごとに 1 つの形（頂点の色で模様）を、インスタンスで何匹も描く。
+ * サンゴ礁の熱帯魚（reef.js の根のまわり）。種類ごとに 1 つの形（fishbody.js。目・えら・ひれ・うろこ）を、インスタンスで何匹も描く。
  *
  *   クマノミ（オレンジに白い帯 3 本）……イソギンチャクのすぐ上で、2〜3 匹ずつ
  *   デバスズメダイ（青緑の小さな魚）……根の上に群れ（50 匹）
@@ -10,19 +11,20 @@ import { SEA_LEVEL } from './hill.js';
  *   チョウチョウウオ（白と黄に黒い目の帯）・ツノダシ（白と黒の帯、長い背びれ）……根から根へゆっくり
  *   ブダイ（青緑にピンク、大きい）……礁の中を大きく回る
  * 泳ぎ方：それぞれの「家」（イソギンチャク・根）のまわりの行き先へ向かい、着いたら次の行き先へ。
- * 群れは互いに離れすぎず・近すぎず。ダイバー（プレイヤー・女の子）が 1.5m より近づくと逃げる。
- * 海の底・根の上・水面より出ない。尾はシェーダーで振る（インスタンスごとに位相をずらす）
+ * 群れは互いに離れすぎず・近すぎず。ダイバー（プレイヤー・女の子）が近づくと、体をひねって矢のように逃げる（秒速 2.5〜3.5m）。
+ * 急に近づくほど遠くから気づき、群れでは近くの仲間へ次々に伝わる。クマノミはイソギンチャクへ飛び込む。
+ * 海の底・根の上・水面より出ない。体はシェーダーでくねらせる（速いほど速く・大きく）
  */
 // 見えやすいように、本物より 1.6 倍大きく（10cm の魚は、2m 先では点にしか見えない）
 const FISH_SCALE = 1.6;
 const SPECIES = [
-  { key: 'clown', count: 18, len: 0.11, height: 0.42, width: 0.35, speed: 0.35, home: 'anemone', roam: 0.45, color: clownColor, tail: 'round' },
-  { key: 'chromis', count: 90, len: 0.08, height: 0.4, width: 0.28, speed: 0.6, home: 'school', roam: 2.2, color: (u, v) => mix(0x6fe0d8, 0x3a9bd8, v * 0.5 + 0.5), tail: 'fork' },
-  { key: 'bluetang', count: 14, len: 0.26, height: 0.55, width: 0.2, speed: 0.55, home: 'head', roam: 4, color: blueTangColor, tail: 'fork' },
-  { key: 'yellowtang', count: 18, len: 0.2, height: 0.78, width: 0.18, speed: 0.45, home: 'head', roam: 3, color: () => 0xffd21a, tail: 'fork' },
-  { key: 'butterfly', count: 12, len: 0.16, height: 0.8, width: 0.16, speed: 0.4, home: 'head', roam: 3, color: butterflyColor, tail: 'round' },
-  { key: 'idol', count: 8, len: 0.2, height: 0.85, width: 0.16, speed: 0.45, home: 'head', roam: 4, color: idolColor, tail: 'fork', crest: true },
-  { key: 'parrot', count: 5, len: 0.55, height: 0.42, width: 0.28, speed: 0.8, home: 'reef', roam: 14, color: parrotColor, tail: 'fork' },
+  { key: 'clown', count: 18, len: 0.11, height: 0.42, width: 0.35, speed: 0.35, home: 'anemone', roam: 0.45, color: clownColor, tail: 'round', scales: 22, finColor: 0xff7a20, finEdge: 0x121212, iris: 0xff8a30, blunt: 2.4, dorsal: [0.24, 0.92, 0.2], anal: [0.6, 0.92, 0.2], tailSpread: 0.75, stalk: 0.36 },
+  { key: 'chromis', count: 90, len: 0.08, height: 0.4, width: 0.28, speed: 0.6, home: 'school', roam: 2.2, color: (u, v) => mix(0x6fe0d8, 0x3a9bd8, v * 0.5 + 0.5), tail: 'fork', scales: 18, finColor: 0x7fd6dc, iris: 0xd8f0ee, eyeSize: 1.2, dorsal: [0.28, 0.9, 0.2], stalk: 0.24 },
+  { key: 'bluetang', count: 14, len: 0.26, height: 0.55, width: 0.2, speed: 0.55, home: 'head', roam: 4, color: blueTangColor, tail: 'fork', scales: 40, finColor: 0x2446cc, finEdge: 0x0c1020, iris: 0xe8e2c8, eyeAt: [0.12, 0.42], eyeSize: 0.75, blunt: 2.6, dorsal: [0.2, 0.95, 0.13], anal: [0.42, 0.95, 0.12], stalk: 0.2 },
+  { key: 'yellowtang', count: 18, len: 0.2, height: 0.78, width: 0.18, speed: 0.45, home: 'head', roam: 3, color: () => 0xffd21a, tail: 'fork', scales: 44, finColor: 0xffc814, iris: 0xfff0b0, eyeAt: [0.17, 0.45], eyeSize: 0.6, snout: 0.12, peak: 0.45, blunt: 1.6, dorsal: [0.22, 0.95, 0.22], anal: [0.42, 0.95, 0.2], stalk: 0.14, tailSpread: 0.55 },
+  { key: 'butterfly', count: 12, len: 0.16, height: 0.8, width: 0.16, speed: 0.4, home: 'head', roam: 3, color: butterflyColor, tail: 'round', scales: 24, finColor: 0xffd030, finEdge: 0x2a2416, iris: 0x2a2416, eyeAt: [0.16, 0.3], eyeSize: 0.62, snout: 0.08, peak: 0.48, blunt: 1.5, dorsal: [0.25, 0.96, 0.17], anal: [0.5, 0.96, 0.16], stalk: 0.14, tailSpread: 0.42 },
+  { key: 'idol', count: 8, len: 0.2, height: 0.85, width: 0.16, speed: 0.45, home: 'head', roam: 4, color: idolColor, tail: 'fork', crest: true, scales: 46, finColor: 0xf4efd8, finEdge: 0x17171a, iris: 0x6a4a20, eyeAt: [0.18, 0.42], eyeSize: 0.55, snout: 0.07, peak: 0.48, blunt: 1.4, dorsal: [0.3, 0.95, 0.12], anal: [0.5, 0.95, 0.2], stalk: 0.13, tailSpread: 0.4 },
+  { key: 'parrot', count: 5, len: 0.55, height: 0.42, width: 0.28, speed: 0.8, home: 'reef', roam: 14, color: parrotColor, tail: 'fork', scales: 13, finColor: 0x2f9ad0, finEdge: 0xf07ab8, iris: 0xf0a050, eyeAt: [0.15, 0.5], eyeSize: 0.62, snout: 0.3, blunt: 2.6, dorsal: [0.24, 0.9, 0.14], anal: [0.6, 0.9, 0.13], stalk: 0.36, tailSpread: 0.8 },
 ];
 
 function mix(a, b, k) {
@@ -60,97 +62,6 @@ function parrotColor(u, v) {
   return mix(mix(0x2fc4a8, 0x3d8ae0, v * 0.5 + 0.5), 0xf07ab8, k * 0.25 + (u > 0.9 ? 0.6 : 0));
 }
 
-/** 魚の形：左右に平たい紡錘の胴と尾びれ（背びれ・しりびれ）。+Z が前、長さ len。頂点の色で模様 */
-function fishGeometry(sp) {
-  const L = sp.len;
-  const H = L * sp.height;
-  const W = L * sp.width;
-  const body = new THREE.SphereGeometry(1, 18, 12);
-  const p = body.attributes.position;
-  const col = new Float32Array(p.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const y = p.getY(i);
-    const z = p.getZ(i);
-    // 後ろ（-z）ほど細く、尾の付け根で絞る
-    const taper = z < 0 ? 1 - 0.55 * (-z) ** 1.3 : 1 - 0.15 * z * z;
-    p.setXYZ(i, x * W * 0.5 * taper, y * H * 0.5 * taper, z * L * 0.5);
-    const u = 0.5 - z * 0.5;
-    c.setHex(sp.color(u, y));
-    // 腹は少し明るく、背は少し暗く
-    c.multiplyScalar(1 + (y < 0 ? 0.08 : -0.08) * Math.abs(y));
-    col.set([c.r, c.g, c.b], i * 3);
-  }
-  body.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const parts = [body];
-  // 尾びれ（縦の板）
-  const tail = new THREE.Shape();
-  if (sp.tail === 'fork') {
-    tail.moveTo(0, 0); tail.lineTo(-L * 0.3, H * 0.42); tail.lineTo(-L * 0.2, 0); tail.lineTo(-L * 0.3, -H * 0.42); tail.lineTo(0, 0);
-  } else {
-    tail.moveTo(0, 0); tail.quadraticCurveTo(-L * 0.28, H * 0.4, -L * 0.26, 0); tail.quadraticCurveTo(-L * 0.28, -H * 0.4, 0, 0);
-  }
-  const tailGeo = new THREE.ShapeGeometry(tail);
-  tailGeo.rotateY(-Math.PI / 2);           // 形の -x を後ろ（-z）へ（+π/2 だと前を向く）
-  tailGeo.translate(0, 0, -L * 0.42);
-  // 背びれ・しりびれ
-  const fin = new THREE.Shape();
-  const fh = sp.crest ? H * 1.3 : H * 0.28;
-  fin.moveTo(L * 0.18, 0); fin.quadraticCurveTo(L * 0.05, fh, sp.crest ? -L * 0.35 : -L * 0.28, fh * (sp.crest ? 1 : 0.4)); fin.lineTo(-L * 0.3, 0); fin.lineTo(L * 0.18, 0);
-  const dorsal = new THREE.ShapeGeometry(fin);
-  dorsal.rotateY(-Math.PI / 2);
-  dorsal.translate(0, H * 0.4, 0);
-  const anal = new THREE.ShapeGeometry(fin);
-  anal.rotateY(-Math.PI / 2);
-  anal.scale(1, -0.6, 1);
-  anal.translate(0, -H * 0.38, -L * 0.05);
-  const finColor = new THREE.Color(sp.key === 'bluetang' ? 0x10142a : sp.key === 'clown' ? 0xff7a20 : sp.color(0.95, 0));
-  for (const g of [tailGeo, dorsal, anal]) {
-    const n = g.attributes.position.count;
-    const fc = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) fc.set([finColor.r, finColor.g, finColor.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(fc, 3));
-    g.deleteAttribute('uv');
-    parts.push(g);
-  }
-  body.deleteAttribute('uv');
-  const geos = parts.map((g) => (g.index ? g.toNonIndexed() : g));
-  const merged = new THREE.BufferGeometry();
-  // まとめる（mergeGeometries を使わず、位置・法線・色だけ）
-  const total = geos.reduce((a, g) => a + g.attributes.position.count, 0);
-  const pos = new Float32Array(total * 3);
-  const colr = new Float32Array(total * 3);
-  let o = 0;
-  for (const g of geos) {
-    pos.set(g.attributes.position.array, o * 3);
-    colr.set(g.attributes.color.array, o * 3);
-    o += g.attributes.position.count;
-  }
-  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  merged.setAttribute('color', new THREE.BufferAttribute(colr, 3));
-  merged.computeVertexNormals();
-  return merged;
-}
-
-/** 尾を振る材料：後ろ（z < 0）ほど左右にずらす。位相は instanceMatrix の位置から */
-function fishMaterial(time, len, freq) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        {
-          float ph = instanceMatrix[3].x * 3.1 + instanceMatrix[3].z * 2.3;
-          float back = clamp(-position.z / ${(len * 0.7).toFixed(4)}, 0.0, 1.2);
-          transformed.x += sin(uTime * ${freq.toFixed(2)} + ph) * ${(len * 0.12).toFixed(4)} * back * back;
-        }`);
-  };
-  mat.customProgramCacheKey = () => `fish${len}${freq}`;
-  return mat;
-}
-
 /**
  * @param {{ reef: ReturnType<import('./reef.js').createReef> }} options
  */
@@ -158,7 +69,6 @@ export function createReefFish({ reef }) {
   const group = new THREE.Group();
   group.name = 'reefFish';
   group.visible = false;
-  const time = { value: 0 };
   const rand = (a, b) => a + Math.random() * (b - a);
   const heads = reef.heads;
   const schools = [];
@@ -169,7 +79,11 @@ export function createReefFish({ reef }) {
   const _p = new THREE.Vector3();
 
   for (const sp of SPECIES) {
-    const mesh = new THREE.InstancedMesh(fishGeometry(sp), fishMaterial(time, sp.len, 9 / Math.sqrt(sp.len / 0.1)), sp.count);
+    const { geometry, map } = createFishBody(sp);
+    const swim = new THREE.InstancedBufferAttribute(new Float32Array(sp.count * 2), 2);
+    swim.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('aSwim', swim);
+    const mesh = new THREE.InstancedMesh(geometry, createFishMaterial(map, sp.len), sp.count);
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(mesh);
@@ -184,10 +98,12 @@ export function createReefFish({ reef }) {
         home, pos: home.clone().add(new THREE.Vector3(rand(-1, 1), rand(-0.3, 0.3), rand(-1, 1)).multiplyScalar(sp.roam * 0.5)),
         vel: new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1)).multiplyScalar(sp.speed * 0.3),
         target: new THREE.Vector3(), next: 0, yaw: rand(0, 6), pitch: 0, scale: rand(0.85, 1.2) * FISH_SCALE,
+        phase: rand(0, 6), amp: 0.4, roll: 0,
+        flee: 0, alarm: 0, burst: 0, dir: new THREE.Vector3(),   // 逃げている残り時間・気づくまでの時間・逃げる速さ・向き
       };
       fish.push(f);
     }
-    schools.push({ sp, mesh, fish });
+    schools.push({ sp, mesh, fish, swim });
   }
 
   function pickTarget(sp, f) {
@@ -206,6 +122,32 @@ export function createReefFish({ reef }) {
     f.next = sp.home === 'anemone' ? rand(0.8, 2) : rand(2.5, 6);
   }
 
+  /** 逃げ出す。away はダイバーから離れる向き */
+  function startle(sp, f, away) {
+    f.alarm = 0;
+    if (sp.home === 'anemone') {
+      // クマノミは、イソギンチャクの中へ飛び込んで、少し隠れている
+      f.target.copy(f.home).add(_side.set(rand(-0.08, 0.08), -0.12, rand(-0.08, 0.08)));
+      f.dir.subVectors(f.target, f.pos);
+      const d = f.dir.length();
+      f.dir.divideScalar(Math.max(d, 1e-3));
+      f.burst = 1.9;
+      f.flee = Math.min(0.5, d / 1.9);
+      f.next = rand(2, 3.5);
+      return;
+    }
+    // まっすぐ離れるのではなく、左右どちらかへ体をひねって
+    const turn = rand(0.25, 0.8) * (Math.random() < 0.5 ? -1 : 1);
+    f.dir.set(away.x * Math.cos(turn) + away.z * Math.sin(turn), away.y * 0.5 + rand(-0.12, 0.2), away.z * Math.cos(turn) - away.x * Math.sin(turn)).normalize();
+    f.burst = 2.3 + sp.speed + rand(0, 0.7);
+    f.flee = rand(0.45, 0.85);
+    f.target.copy(f.pos).addScaledVector(f.dir, f.burst * f.flee + 0.8);
+    f.next = rand(1.6, 3.2);
+  }
+  const _away = new THREE.Vector3();
+  const _side = new THREE.Vector3();
+  const seen = [];   // ダイバーの、ひとつ前のコマの位置と速さ
+
   /**
    * @param {number} dt
    * @param {THREE.Vector3[]} divers 逃げる相手（プレイヤーの目・女の子）
@@ -213,8 +155,13 @@ export function createReefFish({ reef }) {
   function update(dt, divers = []) {
     if (!group.visible) return;
     dt = Math.min(dt, 0.05);
-    time.value += dt;
-    for (const { sp, mesh, fish } of schools) {
+    divers.forEach((dv, i) => {
+      const s = (seen[i] ??= { at: dv.clone(), v: new THREE.Vector3() });
+      _p.subVectors(dv, s.at).divideScalar(Math.max(dt, 1e-3));
+      if (_p.lengthSq() < 100) s.v.lerp(_p, Math.min(1, dt * 8));   // 乗り降りで飛んだときは数えない
+      s.at.copy(dv);
+    });
+    for (const { sp, mesh, fish, swim } of schools) {
       for (let i = 0; i < fish.length; i++) {
         const f = fish[i];
         f.next -= dt;
@@ -238,22 +185,38 @@ export function createReefFish({ reef }) {
           // デバスズメダイ：群れの真ん中へも少し寄る
           if (sp.home === 'school') { want.x += (f.home.x - f.pos.x) * 0.15; want.z += (f.home.z - f.pos.z) * 0.15; }
         }
-        // ダイバーから逃げる
-        for (const dv of divers) {
-          const dx = f.pos.x - dv.x;
-          const dy = f.pos.y - dv.y;
-          const dz = f.pos.z - dv.z;
-          const dd = dx * dx + dy * dy + dz * dz;
-          const R = sp.home === 'anemone' ? 0.7 : 1.5;
-          if (dd < R * R) {
-            const s = (R - Math.sqrt(dd)) / R * sp.speed * 4 / Math.max(0.2, Math.sqrt(dd));
-            want.x += dx * s; want.y += dy * s * 0.5; want.z += dz * s;
+        // ダイバーに気づく。近づき方が急なほど、遠くから
+        for (let n = 0; n < divers.length; n++) {
+          _away.subVectors(f.pos, divers[n]);
+          const dist = Math.max(_away.length(), 1e-3);
+          _away.divideScalar(dist);
+          const rush = Math.max(0, seen[n].v.dot(_away));
+          const R = (sp.home === 'anemone' ? 0.8 : 1.6) + Math.min(1.3, rush * 0.9);
+          if (dist < R) {
+            if (f.flee <= 0 && (sp.home !== 'anemone' || f.pos.distanceToSquared(f.home) > 0.04)) {
+              startle(sp, f, _away);
+              // 群れの仲間へ、次々に伝わる
+              if (sp.home !== 'anemone') {
+                for (let k = Math.max(0, i - 12); k < Math.min(fish.length, i + 12); k++) {
+                  const o = fish[k];
+                  if (o.flee <= 0 && o.alarm <= 0 && o.pos.distanceToSquared(f.pos) < 1.4) o.alarm = rand(0.03, 0.16);
+                }
+              }
+            }
+          } else if (dist < R * 1.5 && sp.home !== 'anemone') {
+            want.addScaledVector(_away, sp.speed * 0.9 * (1.5 - dist / R));   // 遠巻きに、少しずつ離れる
           }
+          if (f.alarm > 0 && n === 0) { f.alarm -= dt; if (f.alarm <= 0) startle(sp, f, _away); }
         }
-        f.vel.lerp(want, Math.min(1, dt * 2.5));
+        const max = Math.max(sp.speed * 2.2, f.vel.length() * Math.exp(-dt * 2.2));   // 逃げたあとは、すべるように遅くなる
+        if (f.flee > 0) {
+          f.flee -= dt;
+          f.vel.lerp(_p.copy(f.dir).multiplyScalar(f.burst), Math.min(1, dt * 15));
+        } else {
+          f.vel.lerp(want, Math.min(1, dt * 2.5));
+          if (f.vel.length() > max) f.vel.setLength(max);
+        }
         const sp2 = f.vel.length();
-        const max = sp.speed * 2.2;
-        if (sp2 > max) f.vel.multiplyScalar(max / sp2);
         f.pos.addScaledVector(f.vel, dt);
         // 海の底・根の上・水面より出ない
         const floor = reef.floorAt(f.pos.x, f.pos.z) + sp.len * 1.2;
@@ -264,16 +227,22 @@ export function createReefFish({ reef }) {
           const yw = Math.atan2(f.vel.x, f.vel.z);
           let dy = yw - f.yaw;
           dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-          f.yaw += dy * Math.min(1, dt * 6);
+          f.yaw += dy * Math.min(1, dt * (f.flee > 0 ? 20 : 6));
+          f.roll += (THREE.MathUtils.clamp(-dy * 0.6, -0.6, 0.6) - f.roll) * Math.min(1, dt * 6);   // 曲がるほうへ体を傾ける
           const pw = -Math.atan2(f.vel.y, Math.hypot(f.vel.x, f.vel.z)) * 0.6;
           f.pitch += (pw - f.pitch) * Math.min(1, dt * 4);
         }
-        e.set(f.pitch, f.yaw, 0, 'YXZ');
+        // 尾を振る速さと大きさは、泳ぐ速さから（体の長さあたり）
+        f.phase = (f.phase + dt * Math.min(55, 5 + (sp2 / (sp.len * f.scale)) * 3.2)) % (Math.PI * 2);
+        f.amp += (Math.min(1.25, 0.35 + sp2 * 0.45) - f.amp) * Math.min(1, dt * 10);
+        swim.setXY(i, f.phase, f.amp);
+        e.set(f.pitch, f.yaw, f.roll, 'YXZ');
         q.setFromEuler(e);
         m.compose(f.pos, q, one.set(f.scale, f.scale, f.scale));
         mesh.setMatrixAt(i, m);
       }
       mesh.instanceMatrix.needsUpdate = true;
+      swim.needsUpdate = true;
     }
   }
 

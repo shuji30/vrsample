@@ -7,6 +7,10 @@ voices/samples/
 blender/girl-knit/export/
 blender/girl-onepiece/export/
 blender/girl-onepiece2/export/
+blender/girl-dress/export/
+blender/girl-blouse/export/
+blender/girl-swim/export/
+blender/girl-street/export/
 # 車の元データ（大きい。ゲームが読むのは Blender で軽くした models/gt3.glb・models/lexus.glb）
 models/porsche_gt3_rs.glb
 models/modular_go-kart.glb

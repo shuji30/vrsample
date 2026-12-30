@@ -11,17 +11,41 @@ from mathutils import Vector, kdtree
 from mathutils.bvhtree import BVHTree
 
 KEYS = globals().get("KEYS", {
+    # 2026-11-28 夜（5）：鼻が高すぎた（ゲームで大きなかぎ鼻に見えた）。鼻を低く（nose-scale-depth-*・custom-nose-bridge・nose-greek-incr）
+    # 2026-11-28 夜（4）：参考の写真（写実寄りの 10 代）に寄せた。自然な大きさのアーモンド形の目、目のあいだから通る細めの鼻すじ、
+    #   横から見てすっと前に出る鼻、小さく丸い鼻先、ふっくらした下唇。特定の人に似せるのではない
+    "eye-scale-incr": 0.5,
+    "custom-eye-almond": 0.85,
+    "eye-height2-decr": 0.5,
+    "custom-eye-slant": 0.5,
+    "nose-scale-horiz-decr": 0.6,
+    "nose-width1-decr": 0.45,
+    "nose-width2-decr": 0.35,
+    "nose-greek-incr": 0.15,
+    "custom-nose-bridge": 0.0,
+    "custom-nose-tip-slim": 0.4,
+    "custom-nose-tip-define": 0.3,
+    "nose-point-up": 0.35,
+    "nose-scale-depth-decr": 0.7,
+    "nose-scale-depth-incr": 0.0,
+    "custom-nose-shave": 1.2,
+    "custom-nose-columella": 0.6,
+    "nose-flaring-decr": 0.35,
+    "mouth-lowerlip-volume-incr": 0.45,
+    "mouth-upperlip-volume-incr": 0.2,
+    "mouth-angles-up": 0.35,
+    "custom-lip-thin": 0.6,
+    "custom-chin-short": 1.3,
+    "mouth-trans-backward": 0.9,
+    # 2026-11-28 夜（3）：参考の写真の鼻（鼻先が丸くふっくら、小鼻がやわらかく広がる、鼻すじは低くて稜線がない、正面から鼻の穴が見えない）に寄せた
+    # 2026-11-28 夜（2）：ゲームで見て、鼻が下へ垂れて小鼻がすぼまり、横顔で上まぶたがはれて見えた
+    "nose-width3-decr": 0.0,          # 小鼻を細くしない（0.3 では小さすぎた）
+    "custom-nose-narrow-side": 0.0,   # 小鼻の横を細くしない（0.5 から）
+    "custom-upper-lid-arch": 0.9,     # 上まぶたの持ち上げ（1.8 では眉の下からまつ毛まで丸くふくらみ、はれて見えた）
+    # 2026-11-28 夜：VRM で見て老けて見えたので、10 代のかわいい顔に寄せた（大きく丸い目・小さく上向きの鼻・小さく口角の上がった口）。下の値の古い説明は前の値のこと
     # 目：横に長いアーモンド形。上まぶたが黒目の上を少し隠し、目じりは長く切れる（丸くしたら幼く見えた。参考の写真の目の形に）
-    "eye-height2-decr": 0.8,          # まぶたのまん中を下げ、黒目の上を隠す（0.3 から。1.2 では眠そうに見えた）
-    "custom-eye-slant": 0.3,          # 目じりのつり上がり（1.0 から。たれ目にする）
-    "custom-eye-almond": 1.0,         # アーモンド形のまま
-    "eye-scale-incr": 0.6,            # 目の大きさ（0.5 から。0.62 より大きくすると目が離れて見える）
     # 鼻：短く、低く、小さく
-    "nose-scale-vert-decr": 1.0,      # 鼻すじを短く（0.7 から）
-    "nose-scale-depth-decr": 0.6,     # 鼻を低く（0.25 から）
-    "custom-nose-bridge": 0.3,        # 鼻すじの稜線（0.7 から。額から鼻先まで明るい帯が通っていた）
-    "nose-width1-decr": 0.4,          # 鼻すじの上を細くしすぎない（0.8 では眉間から鼻先まで明るい帯が通り、鼻が長く見えた）
-    "nose-flaring-decr": 0.7,         # 小鼻を小さく（0.35 から）
+    "nose-scale-vert-decr": 0.6,      # 鼻すじを短く（0.7 から）
     # ほお：ムチッとした若い丸み
     "cheek-volume-incr": 0.65,        # 0.55 から（0.9・0.75 ではほおが張って顔が広く見えた）
     "custom-young-cheek": 1.6,        # 1.0 から
@@ -30,16 +54,11 @@ KEYS = globals().get("KEYS", {
     "custom-lower-cheek-puff": 0.5,   # 1.0 から（0.7 でもまだ広かった）
     "custom-round-face": 0.6,         # 1.0 から
     "chin-width-decr": 0.62,          # 0.45 から（0.7 ではあごがとがった）
-    "nose-trans-up": -2.0,            # 鼻を下げる（-1.1 から。-1.6 でもまだ高かった）
+    "nose-trans-up": -1.3,            # 鼻を下げる（-1.1 から。-1.6 でもまだ高かった）
     "mouth-trans-up": 0.5,            # 口を少し上げて、鼻と口のあいだを狭める（0.3 から）
     # 口：小さく、ふっくら、口角を少し上げる
-    "mouth-scale-horiz-decr": 0.35,   # 口の幅を小さく
+    "mouth-scale-horiz-decr": 0.6,   # 口の幅を小さく
     "custom-mouth-wider": 0.3,        # 口を横に広げるキー（1.0 から）
-    "custom-lip-thin": 0.6,           # 唇を薄くするキー（1.0 から。0.4 では口を開けると唇が浮き輪のようにふくらんだ）
-    "mouth-upperlip-volume-incr": 0.15,
-    "mouth-lowerlip-volume-incr": 0.2,
-    "mouth-angles-up": 0.3,           # 口角を上げる
-    "mouth-trans-backward": 1.15,     # 横から見て唇が鼻先と同じくらい前に出ていた（0.9 から。1.4 では歯が下唇の下から透けた）
     "mouth-scale-depth-decr": 0.35,
     # 耳：小さく（聖子ちゃんカットではほぼ髪に隠れる）
     "ear-scale-decr": 0.7,            # 0.35 から

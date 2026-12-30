@@ -380,26 +380,83 @@ export function toMorae(text) {
 
 // --- 吹き出し ----------------------------------------------------------------
 
+const BUBBLE = { width: 512, line1: 160, height: 300, textWidth: 430 };
+/** 行の数ごとの字の大きさ（いちばん大きい / これより小さくなるなら行を増やす） */
+const BUBBLE_ROWS = [{ max: 60, min: 44 }, { max: 50, min: 36 }, { max: 44, min: 0 }];
+/** 行の頭に来てはいけない字 */
+const NO_LINE_START = '、。！？!?…）)」』ーぁぃぅぇぉっゃゅょァィゥェォッャュョ';
+/** 行の頭に来ると読みにくい助詞 */
+const PARTICLES = 'をにがはのともへでてねよ';
+const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
+
+/**
+ * 台詞を吹き出しの幅に収まる行に分ける。{ rows, size } を返す。
+ * 句読点のうしろを優先して、なければ言葉の切れ目で、長さがそろうように分ける
+ */
+function layoutBubble(ctx, text) {
+  const widthOf = (s) => { ctx.font = 'bold 100px sans-serif'; return ctx.measureText(s).width / 100; };
+  const total = widthOf(text);
+  const words = new Set(segmenter ? [...segmenter.segment(text)].map((w) => w.index) : []);
+  const cuts = [];
+  for (let i = 1; i < text.length; i++) {
+    if (NO_LINE_START.includes(text[i]) || '（(「『'.includes(text[i - 1])) continue;
+    const cost = /[、。！？!?…　 ]/.test(text[i - 1]) ? 0 : words.has(i) || !segmenter ? (PARTICLES.includes(text[i]) ? 0.4 : 0.22) : 0.8;
+    cuts.push({ i, cost });
+  }
+  const measure = (rows, cost) => {
+    const widths = rows.map(widthOf);
+    const widest = Math.max(...widths);
+    // 1〜2 文字だけの行を作らない
+    const orphan = Math.min(...widths) < widest * 0.3 ? 0.4 : 0;
+    return { rows, widest, score: widest / total + cost + orphan };
+  };
+  let best = null;
+  for (let n = 1; n <= BUBBLE_ROWS.length; n++) {
+    let options = [];
+    if (n === 1) options = [measure([text], 0)];
+    else if (n === 2) options = cuts.map((a) => measure([text.slice(0, a.i), text.slice(a.i)], a.cost));
+    else {
+      cuts.forEach((a, k) => cuts.slice(k + 1).forEach((b) => {
+        options.push(measure([text.slice(0, a.i), text.slice(a.i, b.i), text.slice(b.i)], a.cost + b.cost));
+      }));
+    }
+    if (!options.length) break;
+    const pick = options.reduce((a, b) => (b.score < a.score ? b : a));
+    const size = Math.min(BUBBLE_ROWS[n - 1].max, Math.floor(BUBBLE.textWidth / pick.widest));
+    // 行を増やしても字があまり大きくならなければ、少ない行のままにする
+    if (best && size < best.size * 1.15) break;
+    best = { rows: pick.rows.map((r) => r.trim()), size };
+    if (size >= BUBBLE_ROWS[n - 1].min) break;
+  }
+  return best;
+}
+
 function createBubble() {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
+  canvas.width = BUBBLE.width;
+  canvas.height = BUBBLE.height;
   const ctx = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
   const sprite = new THREE.Sprite(material);
-  sprite.scale.set(0.72, 0.225, 1);
+  sprite.scale.set(0.72, 0.72 * BUBBLE.height / BUBBLE.width, 1);
+  // 1 行のときの吹き出しのまん中を基準の点にする。行が増えたら上へ伸ばす（しっぽの位置は変わらない）
+  sprite.center.set(0.5, BUBBLE.line1 / 2 / BUBBLE.height);
   sprite.visible = false;
   sprite.renderOrder = 4;
 
   function draw(text) {
+    const { rows, size } = layoutBubble(ctx, text);
+    const lineHeight = size * 1.25;
+    const boxHeight = Math.max(BUBBLE.line1 - 44, rows.length * lineHeight + 40);
+    const top = canvas.height - 34 - boxHeight;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.strokeStyle = 'rgba(40, 40, 60, 0.35)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(10, 10, canvas.width - 20, canvas.height - 44, 40);
+    ctx.roundRect(10, top, canvas.width - 20, boxHeight, 40);
     ctx.fill();
     ctx.stroke();
     // しっぽ（左下、女の子の顔のほうへ）
@@ -412,13 +469,9 @@ function createBubble() {
     ctx.fillStyle = '#34303a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    let size = 60;
     ctx.font = `bold ${size}px sans-serif`;
-    while (ctx.measureText(text).width > canvas.width - 70 && size > 30) {
-      size -= 4;
-      ctx.font = `bold ${size}px sans-serif`;
-    }
-    ctx.fillText(text, canvas.width / 2, (canvas.height - 34) / 2 + 6);
+    const middle = top + boxHeight / 2 + 2;
+    rows.forEach((row, k) => ctx.fillText(row, canvas.width / 2, middle + (k - (rows.length - 1) / 2) * lineHeight, BUBBLE.textWidth));
     texture.needsUpdate = true;
   }
 
@@ -639,7 +692,7 @@ function saveVoice(name) {
  * @param {boolean} [options.muted] 声を出さない（吹き出しと口だけ）
  * @param {string|null} [options.clips] VOICEVOX の声の manifest.json（null で使わない。?voice=tts でも使わない）
  */
-export function createVoice({ character, scene, camera, muted = false, clips: clipsUrl = CLIPS_URL }) {
+export function createVoice({ character, scene, camera, muted = false, onLine = null, clips: clipsUrl = CLIPS_URL }) {
   const body = character.body;
   const synth = !muted && typeof window !== 'undefined' ? window.speechSynthesis ?? null : null;
   const bubble = createBubble();
@@ -806,6 +859,7 @@ export function createVoice({ character, scene, camera, muted = false, clips: cl
     const line = choices[Math.floor(Math.random() * choices.length)];
     lastLine[kind] = line;
     lastSaid[kind] = clock;
+    onLine?.(kind, line);
     speak(spokenLine(line, n), { voiceText: spokenLine(line, spoken ?? n) });
     return true;
   }
@@ -893,7 +947,7 @@ export function createVoice({ character, scene, camera, muted = false, clips: cl
         const dz = head.z - eye.z;
         const d = Math.hypot(dx, dz) || 1;
         const k = Math.min(4, Math.max(1, d / 1.8));
-        bubble.sprite.scale.set(0.72 * k, 0.225 * k, 1);
+        bubble.sprite.scale.set(0.72 * k, 0.72 * k * BUBBLE.height / BUBBLE.width, 1);
         const side = 0.38 * k;
         bubble.sprite.position.set(head.x - (dz / d) * side, head.y + 0.05 + 0.1 * k, head.z + (dx / d) * side);
       }

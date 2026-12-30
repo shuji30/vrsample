@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pavement } from './pavement.js';
 import { roundedBox, postCap } from './shapes.js';
 import { SEA_LEVEL, hillHeight, AIRFIELD_ZONE, COASTER_ZONE, PLATEAU } from './hill.js';
 import { FERRIS } from './ferriswheel.js';
@@ -97,8 +98,8 @@ function makeField(interactables, onTravel) {
     g.add(m);
     return m;
   };
-  const asphalt = new THREE.MeshStandardMaterial({ color: 0x3c3f45, roughness: 0.92 });
-  const concrete = new THREE.MeshStandardMaterial({ color: 0x8a8c8f, roughness: 0.9 });
+  const asphalt = pavement(new THREE.MeshStandardMaterial({ color: 0x3c3f45, roughness: 0.92 }));
+  const concrete = pavement(new THREE.MeshStandardMaterial({ color: 0x8a8c8f, roughness: 0.9 }), { slab: 5, grain: 0.6 });
   const paint = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.7 });
   flat(len, R.width, asphalt, (R.x0 + R.x1) / 2, Y + 0.03, R.z);
   flat(APRON.maxX - APRON.minX, APRON.maxZ - APRON.minZ, concrete, (APRON.minX + APRON.maxX) / 2, Y + 0.025, (APRON.minZ + APRON.maxZ) / 2);

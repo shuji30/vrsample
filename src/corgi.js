@@ -7,8 +7,8 @@ import { VERSION } from './version.js';
  * ウェルシュ・コーギー（ペンブローク）の「こむぎ」。庭と公園に放し飼いにしてある。
  *
  * 見た目（Blender で作ったモデル models/corgi.glb）：胴長で脚が短い。大きな立ち耳、トライカラー（背中・頭の上は黒、ほお・わき腹・お尻は茶、
- * 口先・額の筋・胸・おなか・足先は白。目の上に白いまゆ）。女の子なので、左耳の前にピンクのリボン、ピンクの首輪に金のハートの札、
- * まつ毛とほおの桃色を付けてある。体の毛並みはここで重ねる殻（addFur）で描く。読めないときに出る、コードで組んだ模型は、赤茶に白（胸・口のまわり・脚・おなか・額の筋）、
+ * 口先・額の筋・胸・おなか・足先は白。目の上に茶色いまゆ）。本物の犬に寄せた、くさび形の顔と小さめの茶色い目。赤い革の首輪に、
+ * 丸い迷子札。作り方は blender/corgi/make_corgi_real.py。体の毛並みはここで重ねる殻（addFur）で描く。読めないときに出る、コードで組んだ模型は、赤茶に白（胸・口のまわり・脚・おなか・額の筋）、
  * ふわふわのお尻（しっぽは短い）。体高 0.3m・体長 0.6m。
  *
  * ふるまい（ひとつずつ切り替える）
@@ -151,10 +151,11 @@ function createModel() {
  */
 const FUR_SHELLS = (() => {
   const v = new URLSearchParams(globalThis.location?.search ?? '').get('fur');
-  return v === null ? 8 : Math.max(0, Math.min(24, Number(v) | 0));
+  return v === null ? 14 : Math.max(0, Math.min(24, Number(v) | 0));
 })();
-const FUR_LENGTH = 0.010;    // 毛の長さ（m）。胸のえり巻きとお尻は長め、口先・耳・足先は短い
-const FUR_DENSITY = 480;     // 1m あたりの毛の升の数（2.1mm 間隔）
+const FUR_LENGTH = 0.012;    // 毛の長さ（m）。胸のえり巻きとお尻は長め、口先・耳・足先は短い
+const FUR_DENSITY = 760;     // 1m あたりの毛の升の数（1.3mm 間隔）
+const FUR_NEAR = 14;         // これより遠いと、毛の殻は描かない（見分けられない）
 function addFur(mesh) {
   if (!FUR_SHELLS || !mesh.isSkinnedMesh) return;
   for (let i = 1; i <= FUR_SHELLS; i++) {
@@ -170,11 +171,12 @@ function addFur(mesh) {
           // 毛の長さの倍率（座標は Y が上・+Z が前・原点は足元）
           float furMask(vec3 p) {
             float m = 1.0;
-            m *= mix(1.0, 0.3, smoothstep(0.33, 0.37, p.z));                                // 口先
-            m *= 1.0 - smoothstep(0.37, 0.39, p.y) * smoothstep(0.025, 0.035, abs(p.x));    // 耳（毛を付けない。内側の桃色がぶつぶつになる）
+            m *= mix(1.0, 0.3, smoothstep(0.300, 0.335, p.z));                                // 口先
+            m *= 1.0 - smoothstep(0.378, 0.396, p.y) * smoothstep(0.015, 0.028, abs(p.x)) * 0.72;    // 耳（短い毛。内側には付けない）
+            m *= smoothstep(0.010, 0.026, length(vec3(abs(p.x), p.yz) - vec3(0.0315, 0.3535, 0.3165)));                  // 目のまわり
             m *= mix(0.35, 1.0, smoothstep(0.03, 0.08, p.y));                               // 足先
-            m += 0.8 * clamp(1.0 - length((p - vec3(0.0, 0.23, 0.215)) / vec3(0.11, 0.10, 0.07)), 0.0, 1.0);   // 胸のえり巻き
-            m += 0.6 * clamp(1.0 - length((vec3(abs(p.x), p.yz) - vec3(0.05, 0.16, -0.27)) / vec3(0.08, 0.09, 0.07)), 0.0, 1.0);   // お尻
+            m += 0.8 * clamp(1.0 - length((p - vec3(0.0, 0.215, 0.205)) / vec3(0.11, 0.11, 0.08)), 0.0, 1.0);   // 胸のえり巻き
+            m += 0.6 * clamp(1.0 - length((vec3(abs(p.x), p.yz) - vec3(0.045, 0.16, -0.25)) / vec3(0.08, 0.10, 0.08)), 0.0, 1.0);   // お尻
             return m;
           }`)
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vec3 furN = objectNormal;')
@@ -184,12 +186,13 @@ function addFur(mesh) {
           vec3 fn = normalize(furN);
           // 背中・腰の上は短く、なでつけた毛（立てるととげとげに見える）
           float back = smoothstep(0.3, 0.8, fn.y) * smoothstep(0.17, 0.21, position.y) * (1.0 - smoothstep(0.24, 0.30, position.z));   // 首の付け根まで
-          vFurM *= mix(1.0, 0.6, back);
+          vFurM *= mix(1.0, 0.7, back);
+          if (position.y > 0.385) vFurM *= 1.0 - smoothstep(0.1, 0.4, fn.z);
           float furLen = ${FUR_LENGTH.toFixed(4)} * vFurM * uShell;
           // 毛は体に沿って後ろ・下へ寝かせる（毛先ほど大きく。根元の升はそのままなので、毛が傾く）
           vec3 comb = vec3(0.0, -0.45, -1.0);
           comb = comb - fn * dot(comb, fn);
-          transformed += fn * furLen * 0.75 + comb * furLen * uShell * mix(0.8, 1.6, back);`);
+          transformed += fn * furLen * 0.62 + comb * furLen * uShell * mix(1.25, 1.9, back);`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uShell;
@@ -202,12 +205,14 @@ function addFur(mesh) {
           vec3 fp = FUR_ROT * vFurP * ${FUR_DENSITY.toFixed(1)};
           fp += 0.9 * sin(fp.yzx * 0.37 + sin(fp.zxy * 0.23) * 2.0);
           vec3 cell = floor(fp);
-          float h = 0.55 + 0.45 * furHash(cell);                                            // この升の毛の長さ（0〜1）。そろえると輪郭がなめらか
+          // 毛の束：となりどうしの毛が寄って、少し長い束・短い束になる
+          float clump = furHash(floor(fp / 5.0) + 9.0);
+          float h = 0.42 + 0.34 * furHash(cell) + 0.24 * clump;                                            // この升の毛の長さ（0〜1）。そろえると輪郭がなめらか
           vec3 off = vec3(furHash(cell + 1.7), furHash(cell + 3.1), furHash(cell + 5.3)) - 0.5;
           float r = length(fract(fp) - 0.5 - off * 0.3);
           if (vFurM < 0.15 || uShell > h || r > 0.52 * (1.0 - 0.4 * uShell / h)) discard;   // 毛先は少しだけ細く（とがらせない）`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-          diffuseColor.rgb *= mix(0.72, 1.06, uShell);                                      // 根元は暗く、毛先は明るく`);
+          diffuseColor.rgb *= mix(0.76, 1.05, uShell) * (0.90 + 0.17 * furHash(floor(vFurP * vec3(520.0, 300.0, 150.0))));                                        // 根元は暗く、毛先は明るく`);
     };
     mat.customProgramCacheKey = () => 'corgi-fur';
     const s = new THREE.SkinnedMesh(mesh.geometry, mat);
@@ -234,8 +239,10 @@ async function loadRiggedModel(url) {
     if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; }
   });
   const furBody = [];
+  const shells = [];
   root.traverse((o) => { if (o.isSkinnedMesh && o.material?.name === 'CorgiFur') furBody.push(o); });
   for (const m of furBody) addFur(m);
+  root.traverse((o) => { if (/_fur\d+$/.test(o.name)) shells.push(o); });
   const need = ['hips', 'spine', 'neck', 'head', 'tail', 'earL', 'earR'];
   for (const leg of ['front', 'hind']) for (const s of ['L', 'R']) need.push(`${leg}Upper${s}`, `${leg}Lower${s}`, `${leg}Paw${s}`);
   for (const n of need) if (!bones[n]) throw new Error(`corgi.glb に骨 ${n} がありません`);
@@ -258,7 +265,7 @@ async function loadRiggedModel(url) {
     hip: bones[`${leg}Upper${s}`], lower: bones[`${leg}Lower${s}`], paw: bones[`${leg}Paw${s}`], front: leg === 'front', side: s === 'L' ? 1 : -1,
   }));
   return {
-    rigged: true, root: outer, bodyPivot, legs,
+    rigged: true, shells, root: outer, bodyPivot, legs,
     hips: bones.hips, spine: bones.spine, neck: bones.neck, head: bones.head, tail: bones.tail, ears: [bones.earL, bones.earR],
     tongue: root.getObjectByName('CorgiTongue'), mouth: root.getObjectByName('CorgiMouth'),
   };
@@ -580,6 +587,8 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
 
   /** Blender のモデル（骨入り）を動かす。考え方は下の animate と同じで、ひざ・足先・耳・腰も使う */
   function animateRigged(dt) {
+    const near = playerPosition().distanceTo(pos) < FUR_NEAR;
+    if (model.shells.length && model.shells[0].visible !== near) for (const s of model.shells) s.visible = near;
     const running = speed > 2.2;
     phase += (speed / (running ? 0.62 : 0.34)) * dt;      // 脚が短いので、歩幅を小さく・回転を速く
     const w = Math.PI * 2 * phase;
@@ -589,12 +598,12 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
     const sniff = pose === 'sniff' ? 1 : 0;
     const bob = Math.abs(Math.sin(w)) * (running ? 0.022 : 0.008) * amp;
     const bodyPitch = running ? Math.sin(w) * 0.10 * amp : 0;
-    // 座るときは、後ろ脚の付け根（高さ 0.16・z -0.17）を中心に体を起こす
-    const a = bodyPitch - sit * 0.6;
+    // 座るときは、後ろ脚の付け根（高さ 0.16・z -0.17）を中心に体を起こし、お尻を地面へ下ろす
+    const a = bodyPitch - sit * 0.42;
     const py = 0.16;
     const pz = -0.17;
     model.bodyPivot.rotation.x = a;
-    model.bodyPivot.position.set(0, py - (py * Math.cos(a) - pz * Math.sin(a)) + bob - lie * 0.075 - sit * 0.045, pz - (py * Math.sin(a) + pz * Math.cos(a)));
+    model.bodyPivot.position.set(0, py - (py * Math.cos(a) - pz * Math.sin(a)) + bob - lie * 0.096 - sit * 0.086, pz - (py * Math.sin(a) + pz * Math.cos(a)));
     model.legs.forEach((leg, i) => {
       // 歩く：対角の脚がいっしょ。走る：前の 2 本・後ろの 2 本がそろう（跳ねる）
       const off = running ? (leg.front ? 0 : Math.PI) : (i === 0 || i === 3 ? 0 : Math.PI);
@@ -605,13 +614,14 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
       let paw = 0;
       if (sit) {
         // 後ろ脚は前へたたみ、前脚は地面へまっすぐ（体を起こしたぶん戻す）
-        if (leg.front) { upper = -a; lower = 0; } else { upper = -1.2 - a; lower = 1.3; paw = -0.3; }
+        if (leg.front) { upper = -a; lower = 0; } else { upper = -1.2 - a; lower = 1.8; paw = -0.95; }
       } else if (lie) {
         // 前脚は前へ、後ろ脚は後ろへ投げ出す（コーギーの「へそ天」ならぬ「おしり開き」）
         // 足先は、脚を倒したぶん戻して、地面に沿わせる
-        if (leg.front) { upper = -1.35; lower = 0; paw = 1.15; } else { upper = 1.2; lower = 0.5; paw = 0.8; }
+        if (leg.front) { upper = -1.5; lower = 0; paw = 1.3; } else { upper = 1.2; lower = 0.4; paw = 0.9; }
       }
       leg.hip.rotation.x = upper;
+      leg.hip.position.y = sit && leg.front ? 0.038 : 0;   // 座ると肩が下がって、前足が地面に届く（骨の向きへ）
       leg.lower.rotation.x = lower;
       leg.paw.rotation.x = paw;
     });

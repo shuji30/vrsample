@@ -117,3 +117,19 @@
 前に試した靴（計算で作った `OP_Shoes`・`make_pump_onepiece2.py`、既製のパンプス `OP_PumpL`/`OP_PumpR`・`make_pump_asset_onepiece2.py`）は使っていません（隠してある）。
 
 - クレジット（CC BY 4.0）："Burgundy Mary Jane Shoes" by mangoon14 — https://sketchfab.com/3d-models/f76677f9923346ba960d4693d0a09fdc
+
+## 完成したモデルの後処理（2026-12-31）
+
+いまの `models/girl-onepiece2.vrm` は、控え `export/girl-onepiece2-before-fix.vrm` に、次の 4 つを順に掛けたもの。モデルを作り直したら、控えも新しくして流し直す。
+
+```
+python -I blender/girl-onepiece2/scripts/fix_vrm.py blender/girl-onepiece2/export/girl-onepiece2-before-fix.vrm fixed.vrm
+python -I blender/common/add_tongue.py fixed.vrm tongue.vrm
+python -I blender/common/slim_vrm.py tongue.vrm slim.vrm
+python -I blender/common/fix_eye_weights.py slim.vrm models/girl-onepiece2.vrm
+```
+
+- `fix_vrm.py`：歯を頭の骨だけに付ける（左右の目の骨にも付いていて、目線が動くと歯が口から突き出し、白い四角に見えた）、袖口をフリルの内側まで広げて重ねる、襟元と肩で服から出ていた肌を沈める、口を開けたときに上唇の上と口の横へ出ていたしわをのばす（広さは `REACH`）。
+- `slim_vrm.py`：見た目を変えずに容量を減らす（34.5MB → 18.1MB）。
+- `fix_eye_weights.py`：下まつ毛が目線といっしょに動かないよう、頭の骨へ移す。
+- `add_tongue.py`：舌・口の内張り・上の歯の高さ（下の `SHOW`）。

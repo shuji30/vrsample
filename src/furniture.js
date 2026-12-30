@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { ROOM } from './room.js';
 import { THEMES } from './themes.js';
 import { createRacket, createTennisBall } from './tennis.js';
+import { softBox } from './shapes.js';
+import { PALE_WOOD } from './roomdecor.js';
 
 /**
  * 室内の家具と小物。
@@ -164,6 +166,25 @@ function createBaseballTexture(size = 512) {
   return texture;
 }
 
+/** 本の表紙：背に題の帯。色は 1 冊ずつ付けるので、ここは明るさだけ */
+function bookTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#d8d8d8';
+  ctx.fillRect(0, 0, 32, 128);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 12, 32, 3);
+  ctx.fillRect(0, 108, 32, 3);
+  ctx.fillRect(11, 30, 10, 48);
+  ctx.fillStyle = '#9a9a9a';
+  for (let y = 33; y < 76; y += 7) ctx.fillRect(13, y, 6, 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** 額装した板を壁に掛ける。 */
 function framed(map, width, height, frameMaterial) {
   const group = new THREE.Group();
@@ -220,22 +241,22 @@ export function createFurniture(scene, tex, onSelectTheme) {
     roughness: 1, metalness: 1,
     normalScale: new THREE.Vector2(0.28, 0.28),
   });
-  const cloth = (size, color) => tex.material('linen', {
-    sizeX: size, sizeY: size,
+  const cloth = (color) => tex.material('linen', {
+    uvInMeters: true,
     color, roughness: 1,
     normalScale: new THREE.Vector2(0.45, 0.45),
   });
 
   const woodMaterial = wood(1.3);          // 幕板・小口など
   const tableTopMaterial = wood(1, { uvInMeters: true }); // 天板（平面投影）
-  const chairWood = wood(0.45);            // 椅子の座面・背もたれ
+  const chairWood = wood(1, { uvInMeters: true });            // 椅子・ソファの脚
   const steelMaterial = steel(0.4);        // テーブルの柱・台座
-  const steelThin = steel(0.12);           // 椅子の脚・ソファの脚・ランプの支柱
-  const linenMaterial = cloth(2.05, 0x9aa3a8);  // ソファ本体
-  const cushionMaterial = cloth(0.96, 0x9aa3a8);
-  const pillowMaterial = cloth(0.40, 0x9aa3a8);
+  const steelThin = steel(0.12);           // ランプの支柱
+  const linenMaterial = cloth(0xb5ab9b);  // ソファ本体
+  const cushionMaterial = cloth(0xbdb3a3);
+  const pillowMaterial = cloth(0x9aa3a8);
   const paintedMaterial = tex.material('walnut', {
-    sizeX: 1.5, sizeY: 1.5, color: 0xf2efe9, roughness: 0.6,
+    sizeX: 1.5, sizeY: 1.5, color: PALE_WOOD, roughness: 1,
     normalScale: new THREE.Vector2(0.08, 0.08),
   });
 
@@ -286,9 +307,15 @@ export function createFurniture(scene, tex, onSelectTheme) {
   }
 
   // --- 椅子 ---------------------------------------------------------------
-  const chairSeat = new RoundedBoxGeometry(0.44, 0.045, 0.42, 3, 0.015);
-  const chairBack = new RoundedBoxGeometry(0.42, 0.40, 0.038, 3, 0.014);
-  const chairLeg = new THREE.CylinderGeometry(0.017, 0.013, 0.44, 10);
+  // 座面はお尻の形に浅くくぼみ、背もたれは背中に沿って曲がる。脚は先細りの木で、少し外へ開く
+  const chairSeat = softBox(0.44, 0.045, 0.42, 0.016, 14, {
+    // 座る高さ（seats.js）は変えないよう、縁を少し上げてくぼみを見せる
+    shape: (p) => { if (p.y > 0) p.y += 0.010 * Math.min(1, (p.x / 0.22) ** 2 + (Math.max(0, -p.z) / 0.21) ** 2); p.x *= 1 + p.z * 0.16; },
+  });
+  const chairBack = softBox(0.42, 0.24, 0.026, 0.011, 14, { shape: (p) => { p.z += (p.x / 0.21) ** 2 * 0.045; } });
+  const chairPost = new THREE.CylinderGeometry(0.012, 0.014, 0.44, 10);
+  const chairLeg = new THREE.CylinderGeometry(0.019, 0.011, 0.45, 12);
+  const chairRail = softBox(0.34, 0.035, 0.018, 0.006, 8);
 
   for (const angle of [Math.PI * 0.18, Math.PI * 0.82, Math.PI * 1.5]) {
     const chair = new THREE.Group();
@@ -298,26 +325,24 @@ export function createFurniture(scene, tex, onSelectTheme) {
       TABLE.center.z + Math.cos(angle) * 0.96,
     );
     chair.rotation.y = angle + Math.PI;
-
-    const seat = new THREE.Mesh(chairSeat, chairWood);
-    seat.position.y = 0.45;
-    seat.castShadow = true;
-    seat.receiveShadow = true;
-    chair.add(seat);
-
-    const back = new THREE.Mesh(chairBack, chairWood);
+    const part = (geometry, x, y, z, rx = 0, rz = 0) => {
+      const m = new THREE.Mesh(geometry, chairWood);
+      m.position.set(x, y, z);
+      m.rotation.set(rx, 0, rz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      chair.add(m);
+    };
+    part(chairSeat, 0, 0.45, 0);
     // 背もたれは、上が後ろへ倒れる向き（+ にすると座る人のほうへ倒れて不自然だった）
-    back.position.set(0, 0.68, -0.20);
-    back.rotation.x = -0.10;
-    back.castShadow = true;
-    chair.add(back);
-
-    for (const [x, z] of [[-0.18, -0.16], [0.18, -0.16], [-0.18, 0.16], [0.18, 0.16]]) {
-      const leg = new THREE.Mesh(chairLeg, steelThin);
-      leg.position.set(x, 0.22, z);
-      leg.castShadow = true;
-      chair.add(leg);
+    part(chairBack, 0, 0.775, -0.235, -0.12);
+    for (const s of [-1, 1]) {
+      part(chairPost, s * 0.165, 0.645, -0.200, -0.12);
+      part(chairLeg, s * 0.185, 0.222, -0.175, 0.09, s * 0.07);
+      part(chairLeg, s * 0.185, 0.222, 0.165, -0.07, s * 0.07);
     }
+    part(chairRail, 0, 0.405, 0.150);
+    part(chairRail, 0, 0.405, -0.160);
 
     group.add(chair);
   }
@@ -327,49 +352,47 @@ export function createFurniture(scene, tex, onSelectTheme) {
   sofa.position.set(SOFA.center.x, 0, SOFA.center.z);
   sofa.rotation.y = SOFA.yaw;
 
-  const sofaBase = new THREE.Mesh(new RoundedBoxGeometry(2.05, 0.34, 0.88, 4, 0.05), linenMaterial);
-  sofaBase.position.y = 0.30;
-  sofaBase.castShadow = true;
-  sofaBase.receiveShadow = true;
-  sofa.add(sofaBase);
+  // 肘掛けは床の近くから立ち上がる。前は台の上に短い箱を載せていて、宙に浮いて見えた
+  const upholstery = (geometry, material, x, y, z, rx = 0) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.set(x, y, z);
+    m.rotation.x = rx;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    sofa.add(m);
+    return m;
+  };
+  upholstery(softBox(1.84, 0.33, 0.86, 0.03, 10), linenMaterial, 0, 0.305, 0);
+  upholstery(softBox(1.90, 0.66, 0.13, 0.045, 12, { puff: 0.012, axis: 'z' }), linenMaterial, 0, 0.62, -0.385, -0.10);
+  for (const x of [-0.98, 0.98]) upholstery(softBox(0.16, 0.63, 0.90, 0.055, 14, { puff: 0.014, axis: 'x' }), linenMaterial, x, 0.455, 0);
 
-  const sofaBack = new THREE.Mesh(new RoundedBoxGeometry(2.05, 0.60, 0.22, 4, 0.06), linenMaterial);
-  sofaBack.position.set(0, 0.68, -0.33);
-  sofaBack.rotation.x = -0.10;
-  sofaBack.castShadow = true;
-  sofa.add(sofaBack);
-
-  for (const x of [-0.98, 0.98]) {
-    const arm = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.30, 0.88, 4, 0.06), linenMaterial);
-    arm.position.set(x, 0.62, 0);
-    arm.castShadow = true;
-    sofa.add(arm);
-  }
-
-  // 座面クッション。わずかに間隔と沈み込みを変えると生活感が出る
+  // 座面クッション。わずかに間隔と沈み込みを変えると生活感が出る。まん中がいちばん高く（SOFA.top）、縁へ丸く下がる
   for (let i = 0; i < 2; i++) {
-    const cushion = new THREE.Mesh(new RoundedBoxGeometry(0.96, 0.15, 0.80, 4, 0.06), cushionMaterial);
-    cushion.position.set(SOFA.cushions[i], SOFA.top - 0.075 - i * 0.008, 0.02);
-    cushion.rotation.y = (i - 0.5) * 0.02;
-    cushion.castShadow = true;
-    cushion.receiveShadow = true;
-    sofa.add(cushion);
+    const cushion = upholstery(softBox(0.895, 0.16, 0.80, 0.05, 18, { puff: 0.022, wrinkle: 0.0025, seed: i }), cushionMaterial,
+      (i - 0.5) * 0.90, SOFA.top - 0.080 - i * 0.004, 0.035);
+    cushion.rotation.y = (i - 0.5) * 0.012;
+    // 背もたれのクッション。前の面は座る位置の決まり（ローカル z -0.22。character.js）から出さない
+    const back = upholstery(softBox(0.885, 0.42, 0.17, 0.06, 18, { puff: 0.045, axis: 'z', wrinkle: 0.003, seed: i + 5 }), cushionMaterial,
+      (i - 0.5) * 0.90, SOFA.top + 0.185, -0.315, -0.13);
+    back.rotation.z = (i - 0.5) * 0.02;
   }
 
   for (let i = 0; i < 2; i++) {
-    const pillow = new THREE.Mesh(new RoundedBoxGeometry(0.40, 0.40, 0.13, 4, 0.06), pillowMaterial.clone());
+    // 四隅へ向かって薄くなる、詰め物をした形
+    const pillow = new THREE.Mesh(softBox(0.42, 0.42, 0.15, 0.03, 18, { pillow: true, wrinkle: 0.003, seed: i + 9 }), pillowMaterial.clone());
     pillow.material.color.setHex(i === 0 ? 0xb96a4f : 0x4c6473);
     // 背もたれに後ろへもたせかけ、下は座面クッションの上に乗せる。前へ倒れた向きで低く置いていたので、
     // 背もたれと座面にめり込んでいた
-    pillow.position.set(-0.68 + i * 1.36, SOFA.top + 0.215, -0.15);
-    pillow.rotation.set(-0.22, (i - 0.5) * 0.4, (i - 0.5) * 0.25);
+    // 肘掛けとの隅に斜めに立てかける（まっすぐ置くと、深く座った人の腰に食い込んだ）
+    pillow.position.set(-0.765 + i * 1.53, SOFA.top + 0.19, -0.115);
+    pillow.rotation.set(-0.24, (0.5 - i) * 2.1, (i - 0.5) * 0.16, 'YXZ');
     pillow.castShadow = true;
     sofa.add(pillow);
   }
 
   for (const [x, z] of [[-0.9, -0.34], [0.9, -0.34], [-0.9, 0.34], [0.9, 0.34]]) {
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.016, 0.14, 8), steelThin);
-    foot.position.set(x, 0.07, z);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.016, 0.15, 12), chairWood);
+    foot.position.set(x, 0.073, z);
     sofa.add(foot);
   }
 
@@ -378,6 +401,8 @@ export function createFurniture(scene, tex, onSelectTheme) {
   // --- 本棚 ---------------------------------------------------------------
   const shelf = new THREE.Group();
   shelf.position.set(-1.75, 0, ROOM.maxZ - 0.17);
+  // 開いているほうを部屋へ向ける（前は裏板が部屋の側にあり、本は棚の上のしか見えなかった）
+  shelf.rotation.y = Math.PI;
 
   const SHELF_W = 1.5;
   const SHELF_H = 1.85;
@@ -397,7 +422,9 @@ export function createFurniture(scene, tex, onSelectTheme) {
   backPanel.receiveShadow = true;
   shelf.add(backPanel);
 
-  const bookColors = [0x7a3b34, 0x2f4a5c, 0x6a6350, 0x8a6a3a, 0x3d5a45, 0x4a3a52, 0xa8a094];
+  const bookColors = [0x8a4238, 0x2f4a5c, 0x7d7560, 0xb08a4a, 0x3d5a45, 0x5a4560, 0xc9c0b0, 0x233240, 0xd6cdb8];
+  /** 本を並べない所（[左端, 幅]）。飾りを置く。いちばん上の板は本を置かず、鉢を置く（roomdecor.js） */
+  const gaps = [[0.36, 0.34], [-0.70, 0.36], [0.18, 0.30], [-0.36, 0.34]];
   const boardGeometry = new THREE.BoxGeometry(SHELF_W, 0.026, SHELF_D);
   const books = [];
 
@@ -410,9 +437,12 @@ export function createFurniture(scene, tex, onSelectTheme) {
     shelf.add(board);
 
     // 本。高さと厚みと傾きを散らして「詰まっている」感じにする
+    if (level === 4) continue;
+    const [gapX, gapW] = gaps[level];
     let x = -SHELF_W / 2 + 0.05;
     let index = level * 7;
-    while (x < SHELF_W / 2 - 0.10) {
+    while (x < SHELF_W / 2 - 0.07) {
+      if (x > gapX - 0.05 && x < gapX + gapW) { x = gapX + gapW; continue; }
       const thickness = 0.018 + ((index * 37) % 5) * 0.009;
       const height = 0.20 + ((index * 53) % 7) * 0.014;
       const lean = ((index * 29) % 11) === 0 ? 0.16 : 0;
@@ -420,7 +450,8 @@ export function createFurniture(scene, tex, onSelectTheme) {
         x: x + thickness / 2,
         y: y + 0.013 + height / 2,
         thickness, height, lean,
-        color: bookColors[index % bookColors.length],
+        depth: SHELF_D * (0.60 + ((index * 41) % 9) * 0.02),
+        color: bookColors[(index * 5 + level * 3) % bookColors.length],
       });
       x += thickness + 0.003 + lean * 0.1;
       index++;
@@ -431,7 +462,7 @@ export function createFurniture(scene, tex, onSelectTheme) {
   // 色は setColorAt で 1 冊ずつ変えられるので、見た目は失われない。
   const bookMesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ map: bookTexture(), roughness: 0.78, metalness: 0 }),
     books.length,
   );
   bookMesh.castShadow = true;
@@ -446,9 +477,9 @@ export function createFurniture(scene, tex, onSelectTheme) {
     const color = new THREE.Color();
 
     books.forEach((book, i) => {
-      position.set(book.x, book.y, 0.01);
+      position.set(book.x, book.y, 0.118 - book.depth / 2);
       quaternion.setFromAxisAngle(axis, book.lean);
-      scale.set(book.thickness, book.height, SHELF_D * 0.72);
+      scale.set(book.thickness, book.height, book.depth);
       bookMesh.setMatrixAt(i, matrix.compose(position, quaternion, scale));
       bookMesh.setColorAt(i, color.setHex(book.color));
     });
@@ -457,6 +488,30 @@ export function createFurniture(scene, tex, onSelectTheme) {
   }
 
   shelf.add(bookMesh);
+
+  // 棚の飾り：花びん・木の箱・陶器の玉・写真立て
+  {
+    const levelY = (level) => 0.06 + level * ((SHELF_H - 0.12) / 4) + 0.013;
+    const put = (geometry, material, x, y, z) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      shelf.add(m);
+      return m;
+    };
+    const lathe = (list) => new THREE.LatheGeometry(list.map(([a, b]) => new THREE.Vector2(a, b)), 32);
+    const glazed = (color, roughness = 0.35) => new THREE.MeshStandardMaterial({ color, roughness });
+    put(softBox(0.27, 0.15, 0.20, 0.008, 6), chairWood, gaps[0][0] + 0.17, levelY(0) + 0.075, 0);
+    put(lathe([[0, 0], [0.045, 0], [0.075, 0.05], [0.078, 0.10], [0.05, 0.17], [0.026, 0.21], [0.028, 0.25], [0.034, 0.262], [0.022, 0.25]]), glazed(0x4f7277), gaps[1][0] + 0.12, levelY(1), 0.02);
+    put(lathe([[0, 0], [0.03, 0], [0.055, 0.03], [0.05, 0.075], [0.03, 0.10], [0.024, 0.10]]), glazed(0xe4dccd, 0.6), gaps[1][0] + 0.26, levelY(1), 0.05);
+    for (const [dx, r, color] of [[0.08, 0.055, 0xcbb489], [0.20, 0.042, 0xb5644a]]) put(new THREE.SphereGeometry(r, 28, 20), glazed(color, 0.55), gaps[2][0] + dx, levelY(2) + r, 0.03);
+    put(lathe([[0, 0], [0.06, 0], [0.066, 0.006], [0.066, 0.18], [0.060, 0.185], [0.058, 0.02]]), glazed(0xd9cfbd, 0.5), gaps[3][0] + 0.10, levelY(3), 0.02);
+    for (const [dx, tilt] of [[0.08, -0.10], [0.10, 0.05], [0.12, 0.13]]) {
+      const reed = put(new THREE.CylinderGeometry(0.0022, 0.0022, 0.30, 5), glazed(0x9b7a4a, 0.9), gaps[3][0] + dx, levelY(3) + 0.17, 0.02);
+      reed.rotation.z = -tilt;
+    }
+  }
 
   group.add(shelf);
 

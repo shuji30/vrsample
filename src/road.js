@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pavement } from './pavement.js';
 import { SEA_LEVEL, hillHeight } from './hill.js';
 import { routeCurve } from './cruiser.js';
 import {
@@ -29,12 +30,7 @@ function roadTexture(lanes) {
   const x = c.getContext('2d');
   x.fillStyle = '#44474d';
   x.fillRect(0, 0, 256, 256);
-  // 細かいざらつき
-  for (let i = 0; i < 1400; i++) {
-    const g = 60 + Math.floor(Math.random() * 30);
-    x.fillStyle = `rgb(${g},${g + 2},${g + 6})`;
-    x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
+  // つぶ・むらは pavement.js のシェーダーが付ける（この絵の 1 画素は 5cm もあり、ここに描くとぼけた斑点になる）
   x.fillStyle = '#f2f2ee';
   x.fillRect(8, 0, 5, 256);
   x.fillRect(243, 0, 5, 256);
@@ -174,8 +170,8 @@ function makeGarage() {
 export function createRoad() {
   const group = new THREE.Group();
   group.name = 'road';
-  const accessMat = new THREE.MeshStandardMaterial({ map: roadTexture(2), roughness: 0.9 });
-  const hwyMat = new THREE.MeshStandardMaterial({ map: roadTexture(4), roughness: 0.9 });
+  const accessMat = pavement(new THREE.MeshStandardMaterial({ map: roadTexture(2), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
+  const hwyMat = pavement(new THREE.MeshStandardMaterial({ map: roadTexture(4), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
   const halfA = (i) => accessHalf(i);
   group.add(ribbon(accessPts, accessTan, halfA, false, accessMat, 0.03));
   group.add(ribbon(loopPts, loopTan, () => HWY_HALF, true, hwyMat, 0.02));
@@ -312,7 +308,7 @@ export function createRoad() {
     }
   }
   // 案内の標識（緑の板）：取り付け道路の丘の縁と、高速道路の合流の手前（北から・南から）
-  const signMat = (lines) => new THREE.MeshBasicMaterial({ map: signTexture(lines), side: THREE.DoubleSide });
+  const signMat = (lines) => new THREE.MeshBasicMaterial({ map: signTexture(lines) });
   const post = new THREE.MeshStandardMaterial({ color: 0x8b8f96, roughness: 0.5, metalness: 0.5 });
   const gantry = (x, z, yaw, lines, span, h = 5.6) => {
     const s = new THREE.Group();
@@ -329,6 +325,11 @@ export function createRoad() {
     const board = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), signMat(lines));
     board.position.set(0, h - 1.0, 0.15);
     s.add(board);
+    // 裏は無地の金属の板（両面に描くと、裏から鏡文字が見える）
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), post);
+    back.position.set(0, h - 1.0, 0.13);
+    back.rotation.y = Math.PI;
+    s.add(back);
     group.add(s);
     return s;
   };

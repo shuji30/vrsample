@@ -29,6 +29,12 @@ const STEP = (Math.PI * 2) / FERRIS.gondolas;
 // 向かい合わせだが、少し斜めにずらす（真正面だと膝と膝がぶつかる。ゴンドラの奥行きは 1.5m）
 const SEAT = { playerX: -0.28, girlX: 0.28, z: 0.42, girlZ: -0.42, top: 0.45 };
 
+/** 乗り場の板。上に立つ人・犬は、この高さに乗る（ふちの手前 25cm から、なだらかに） */
+const DECK = { x: 2.7, w: 3.4, d: 3.2, h: 0.07 };
+export function ferrisDeckY(x, z) {
+  const out = Math.max(Math.abs(x - FERRIS.x - DECK.x) - DECK.w / 2, Math.abs(z - FERRIS.z) - DECK.d / 2);
+  return DECK.h * THREE.MathUtils.clamp(1 - out / 0.25, 0, 1);
+}
 /** 歩けない所か（脚と、乗り場の手すり） */
 export function ferrisBlocks(x, z, margin = 0) {
   for (const dz of [-6.5, 6.5]) {
@@ -69,6 +75,7 @@ function gondolaModel(color) {
   const door = shade(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.75, 0.8), white));
   door.position.set(W / 2 + 0.03, 0.375, 0);
   g.add(door);
+  door.userData.mover = true;   // 戸だけ単独で動く（merge.js でまとめない）
   g.userData.door = door;
   const glassBox = new THREE.Mesh(new THREE.BoxGeometry(W - 0.04, 1.2, D - 0.04), glass);
   glassBox.position.y = 1.35;
@@ -171,8 +178,8 @@ export function createFerrisWheel() {
   }
 
   // 乗り場（いちばん下のゴンドラの東側。低い床と手すり）
-  const deck = shade(new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.07, 3.2), new THREE.MeshStandardMaterial({ color: 0x9a7248, roughness: 0.85 })));
-  deck.position.set(2.7, 0.035, 0);   // ゴンドラ（東の壁 x 0.95）にかからない
+  const deck = shade(new THREE.Mesh(new THREE.BoxGeometry(DECK.w, DECK.h, DECK.d), new THREE.MeshStandardMaterial({ color: 0x9a7248, roughness: 0.85 })));
+  deck.position.set(DECK.x, DECK.h / 2, 0);   // ゴンドラ（東の壁 x 0.95）にかからない
   group.add(deck);
   const sign = (() => {
     const c = document.createElement('canvas');
@@ -327,7 +334,7 @@ export function createFerrisWheel() {
       camera.lookAt(p.x, p.y + 1, p.z - 2);
     },
     /** 降りる所（乗り場の上） */
-    side(out = new THREE.Vector3()) { return out.set(F.x + 2.6, 0, F.z + 0.4); },
+    side(out = new THREE.Vector3()) { return out.set(F.x + 2.6, DECK.h, F.z + 0.4); },
     /** 女の子の座る所（北のベンチの東）と向き（南。プレイヤーと向かい合う） */
     girlSeat(out = new THREE.Vector3()) {
       const g = gondolas[ride ? ride.index : lowest()].g;
@@ -336,7 +343,7 @@ export function createFerrisWheel() {
     },
     girlYaw() { return 0; },
     /** 女の子が乗り込む所（乗り場の、ゴンドラの戸の前） */
-    girlBoard(out = new THREE.Vector3()) { return out.set(F.x + 1.7, 0, F.z); },
+    girlBoard(out = new THREE.Vector3()) { return out.set(F.x + 1.7, DECK.h, F.z); },
     /** 女の子の床の高さ（ゴンドラの床） */
     girlFloorY() {
       const g = gondolas[ride ? ride.index : lowest()].g;

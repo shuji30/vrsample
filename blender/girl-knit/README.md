@@ -41,12 +41,26 @@ Blender を開かずに書き出すこともできる：
 
 ## 顔の手直し（2026-12-31）
 
-上の手順でできたモデルに、`scripts/reshape_face_knit.py` を掛けたものが、いまの `models/girl-knit.vrm` です。Blender は開かず、Python（numpy）だけで動きます。
+上の手順でできたモデルに、`scripts/reshape_face_knit.py` を掛けます（このあと、下の「鼻・まぶた・口の仕上げ」も掛けます）。Blender は開かず、Python（numpy）だけで動きます。
 `python blender/girl-knit/scripts/reshape_face_knit.py blender/girl-knit/export/girl-knit-before-face.vrm <出力.vrm>`
 
 - 元は必ず控え `export/girl-knit-before-face.vrm` を使う（直したものに掛け直すと、直しが 2 倍かかるので止まるようにしてある）。
 - 直した所：顔の輪郭・鼻・目の形（アーモンド形）・目元のしわ・上下のまつ毛・二重の線・舌と口の中・口を大きく開けたときのしわ・ほおに埋まっていた髪。
 - 値は、スクリプトの先頭の `C` にまとめてある。
+- 驚きの口の開きは設定の `gasp`、ウインクの閉じた線の高さは `wink`（どちらも `reshape_face_knit.py`）。
 - まつ毛・二重の線・舌・口の中は、材質 `X_FaceParts`（つやなし、色は頂点に持つ）。材質は 5 つになる。
 - 目尻は、折れ込んだ元の肌の上に、なめらかな面をかぶせている（`outer_corner`。表情ごとに形を合わせる）。面を細かくしすぎると三角形が 5 万を超える。
 - 骨と表情の名前、体、服は変えていない。
+
+## 鼻・まぶた・口の仕上げ（2026-12-31）
+
+上のモデルに `refine_face.py` と `slim_vrm.py` を続けて掛けたものが、いまの `models/girl-knit.vrm`（11.6MB）です。`<途中.vrm>` は途中のファイルです。
+```
+python -I blender/common/refine_face.py knit blender/girl-knit/export/girl-knit-before-nose.vrm <途中.vrm>
+python -I blender/common/slim_vrm.py <途中.vrm> <出力.vrm>
+```
+
+- 元は必ず控え `export/girl-knit-before-nose.vrm`（`reshape_face_knit.py` まで済んだもの）を使う。二度掛けすると直しが 2 倍になる。
+- 直した所：横顔で出ていたまぶた、広く見えた額の横、鼻先・小鼻・鼻の穴、口角の外のしわ、唇の輪郭。
+- 値は `refine_face.py` の先頭の `K` にまとめてある。
+- `fix_eye_weights.py` は、この子には使わない（目玉がまつ毛と同じ材質 `X_EyeLash_M` に入っていて、目が動かなくなる）。

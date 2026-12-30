@@ -78,6 +78,8 @@ const CONTACT = { reach: 1.12, lose: 1.3, far: 9, hold: [2.4, 2.0], rest: [15, 1
   speak: 0.3, gap: 8 };
 /** 目玉の動く範囲（度）。横・上・下。人の目は、上より下へ大きく動く */
 const EYE_RANGE = { horizontal: 23, up: 13, down: 24 };
+/** アニメ調（MToon）のモデルの範囲。瞳が目の骨から遠く、同じ角度でも大きくずれるので、作者の設定と同じくらいに抑える（広げると、瞳がまぶたに隠れて白目になる） */
+const EYE_RANGE_ANIME = { horizontal: 10, up: 8, down: 10 };
 /** 下を見たとき、上まぶたが目玉についていく量（まばたきの割合）。目玉だけ下がると、正面を見たままに見える。from 度までは動かさない */
 const LID = { from: 8, amount: 0.38 };
 export const lidFollow = (pitch) => LID.amount * smoothstep(LID.from, EYE_RANGE.down, pitch);
@@ -1161,11 +1163,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   function calibrateEyes(model) {
     const lookAt = model.lookAt;
     if (!lookAt?.applier) return;
+    let range = EYE_RANGE;
+    model.scene.traverse((o) => { if ([o.material].flat().some((m) => m?.isMToonMaterial)) range = EYE_RANGE_ANIME; });
     for (const name of ['rangeMapHorizontalInner', 'rangeMapHorizontalOuter', 'rangeMapVerticalDown', 'rangeMapVerticalUp']) {
       const map = lookAt.applier[name];
       if (map && lookAt.applier.constructor.type === 'bone') {
         // three-vrm は、下向き（pitch が正）のとき VerticalUp のほうを使う
-        map.inputMaxValue = map.outputScale = /Horizontal/.test(name) ? EYE_RANGE.horizontal : name === 'rangeMapVerticalUp' ? EYE_RANGE.down : EYE_RANGE.up;
+        map.inputMaxValue = map.outputScale = /Horizontal/.test(name) ? range.horizontal : name === 'rangeMapVerticalUp' ? range.down : range.up;
       }
     }
     const [head, left, right] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid?.getNormalizedBoneNode(n));

@@ -151,9 +151,9 @@ function splitAt(g, height, cut) {
 
 /**
  * 遊具 root の、playMaterials の素材を使った部品を仕上げる（実寸の UV と、根もとの汚れ）。
- * root の原点が地面の高さ。組み立て終わってから 1 回呼ぶ
+ * root の原点が地面の高さ。組み立て終わってから 1 回呼ぶ。dirt は汚れの強さ（水の上の桟橋などは弱める）
  */
-export function dressPlay(root) {
+export function dressPlay(root, { dirt = 1 } = {}) {
   root.updateWorldMatrix(true, true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const m = new THREE.Matrix4();
@@ -179,7 +179,7 @@ export function dressPlay(root) {
     for (const cut of [DIRT_TOP * 0.35, DIRT_TOP]) if (low < cut && high > cut) g = splitAt(g, height, cut);
     const color = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < color.length / 3; i++) {
-      const k = Math.pow(Math.max(0, Math.min(1, 1 - height(i) / DIRT_TOP)), 1.4) * 0.75;
+      const k = Math.pow(Math.max(0, Math.min(1, 1 - height(i) / DIRT_TOP)), 1.4) * 0.75 * dirt;
       color[i * 3] = 1 + (DIRT.r - 1) * k; color[i * 3 + 1] = 1 + (DIRT.g - 1) * k; color[i * 3 + 2] = 1 + (DIRT.b - 1) * k;
     }
     g.setAttribute('color', new THREE.BufferAttribute(color, 3));
@@ -187,6 +187,40 @@ export function dressPlay(root) {
     o.geometry = g;
   });
   return root;
+}
+
+/** 板の色の濃淡 3 種（1 枚ごとに色が違って見える。絵は共有なので 1 つにまとまる） */
+export function plankTones(tex, tones) {
+  const { timber } = playMaterials(tex);
+  return tones.map((hex) => { const m = timber.clone(); m.color.setHex(hex); m.normalScale.setScalar(0.3); return m; });   // 広い板壁では、夕方の低い光で凹凸が荒く見えるので弱める
+}
+
+/**
+ * 板を並べた面。中心 (x, y, z)、size = [幅 x, 高さ y, 奥行 z]。row = 板を並べる向きの軸、pitch = 板の幅。
+ * すき間から向こうが見えないよう、少し薄い芯を 1 枚入れる
+ */
+export function boards(tones, [x, y, z], size, row, pitch, core = tones[0]) {
+  const group = new THREE.Group();
+  const k = AXES.indexOf(row);
+  const thin = size.indexOf(Math.min(...size));
+  const n = Math.max(1, Math.round(size[k] / pitch));
+  const step = size[k] / n;
+  const add = (dims, offset, material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...dims), material);
+    mesh.position.set(x, y, z);
+    mesh.position[row] += offset;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  const inner = size.map((v, i) => (i === thin ? v * 0.6 : v - 0.01));
+  add(inner, 0, core);
+  for (let i = 0; i < n; i++) {
+    const dims = [...size];
+    dims[k] = step - 0.007;
+    add(dims, (i + 0.5) * step - size[k] / 2, tones[(i * 7 + (i >> 2)) % tones.length]);
+  }
+  return group.children.slice();
 }
 
 /** 砂場の面。ふちを少しうねらせ、外へ向かって土の色になじませる */

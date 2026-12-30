@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { boards, dressPlay, plankTones } from './playground.js';
+import { createPondPlants } from './pondplants.js';
 
 /**
  * 庭の左の池と釣り。
@@ -159,7 +161,7 @@ function makeBobber() {
 }
 
 /** 池・石・睡蓮・桟橋・ベンチ */
-export function createPond() {
+export function createPond(tex) {
   const group = new THREE.Group();
   group.name = 'pond';
   // 水：縁の浅い所は底の土が透け、真ん中ほど深い色に、なめらかに変わる
@@ -215,21 +217,13 @@ export function createPond() {
   });
   stones.computeBoundingSphere();
   group.add(stones);
-  // 睡蓮の葉
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x4f8f3a, roughness: 0.6, side: THREE.DoubleSide });
-  for (const [x, z, r] of [[-27.4, -13.4, 0.35], [-27.9, -12.6, 0.28], [-21.6, -14.0, 0.32], [-22.3, -14.6, 0.24], [-26.2, -15.0, 0.3], [-21.0, -11.2, 0.26]]) {
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(r, 16, 0.3, Math.PI * 2 - 0.6), padMat);
-    pad.rotation.x = -Math.PI / 2;
-    pad.position.set(x, WATER_Y + 0.006, z);
-    group.add(pad);
-  }
+  // 睡蓮とガマ
+  group.add(createPondPlants(POND, WATER_Y));
   // 桟橋とベンチ
-  const wood = new THREE.MeshStandardMaterial({ color: 0x9a7248, roughness: 0.85 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(DECK.maxX - DECK.minX, 0.08, DECK.maxZ - DECK.minZ), wood);
-  deck.position.set((DECK.minX + DECK.maxX) / 2, 0.02, (DECK.minZ + DECK.maxZ) / 2);
-  deck.castShadow = true;
-  deck.receiveShadow = true;
-  group.add(deck);
+  const tones = plankTones(tex, [0xffffff, 0xe2dcd2, 0xcfc4b4]);
+  const wood = tones[0];
+  // 床は、横に渡した板（上面は 6cm）
+  group.add(...boards(tones, [(DECK.minX + DECK.maxX) / 2, 0.02, (DECK.minZ + DECK.maxZ) / 2], [DECK.maxX - DECK.minX, 0.08, DECK.maxZ - DECK.minZ], 'z', 0.145));
   for (const x of [DECK.minX + 0.1, DECK.maxX - 0.1]) {
     for (const z of [DECK.minZ + 0.1, DECK.minZ + 1.5]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), wood);
@@ -260,6 +254,7 @@ export function createPond() {
     leg.position.set(BENCH.x + side, 0.06 + (BENCH.top - 0.06) / 2, BENCH.z);
     group.add(leg);
   }
+  dressPlay(group, { dirt: 0.3 });
   return group;
 }
 

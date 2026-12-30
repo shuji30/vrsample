@@ -345,7 +345,7 @@ export function createWorld(renderer, scene, {
   }
 
   // 庭の左の池と釣り。プレイヤーが桟橋のベンチの右に座ると、女の子が左に座って一緒に釣る
-  scene.add(createPond());
+  scene.add(createPond(tex));
   let fishingGame = null;
   const fishing = createFishing({
     scene,
@@ -592,13 +592,22 @@ export function createWorld(renderer, scene, {
     };
   }
   // 水の中の見え方：霧を青緑に濃く（見通し 30m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
-  const WATER = 0x1d6f8c;
+  // 時間帯ごとの、水の色・水面の色・差しこむ光の強さ（夜は、月明かりだけの暗い青）
+  const WATER_LOOK = {
+    day: { water: 0x1d6f8c, surface: 0xffffff, light: 1 },
+    sunset: { water: 0x2b5a72, surface: 0xf0b9a0, light: 0.6 },
+    night: { water: 0x0a2b47, surface: 0x2c4f78, light: 0.2 },
+  };
   let savedBackground = null;
   diver.onUnderwater = (on) => {
     reefFish.group.visible = on;
     if (!on) { scene.background = savedBackground; lighting?.setTheme(themeKey); return; }
     // 背景も水の色に（何も描かれない所が黒く見えないように）
     savedBackground = scene.background;
+    const look = WATER_LOOK[themeKey] ?? WATER_LOOK.day;
+    const WATER = look.water;
+    diver.setSurface(look.surface);
+    reef.setLight(look.light);
     scene.background = new THREE.Color(WATER);
     if (scene.fog) { scene.fog.color.setHex(WATER); scene.fog.near = 1; scene.fog.far = 32; }
     const u = park.skyUniforms;
@@ -791,7 +800,7 @@ export function createWorld(renderer, scene, {
   };
 
   // 池の奥の厩と馬場。馬に乗ると、はじめは女の子が引き馬で 1 周、そのあとは自分で乗る
-  const stable = createStable();
+  const stable = createStable(tex);
   scene.add(stable.group);
   let horseGame = null;
   let horseRidden = false;

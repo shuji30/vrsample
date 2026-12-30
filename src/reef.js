@@ -541,6 +541,8 @@ export function createReef() {
   return {
     group,
     update,
+    /** 上から差す光の強さ（昼 1）。光の筋と、砂の上の光の網 */
+    setLight(k) { rayMat.opacity = 0.16 * k; for (const m of causticMats) m.opacity = 0.12 * k; },
     heads,
     /** イソギンチャクの場所（クマノミの家）。y は触手の上のあたり */
     anemones: anemones.map((a) => new THREE.Vector3(a.x, a.y + 0.25 * a.s, a.z)),

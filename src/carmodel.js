@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VERSION } from './version.js';
+import { mergeShadows } from './merge.js';
 
 /**
  * 車の見た目を、配布されている 3D モデル（GLB）と入れ替える。gt3.js の createGT3Model がコードで組んだ模型を作り、
@@ -122,6 +123,9 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
   for (const o of shell) o.visible = false;
   for (const o of model.steering.children) if (o !== model.dash) o.visible = false;
   model.mirrorFrame.visible = false;
+
+  // 影は、一緒に動く部分ごとに 1 つの形で落とす（部品ごとだと、1 台で 100 回以上描く）
+  for (const o of [body, steer, ...wheels, ...calipers]) if (o) mergeShadows(o, { key: `${spec.url}:${o.name}` });
 
   // 車体（揺れる body の下へ）
   body.position.z += spec.shiftZ;

@@ -65,3 +65,16 @@
 
 - 掛ける順番：`skirt_sway.py` → `hair_sway.py`
 - 控え：`export/girl-onepiece-before-skirtsway.vrm`（髪の直しだけ入ったもの）
+
+## 軽くする（2026-12-31）
+
+ほかの直しをすべて掛けたあと、最後に掛ける。素材 19 → 5、三角形 160,442 → 61,756、16.6MB → 9.8MB。
+
+```
+blender -b --factory-startup -P blender/common/light_merge.py -- <元.vrm> merged.vrm     # 素材とメッシュをまとめる
+node blender/common/light_simplify.mjs merged.vrm simp.vrm                               # 三角形を間引く
+python -I blender/common/slim_vrm.py simp.vrm models/girl-onepiece.vrm                   # 容量を減らす
+```
+
+- 控え：`export/girl-onepiece-before-light.vrm`。**直しは必ずこの控えに掛け、そのあと軽くし直す**（軽くしたモデルは、`X_Skirt` などの部品の名前が残っていない）
+- 三角形は目安の 5 万まで減らさない。髪を 2.5 万より減らすと、後頭部がまだらになり、顔の横の毛束に白い筋が出る。唇を間引くと、下の歯が唇からのぞく

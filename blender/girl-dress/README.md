@@ -1,7 +1,7 @@
 # ドレスコーデ（6 人目の女の子）
 
 深い紫のカシュクールのミニドレス、レースの袖、波打つダークブラウンのロング、紫の花の髪飾り、金のネックレス。
-土台は完成済みの `models/girl-onepiece.vrm`（黒い花柄の子）。特定の人には似せていない。
+土台は、軽くする前の黒い花柄の子（`blender/girl-onepiece/export/girl-onepiece-before-light.vrm`。いまの `models/girl-onepiece.vrm` は部品をまとめてあるので、土台には使えない）。特定の人には似せていない。
 
 ## 作り直し方
 

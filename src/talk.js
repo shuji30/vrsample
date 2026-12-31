@@ -6,9 +6,9 @@ import { girlName, givenGirlName, girlNameSpoken } from './girlname.js';
  *
  * - 話題を 3 つ出す（その場所・夜かどうかに合うもの。さっき話したものは出さない）。選ぶとプレイヤーの言葉が出て、
  *   女の子が答える（声と吹き出し。台詞は voice.js の LINES の talk*）
- * - ときどき（2 回に 1 回くらい）女の子のほうから聞いてくる。答えを 3 つから選ぶと、女の子が返事をする
+ * - ときどき女の子のほうから聞いてくる（よく聞く子と、ひかえめな子がいる。girlpersonality.js の chat）。答えを 3 つから選ぶと、女の子が返事をする
  * - 4 つめはいつも「そろそろいこうか」（立つ。E と同じ）
- * - 選ばずに 30 秒たつと、女の子がひとりごとを言う（その場所の台詞）
+ * - 選ばずにしばらく（子によって 18〜45 秒）たつと、女の子がひとりごとを言う（その場所の台詞）
  *
  * 選び方：PC は 1〜4 キーか、画面の下の札をクリック。パッドは十字キーの左・下・右で 1〜3。
  * VR は目の前の札をレーザーで指してトリガー（座っているあいだも、この札だけは指せる）。
@@ -44,7 +44,7 @@ const ASKS = [
 ];
 const LEAVE = 'そろそろいこうか（立つ）';
 
-export function createTalk({ voice = null, body = null, interactables = null }) {
+export function createTalk({ voice = null, body = null, interactables = null, chat = { ask: 0.45, idle: 30 } }) {
   let picks = interactables;
   let active = false;
   let where = 'house';
@@ -153,7 +153,7 @@ export function createTalk({ voice = null, body = null, interactables = null }) 
     said = '';
     asking = null;
     const asks = ASKS.filter((a) => !recent.includes(a.id));
-    if (turns >= 1 && asks.length && Math.random() < 0.45) {
+    if (turns >= 1 && asks.length && Math.random() < chat.ask) {
       asking = asks[Math.floor(Math.random() * asks.length)];
       recent.push(asking.id);
       voice?.say(asking.key);
@@ -208,7 +208,7 @@ export function createTalk({ voice = null, body = null, interactables = null }) 
       if (waitFor <= 0 && (!voice?.speaking || waitFor < -8)) offer();
     } else if (phase === 'choose') {
       idleFor += dt;
-      if (idleFor > 30) {
+      if (idleFor > chat.idle) {
         idleFor = 0;
         voice?.say(where === 'beach' ? 'talkIdleBeach' : 'talkIdle');
       }

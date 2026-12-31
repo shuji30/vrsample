@@ -12,6 +12,7 @@ import { createDebugPanel } from './debug.js';
 import { createMusic } from './music.js';
 import { givenGirlName, givenGirlNameYomi, setGirlName, girlNameSpoken } from './girlname.js';
 import { GIRL_MODELS, girlModelId, girlModelUrl, setGirlModel } from './girlchoice.js';
+import { girlPersonality } from './girlpersonality.js';
 import { createTouchControls, isTouchDevice } from './touch.js';
 import * as mixer from './mixer.js';
 import { VERSION, RELEASED } from './version.js';
@@ -809,8 +810,10 @@ const talkEye = new THREE.Vector3();
     // 女の子の見た目：選び直したら覚えて、ページを読み込み直す（モデルは起動のときに 1 回だけ読むので）
     const modelEl = document.getElementById('girl-model');
     if (modelEl) {
-      for (const m of GIRL_MODELS) modelEl.add(new Option(m.label, m.id));
+      for (const m of GIRL_MODELS) modelEl.add(new Option(`${m.label}：${girlPersonality(m.id).name}`, m.id));
       modelEl.value = girlModelId();
+      const personalityEl = document.getElementById('girl-personality');
+      if (personalityEl) personalityEl.textContent = `性格：${girlPersonality().name}。${girlPersonality().about}（カートと GT3 の走り、せりふ、会話に出ます）`;
       // ?vrm= や ?girl=original で開いているあいだは、そちらが先に効く
       if (params.get('vrm') || params.get('girl') === 'original') modelEl.disabled = true;
       modelEl.addEventListener('change', () => {

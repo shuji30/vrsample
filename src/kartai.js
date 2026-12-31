@@ -7,12 +7,13 @@ import { KART_TRACK, TRACK_LENGTH, trackPoint, trackTangent } from './karttrack.
  *
  * ハンドル：コースの中心線の少し先（速いほど遠く）を狙う（ピュアパーシュート）。
  *   曲がりの内側へ少し寄せた線を走る（コーナーの手前で外、頂点で内）。
- * 速さ：14m 先までの曲がり具合を見て、曲がれる速さ（横の加速度がグリップの 8 割）に
+ * 速さ：14m 先までの曲がり具合を見て、曲がれる速さ（横の加速度が、限界 × attack まで）に
  *   ブレーキで間に合うように落とす。
  *
- * skill（0..1）で、出す速さ（最高速の何割か）と、曲がりで欲張る度合いを変える。
+ * skill（0..1）で、出す速さ（最高速の何割か）と、内側へ寄せる度合いを変える。
+ * attack（攻め具合）は、カーブでタイヤの限界の何割まで使うか。女の子ごとに違う（girlpersonality.js の GIRL_PERSONALITIES）。
  */
-export function createKartAI(kart, { skill = 0.85 } = {}) {
+export function createKartAI(kart, { skill = 0.85, attack = 0.68 } = {}) {
   const target = new THREE.Vector3();
   const tangentA = new THREE.Vector3();
   const tangentB = new THREE.Vector3();
@@ -80,26 +81,21 @@ export function createKartAI(kart, { skill = 0.85 } = {}) {
     const dist = Math.max(0.5, Math.hypot(dx, dz));
     const delta = Math.atan((2 * Math.sin(alpha) * KART.wheelBase) / dist);
     const perf = s.perf ?? { top: 1, grip: 1 };
-    const fullSpeed = KART.maxSpeed * perf.top;
-    const limit = KART.steerMax + (KART.steerMaxFast - KART.steerMax) * Math.min(1, speed / fullSpeed);
+    const limit = kart.aiLimit(speed);
     const steer = THREE.MathUtils.clamp(delta / limit, -1, 1);
 
     // --- 速さ：先の曲がりに間に合う速さ
     const top = KART.maxSpeed * perf.top * (0.72 + 0.26 * level) * (s.boost ?? 1);
-    const grip = KART.grip * perf.grip * (0.7 + 0.25 * level);
+    // 限界いっぱいまでは使わない（使うと、ヘアピンのたびに大きくお尻が流れる）
+    const grip = kart.cornerLimit(speed) * attack * (0.72 + 0.31 * level);
     let want = Math.min(top, speedCap);
     for (let d = 1; d <= 14; d += 1) {
       const kk = Math.abs(curvature(u + d / TRACK_LENGTH));
       if (kk < 1e-3) continue;
-      // 曲がれる速さ：横のグリップと、ハンドルの切れ角（速いほど切れない）の小さいほう
-      let corner = Math.sqrt(grip / kk);
-      const needed = Math.atan(kk * KART.wheelBase) * 1.1;
-      if (needed >= KART.steerMax) corner = Math.min(corner, 1.5);
-      else if (needed > KART.steerMaxFast) {
-        corner = Math.min(corner, ((KART.steerMax - needed) / (KART.steerMax - KART.steerMaxFast)) * fullSpeed);
-      }
-      // その曲がりまでにブレーキで落とせる速さ（v² = v0² + 2ad）
-      want = Math.min(want, Math.sqrt(corner * corner + 2 * KART.brake * 0.7 * d));
+      // 曲がれる速さ
+      const corner = Math.sqrt(grip / kk);
+      // その曲がりまでにブレーキで落とせる速さ（v² = v0² + 2ad）。曲がりながらでも足りるよう、力の半分で見積もる
+      want = Math.min(want, Math.sqrt(corner * corner + 2 * KART.brake * 0.5 * d));
     }
     // すぐ前に相手がいて、横へ出きれていないあいだは、相手の速さまで待つ
     // （止まっている相手のうしろで待つと、いつまでも抜けないので、相手が走っているときだけ）
@@ -111,7 +107,7 @@ export function createKartAI(kart, { skill = 0.85 } = {}) {
     let throttle = THREE.MathUtils.clamp((want - speed) * 1.2 + 0.2, 0, 1);
     let brake = speed > want + 0.4 ? THREE.MathUtils.clamp((speed - want) * 0.8, 0, 1) : 0;
     if (brake > 0) throttle = 0;
-    return { steer, throttle, brake };
+    return { steer, throttle, brake, kind: 'ai' };
   }
 
   return {

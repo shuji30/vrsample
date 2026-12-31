@@ -11,22 +11,23 @@ import { TRACK_LENGTH, groundHeight, trackPoint } from './karttrack.js';
  * すると、カートを止めて降り、キャッチボールへ体を返す。
  *
  * 乗り込み：カートの左に立ち、座りながら座席へ滑り込む（0.7 秒）。座っているあいだは
- * カート用の座り方（腰を起こし、膝をハンドルの下へくぐらせる）で、両手はハンドルの左右を握る
+ * カート用の座り方（背もたれに預け、膝を立ててハンドルの下に収める）で、両手はハンドルの左右を握る
  * （ハンドルが回ると手もいっしょに回る）。
  *
  * 2 台がぶつかったら、押し合って離す（円どうしの当たり）。
  */
 
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
-const SEAT_TOP = 0.2;
+/** 座席の上の面の高さ（models/kart.glb に合わせる。m） */
+const SEAT_TOP = 0.275;
 const GET_IN = 0.7;
 const WALK = 1.0;
 /** 2 台の当たりの半径（中心どうしがこれより近ければ押し合う） */
 const KART_RADIUS = 0.62;
 
-export function createKartGame({ character, kart, playerKart, clamp, voice = null, race = null }) {
+export function createKartGame({ character, kart, playerKart, clamp, voice = null, race = null, attack }) {
   const body = character.body;
-  const ai = createKartAI(kart, { skill: 0.8 });
+  const ai = createKartAI(kart, { skill: 0.8, attack });
   let state = 'off';
   let timer = 0;
   let path = [];

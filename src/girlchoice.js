@@ -22,12 +22,11 @@ export const GIRL_MODELS = [
   { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
   { id: 'swim', label: '水着コーデ', url: './models/girl-swim.vrm' },
   { id: 'street', label: 'ストリートコーデ', url: './models/girl-street.vrm' },
-  { id: 'classic', label: 'もとの女の子（試作・売り物には使えない）', url: './models/character.vrm' },
 ];
 /**
  * 既定はワンピースコーデ（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。
  * ニットコーデ（knit）は前の既定。一度外したが、顔と髪を作り直して選べるように戻した（2026-12-31）。既定はワンピースコーデのまま。
- * もとの女の子（VRoid で作ったもの）は「個人・非営利のみ」なので、既定にしない
+ * もとの女の子（VRoid で作ったもの。id は classic）は、選べないようにした（2026-12-31）。覚えていた人には既定の子が出る
  */
 export const DEFAULT_GIRL_MODEL = 'onepiece';
 const KEY = 'vrsample.girlModel';

@@ -11,10 +11,18 @@
    p = bpy.path.abspath("//scripts/make_blouse.py"); exec(compile(open(p, encoding="utf-8").read(), p, "exec"), {"__name__": "x"})
    ```
 3. VRM を `export/girl-blouse.vrm` に書き出す。
-4. 軽くして `models/` へ置く（約 41MB → 25MB）。数字は順に、骨格の 5 つの値（肩幅・なで肩・腕・ウエスト・脚）、頭身、表情のしわの濃さ。
+4. 画像を縮めて、軽くする前のモデル（控え）を作る（約 41MB → 25MB）。数字は順に、骨格の 5 つの値（肩幅・なで肩・腕・ウエスト・脚）、頭身、表情のしわの濃さ。
    ```
-   python -I blender/girl-dress/scripts/pack_vrm.py blender/girl-blouse/export/girl-blouse.vrm models/girl-blouse.vrm "Girl (blouse)" .014 .007 .15 .09 .08 7.5 .4
+   python -I blender/girl-dress/scripts/pack_vrm.py blender/girl-blouse/export/girl-blouse.vrm blender/girl-blouse/export/girl-blouse-before-light.vrm "Girl (blouse)" .014 .007 .15 .09 .08 7.5 .4
    ```
+5. 素材をまとめ、三角形を減らして `models/` へ置く（約 25MB → 7.4MB、三角形 30.2 万 → 6.6 万、素材 18 → 5）。`merged.vrm` と `simp.vrm` は途中の物なので、どこに置いてもよい。
+   ```
+   blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-blouse/export/girl-blouse-before-light.vrm merged.vrm
+   node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=3200 body=3500 root=2500
+   python -I blender/common/slim_vrm.py simp.vrm models/girl-blouse.vrm
+   ```
+
+`models/girl-blouse.vrm` は軽くした後の物なので、直接は直さない。直すときは控え（`export/girl-blouse-before-light.vrm`。`export/` はコミットに入らない）に掛けてから、手順 5 をやり直す。
 
 ## よく変える所（`make_blouse.py`）
 
@@ -45,4 +53,4 @@
 
 ## 残っている課題
 
-容量が約 25MB で、検査の目安（15MB）を超えている。三角形の数も目安（5 万）を超えている。
+三角形は 6.6 万で、目安（5 万）を少し超えている。これより減らすと髪と顔が崩れるので、手前で止めた。揺れ物とその当たり判定の数も目安を超えている。軽くした後の見え方は、VR では未確認。

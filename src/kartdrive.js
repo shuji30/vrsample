@@ -3,7 +3,7 @@ import { KART } from './kart.js';
 import { KART_TRACK } from './karttrack.js';
 import { BIKE } from './bike.js';
 import { BIKE_TRACK } from './biketrack.js';
-import { createWheelInput } from './wheel.js';
+import { createWheelInput, FULL_DEGREES } from './wheel.js';
 import { createWheelFFB } from './wheelffb.js';
 import { createFfbBridge } from './ffbbridge.js';
 import { createEngineSound, createSignalSound } from './audio.js';
@@ -443,7 +443,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
         out.brake = Math.max(...extras.map((i) => i.brake));
       }
       for (const extra of extras) {
-        if (Math.abs(extra.steer) > 0.05) { out.steer = extra.steer; out.angle = extra.steer * 90; }
+        if (Math.abs(extra.steer) > 0.05) { out.steer = extra.steer; out.angle = extra.steer * wheel.fullDegrees; }
       }
       if (xr?.hands) out.hands = true;
       return out;
@@ -549,8 +549,10 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   function update(dt) {
     // ハンコンのボタンに割り当てたキー（乗り降り・視点など）
     wheel.pollButtons();
+    // ハンドルをいっぱいまで回す角度は、乗り物ごと（GT3・Lexus は大きめ）
+    wheel.fullDegrees = (driving && vehicle?.wheelDegrees) || FULL_DEGREES;
     if (!driving) {
-      ffb.update(dt, { angle: 0, fullDegrees: 90, speed: 0, maxSpeed: KART.maxSpeed, onCurb: false, onGrass: false, rpm: 0, driving: false });
+      ffb.update(dt, { angle: 0, fullDegrees: FULL_DEGREES, speed: 0, maxSpeed: KART.maxSpeed, onCurb: false, onGrass: false, rpm: 0, driving: false });
       return;
     }
     const input = readInput(dt);
@@ -578,19 +580,22 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // 壁に当たって急に止まった
     const drop = before - vehicle.speed;
     if (drop > 1.2) ffb.bump(Math.min(1, drop / 5), -vehicle.state.steer || 1);
-    const onCurb = !vehicle.state.onGrass && Math.abs(vehicle.state.lateral) > track.width / 2 - 0.05;
+    // GT3 は、車輪が縁石に乗っているかを自分で見ている
+    const onCurb = vehicle.state.onCurb ?? (!vehicle.state.onGrass && Math.abs(vehicle.state.lateral) > track.width / 2 - 0.05);
     if (onCurb && !wasOnCurb) input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 120, strongMagnitude: 0.2, weakMagnitude: 0.5 }).catch?.(() => {});
     wasOnCurb = onCurb;
     // GT3 はエンジンの回転数をそのまま（ギアで上下する）
     const rpm = vehicle.rpm01 ?? Math.min(1, Math.abs(vehicle.speed) / spec.maxSpeed * 0.85 + input.throttle * 0.15);
     engine.update(rpm, input.throttle);
     ffb.update(dt, {
-      angle: input.kind === 'wheel' ? input.angle : input.steer * 90,
-      fullDegrees: wheel.config.fullDegrees,
+      angle: input.kind === 'wheel' ? input.angle : input.steer * wheel.fullDegrees,
+      fullDegrees: wheel.fullDegrees,
       speed: vehicle.speed,
       maxSpeed: spec.maxSpeed,
       onCurb,
       feel: vehicle.steerFeel ?? 1,
+      align: vehicle.steerTorque,
+      curb: vehicle.state.curb ?? 0,
       onGrass: vehicle.state.onGrass,
       rpm,
       driving: input.kind === 'wheel',

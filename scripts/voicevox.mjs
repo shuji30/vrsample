@@ -5,7 +5,7 @@
 //   node scripts/voicevox.mjs --samples   # 候補の声の見本を voices/samples/ に作る（聞き比べ用）
 //   node scripts/voicevox.mjs --speaker 8 # 台詞を全部作る（8 = 春日部つむぎ ノーマル）
 //
-// 台詞は src/voice.js の LINES（と VOICE_NUMBERS で数を入れたもの）。できたファイルは
+// 台詞は src/voice.js の LINES（と VOICE_NUMBERS で数を入れたもの）と、src/girlpersonality.js の own（女の子ごと）。できたファイルは
 // voices/voicevox/ に入り、manifest.json に「台詞 → ファイル・長さ・口の動き（拍ごとの母音と時間）」を書く。
 // ゲームは manifest.json にある台詞をこのファイルで、無い台詞はブラウザの音声合成で読む。
 //
@@ -177,6 +177,9 @@ async function allTexts() {
     }
   }
   for (const line of EXTRA_LINES) texts.add(line);
+  // 女の子ごとの、その子だけのせりふ
+  const { GIRL_PERSONALITIES } = await import(pathToFileURL(join(ROOT, 'src/girlpersonality.js')).href);
+  for (const g of Object.values(GIRL_PERSONALITIES)) for (const lines of Object.values(g.own)) for (const line of lines) texts.add(line);
   return [...texts];
 }
 

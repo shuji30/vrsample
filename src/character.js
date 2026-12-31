@@ -33,7 +33,7 @@ import { createHairWind } from './hairwind.js';
  */
 
 export const CHARACTER = {
-  url: './models/character.vrm',
+  url: './models/girl-onepiece.vrm',
   /** 歩く速さ（m/s）。小柄なモデルなので人間の 1.3m/s よりだいぶ遅い */
   speed: 0.5,
   /** 1 歩の歩幅（m）。身長 1.4m を基準に、読み込んだモデルの身長で補正する */
@@ -270,12 +270,6 @@ const LOUNGE_POSE = {
 };
 
 /**
- * カートの座席に座る。腰は起こしたまま（倒すとスカートの前が持ち上がって、
- * 正面から中が見えてしまった）、背すじだけ少し背もたれへ預ける。腿はほぼ水平から
- * わずかに下げ、膝を軽く曲げて足先をペダルへ出す。膝はハンドルの下をくぐる
- * （腿を上げると、膝がハンドルを突き抜けた）。腕は reachHands でハンドルを握る。
- */
-/**
  * 細い板（シーソー）をまたいで座る。SIT_POSE との差ぶんだけ書く（setSeat の straddle）。
  * 膝を閉じた座り方だと、幅 22cm の板が腿のあいだを通り、脚が板に埋まっていた。腿を少し下へ垂らして
  * （水平から 47° 下がり）、左右へ開き（左脚は +Z・右脚は -Z が開く向き）、板の両わきへ脚を下ろす。
@@ -288,18 +282,24 @@ const STRADDLE_POSE = {
   rightLowerLeg: [0.72, 0, 0],
 };
 
+/**
+ * カートの座席に座る。腰を背もたれへ預け、背中を少し丸めて、手がハンドルに届くようにする。膝を立ててハンドルの下に
+ * 収め、かかとを床板に乗せて、足裏をペダルへ向ける（脚を前へ伸ばすと、すねから先が床板に沈んだ）。
+ * 膝は、腿だけを上げずに腰ごと倒して上げる（腿だけを上げると、スカートの前を腿が突き抜けた）。
+ * 腕は reachHands でハンドルを握る。
+ */
 const KART_POSE = {
-  hips: [-0.06, 0, 0],
-  spine: [-0.08, 0, 0],
+  hips: [-0.40, 0, 0],
+  spine: [0.26, 0, 0],
   chest: [0.02, 0, 0],
   neck: [0.12, 0, 0],
-  head: [0.06, 0, 0],
-  leftUpperLeg: [-1.40, 0.04, -0.07],
-  rightUpperLeg: [-1.40, -0.04, 0.07],
-  leftLowerLeg: [0.32, 0, 0],
-  rightLowerLeg: [0.32, 0, 0],
-  leftFoot: [-0.30, 0, 0],
-  rightFoot: [-0.30, 0, 0],
+  head: [0.07, 0, 0],
+  leftUpperLeg: [-1.47, 0.04, -0.07],
+  rightUpperLeg: [-1.47, -0.04, 0.07],
+  leftLowerLeg: [1.10, 0, 0],
+  rightLowerLeg: [1.10, 0, 0],
+  leftFoot: [-0.45, 0, 0],
+  rightFoot: [-0.45, 0, 0],
 };
 
 /**
@@ -1218,7 +1218,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const names = [
       ...POSE_BONES, 'hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
       'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot',
-      'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand',
+      'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand', 'leftShoulder', 'rightShoulder',
     ];
     for (const name of new Set(names)) {
       const node = humanoid.getNormalizedBoneNode(name);
@@ -1946,8 +1946,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let lean = 0;
   let lookHold = null;
   /**
-   * side：片側へ傾ける（+ で左）、drop：両肩を落とす（座面に両手をつくとき。背すじを伸ばしたままでは、腕が 10cm ほど足りない）。
-   * reach のあいだ、置く手が目標の高さまで届いていなければ、届くまで少しずつ前へかがむ（reachMore）
+   * side：片側へ傾ける（+ で左）。
+   * reach のあいだ、置く手が目標の高さまで届いていなければ、届くまで少しずつ前へかがむ（reachMore）。
+   * reach が 'shoulders' なら、背すじは伸ばしたまま、届くまで両肩を落とす（drop）
    */
   let sideWant = 0;
   let side = 0;
@@ -1955,6 +1956,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let tilt = 0;
   let dropWant = 0;
   let drop = 0;
+  const DROP_MAX = 0.42;
   let reachOn = false;
   let reachMore = 0;
   const _reachP = new THREE.Vector3();
@@ -1962,14 +1964,19 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   function applyTorso(dt) {
     // ほかの乗り物・ベンチで膝に手を置くときも、腕が足りなければ少しだけかがむ
     const onKnees = hands.active && sitAmount > 0.9 && ['left', 'right'].every((sd) => hands[sd].lap && !hands[sd].flat);
+    const byShoulders = hands.active && reachOn === 'shoulders';
     if (hands.active && (reachOn || onKnees)) {
       let short = 0;
       for (const sd of ['left', 'right']) {
         // bones はこのコマの腕をまだ曲げる前なので、前のコマで描いた骨の高さを見る
         if (hands[sd].lap && (hands[sd].aside || lapOf[sd].down)) short = Math.max(short, rawHand(sd).getWorldPosition(_reachP).y - reachGoal[sd]);
       }
-      if (short > 0.006 && Math.abs(lean - leanWant) < 0.04) reachMore = Math.min(reachOn ? 0.3 : 0.2, reachMore + Math.min(0.2, short * 6) * dt);
-    } else reachMore = Math.max(0, reachMore - dt * 0.12);
+      if (byShoulders) {
+        if (short > 0.002) dropWant = Math.min(DROP_MAX, dropWant + Math.min(0.3, short * 8) * dt);
+      } else if (short > 0.006 && Math.abs(lean - leanWant) < 0.04) reachMore = Math.min(reachOn ? 0.3 : 0.2, reachMore + Math.min(0.2, short * 6) * dt);
+    }
+    if (byShoulders || !(hands.active && (reachOn || onKnees))) reachMore = Math.max(0, reachMore - dt * 0.12);
+    if (!byShoulders) dropWant = Math.max(0, dropWant - dt * 0.2);
     side += (sideWant - side) * Math.min(1, dt * 2.4);
     drop += (dropWant - drop) * Math.min(1, dt * 2.4);
     if (Math.abs(side) > 1e-4) {
@@ -1983,10 +1990,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if (bones.neck) bones.neck.rotation.z -= tilt * 0.5;
       if (bones.head) bones.head.rotation.z -= tilt * 0.5;
     }
-    if (drop > 1e-4) {
-      if (bones.leftShoulder) bones.leftShoulder.rotation.z -= drop;
-      if (bones.rightShoulder) bones.rightShoulder.rotation.z += drop;
-    }    const k = Math.min(1, dt * 2.4);
+    // 肩の骨を動かすのはここだけなので、足さずに入れる（毎コマ 0 には戻らない）
+    if (bones.leftShoulder) bones.leftShoulder.rotation.z = -drop;
+    if (bones.rightShoulder) bones.rightShoulder.rotation.z = drop;
+    const k = Math.min(1, dt * 2.4);
     twist += (twistWant - twist) * k;
     lean += (leanWant - lean) * k;
     const bow = lean + reachMore;
@@ -3203,8 +3210,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     /** ボールを見ていないときは、相手（camera）の顔を見る */
     /** 相手の顔を見る。steady なら見つめ続ける（キャッチボール）。でなければ、ときどき目を合わせる */
     setAttend(value, { steady: keep = false } = {}) { attend = Boolean(value); steady = Boolean(keep); },
-    /** 座ったまま上半身を動かす。twist：左へひねる角度、lean：前へかがむ角度、side：左へ傾ける角度（rad）、drop：両肩を落とす角度、tilt：首をかしげる角度（+ で左）、reach：置く手が届くまで前へかがむか、look：胸から見て眺める向き { yaw, pitch }（null でふだんどおり） */
-    setTorso({ twist: t = 0, lean: l = 0, side: sd = 0, drop: dr = 0, tilt: tl = 0, reach = false, look = null } = {}) { twistWant = t; leanWant = l; sideWant = sd; dropWant = dr; tiltWant = tl; reachOn = reach; lookHold = look; },
+    /** 座ったまま上半身を動かす。twist：左へひねる角度、lean：前へかがむ角度、side：左へ傾ける角度（rad）、tilt：首をかしげる角度（+ で左）、reach：置く手が届くまで前へかがむか（'shoulders' なら、かがまずに肩を落とす）、look：胸から見て眺める向き { yaw, pitch }（null でふだんどおり） */
+    setTorso({ twist: t = 0, lean: l = 0, side: sd = 0, tilt: tl = 0, reach = false, look = null } = {}) { twistWant = t; leanWant = l; sideWant = sd; tiltWant = tl; reachOn = reach; lookHold = look; },
     /** 髪に当たる風 { gust, breeze, dir }（hairwind.js）。省くと止む */
     setHairWind(wind) { hairWind?.set(wind); },
     get hairWind() { return hairWind; },

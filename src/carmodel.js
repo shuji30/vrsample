@@ -33,8 +33,8 @@ export const CAR_MODELS = {
      * 金属でないガラス（正面からはほとんど映らず、斜めから見たときだけ空が映る）にする
      */
     glass: (name) => /glass/i.test(name),
-    /** ルームミラー（GLB のミラーの、運転席側の面に重ねる） */
-    mirror: { x: 0.004, y: 1.178, z: 0.175, w: 0.22, h: 0.05 },
+    /** ルームミラー。glass は、この車の鏡の面の材質。その面の形をそのまま使って映す（見つからないときは x・y・z に四角い板） */
+    mirror: { x: 0.004, y: 1.178, z: 0.175, w: 0.22, h: 0.05, glass: 'TwiXeR_992_headlight_1.001' },
     /** メーター（gt3.js が描く速さ・ギア）。この車のメーターの真ん中に、運転席の目のほうへ向けて */
     dash: { at: [0.346, 0.885, 0.355], w: 0.13, h: 0.065 },
     /**
@@ -50,10 +50,53 @@ export const CAR_MODELS = {
     paint: null,
     head: (name) => name.startsWith('LexusHead'),
     tail: (name) => name.startsWith('LexusTail') || ['taillight', 'light_glass_red', 'GlassRed'].includes(name),
-    mirror: { x: 0.022, y: 1.128, z: 0.09, w: 0.22, h: 0.048 },
-    dash: { at: [0.377, 0.99, 0.49], w: 0.16, h: 0.08 },
+    mirror: { x: 0.022, y: 1.128, z: 0.12, w: 0.22, h: 0.048, glass: 'Mirror' },
+    /** ハンドルの奥のメーターの面をおおう（GLB の絵の針は動かないので） */
+    dash: { at: [0.37, 0.896, 0.5], w: 0.25, h: 0.0833 },
+    /** フロントガラスに映す表示（速さ・ギア・回転）。メーターの庇（z 0.42・高さ 1.0）のすぐ上に見える所 */
+    hud: { at: [0.38, 1.018, 0.6], w: 0.24, h: 0.08 },
   },
 };
+
+/**
+ * ルームミラーの鏡の面だけを取り出す（車のローカル）。映像が鏡の形にぴったり重なり、枠からはみ出さない。
+ * @returns {{ geometry: THREE.BufferGeometry, center: THREE.Vector3, aspect: number } | null}
+ */
+function mirrorGlass(body, at, eyeAt) {
+  const near = new THREE.Vector3(at.x, at.y, at.z);
+  const tris = [];
+  const total = new THREE.Vector3();
+  body.updateWorldMatrix(true, true);
+  body.traverse((o) => {
+    if (!o.isMesh || o.material?.name !== at.glass) return;
+    const { index, attributes: { position } } = o.geometry;
+    const count = index ? index.count : position.count;
+    for (let i = 0; i < count; i += 3) {
+      const p = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(o.matrixWorld));
+      if (!p.every((q) => Math.abs(q.x - near.x) < 0.17 && Math.abs(q.y - near.y) < 0.06 && Math.abs(q.z - near.z) < 0.12)) continue;
+      const n = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0]));   // 長さは広さの 2 倍
+      if (n.lengthSq() < 1e-14 || n.dot(eyeAt.clone().sub(p[0])) <= 0) continue;
+      total.add(n);
+      tris.push({ p, n: n.clone().normalize() });
+    }
+  });
+  if (!tris.length) return null;
+  const normal = total.normalize();
+  const flat = tris.filter((t) => t.n.dot(normal) > 0.97);
+  // 運転席から見て右が +u、上が +v
+  const right = new THREE.Vector3(0, 1, 0).cross(normal).normalize();
+  const up = new THREE.Vector3().crossVectors(normal, right);
+  const points = flat.flatMap((t) => t.p);
+  const us = points.map((p) => p.dot(right));
+  const vs = points.map((p) => p.dot(up));
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  if (!(u1 - u0 > 0.05 && v1 - v0 > 0.01)) return null;
+  const center = new THREE.Vector3().addScaledVector(right, (u0 + u1) / 2).addScaledVector(up, (v0 + v1) / 2).addScaledVector(normal, points[0].dot(normal) + 0.0015);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap((p) => p.clone().addScaledVector(normal, 0.0015).sub(center).toArray()), 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.flatMap((_, i) => [(us[i] - u0) / (u1 - u0), (vs[i] - v0) / (v1 - v0)]), 2));
+  return { geometry, center, aspect: (u1 - u0) / (v1 - v0) };
+}
 
 const WHEELS = ['LF', 'RF', 'LR', 'RR'];   // createGT3Model の wheels の並び（+X が左）
 const loads = new Map();
@@ -132,6 +175,7 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
 
   // 車体（揺れる body の下へ）
   body.position.z += spec.shiftZ;
+  if (spec.mirror.glass) model.mirrorGlass = mirrorGlass(body, spec.mirror, eyeAt);
   model.body.add(body);
 
   // 車輪：車輪の中心へ動かし、回るのは spin、前の車輪の切れ角は hold
@@ -169,6 +213,15 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
     o.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(eyeAt, p, new THREE.Vector3(0, 1, 0)));
   };
   faceEye(dash, at);
+  if (spec.hud) {
+    // 明るい字だけが浮かぶ（前の道は透けて見える）
+    const hud = new THREE.Mesh(new THREE.PlaneGeometry(spec.hud.w, spec.hud.h), new THREE.MeshBasicMaterial({ map: model.dashTex, transparent: true, depthWrite: false, toneMapped: false }));
+    hud.name = 'car-hud';
+    hud.renderOrder = 5;
+    faceEye(hud, new THREE.Vector3(...spec.hud.at).setZ(spec.hud.at[2] + spec.shiftZ));
+    model.body.add(hud);
+    model.hud = hud;
+  }
   if (spec.units) {
     faceEye(model.gps, new THREE.Vector3(...spec.units.gps));
     faceEye(model.lapTimer, new THREE.Vector3(...spec.units.timer));

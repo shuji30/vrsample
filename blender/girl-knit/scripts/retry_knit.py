@@ -9,13 +9,14 @@ HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent.paren
 vrm_io.NC["MAT4"] = 16
 C = dict(
     eye=1.14, near=.0018, drop=.0020, back=.0010,    # 目の倍率、内へ寄せる量、下げる量、奥へ戻す量（m）
-    lid=-.10,                                        # 上まぶたを開く量（まばたきの動きを逆へ進める割合。負の値は閉じる向き）
-    slant=(.0020, .0008), short=.13,                 # 切れ長：目尻を上げる量、目頭を下げる量。目の横幅を、目尻側から縮める割合
+    lid=-.06,                                        # 上まぶたを開く量（まばたきの動きを逆へ進める割合。負の値は閉じる向き）
+    slant=(.0028, .0013), short=.13,                 # 目尻を上げる量（マイナスで下げる）、目頭を下げる量。目の横幅を、目尻側から縮める割合
     iris=(.92, .0024, .0006),                        # 黒目：大きさの倍率、鼻のほうへ寄せる量、下げる量（m）。短くした目の中央に合わせる
-    lash=(68, .0030, .0052, .0086, .00046),          # 上まつ毛：片目の本数、目頭側・まん中・目尻側の長さ、根元の太さ
-    under=(34, .0016, .0044, .00030),                # 下まつ毛：片目の本数、目頭側・目尻側の長さ、根元の太さ
-    cards=(76, 92), gloss=.38,                      # 前髪の帯の数（下の層、上の層）、横に入るつやの明るさ
-    dark=(31., 23., 20.), light=(104., 80., 69.),    # 髪の色（暗い毛、明るい毛）
+    lash=(64, .0016, .0030, .0060, .00040),          # 上まつ毛：片目の本数、目頭側・まん中・目尻側の長さ、根元の太さ
+    under=(34, .0010, .0024, .00022),                # 下まつ毛：片目の本数、目頭側・目尻側の長さ、根元の太さ
+    cards=(76, 92), gloss=.60,                      # 前髪の帯の数（下の層、上の層）、横に入るつやの明るさ
+    dark=(21., 18., 20.), light=(84., 75., 79.),    # 髪の色（暗い毛、明るい毛）
+    puff=(.0140, .55),                               # 前髪のふくらみ：前へ張り出す量（m）、下の層に掛ける割合
     hem=1.5915, side=1.5660,                         # 毛先の高さ：まん中、両端
     wave=(.0060, .17, .40), fill=26, roll=16,                 # 横と後ろの髪の流れ：揺れの幅と長さ（m）、毛先を房に寄せる割合。前と背中の束の境目へ足す帯、横の髪の層をつなぐ帯の数（片側）
     line=1.6800)                                     # 生え際。これより下の板を外す
@@ -144,7 +145,7 @@ for c in range(CO):
         z = U_(-1, 1); e = 1-.012*U_(0, 1); q = np.clip(t_/e, 0, 1); x = (c+.5)*CW+CW*.44*z*+U_(.5, 2.)*np.sin(U_(1.5, 4)*t_+U_(0, 6.3)); r = U_(.7, 1.3)*(1-.25*ss((q-.95)/.05)); l_ = U_(.20, .42)+C["gloss"]*U_(.6, 1.2)*np.exp(-((t_-.655-U_(-.022, .022))/.060)**2); l_ = np.clip(l_, 0, 1.4)
         for o in range(-4, 5): xi = np.round(x).astype(int)+o; a = np.clip(r+.5-np.abs(xi-x), 0, 1)*(t_ < e); m = (a > 0) & (xi//CW == c); yy, xx = np.flatnonzero(m), xi[m]; lu[yy, xx] = lu[yy, xx]*(1-a[m])+l_[m]*a[m]; al[yy, xx] = np.maximum(al[yy, xx], a[m])
 d = k.png_write(np.clip(np.rint(np.dstack((DK+(LT-DK)*lu[..., None], al*255))), 0, 255).astype(np.uint8)); V.B.extend(b"\0"*(-len(V.B) % 4)); J["bufferViews"].append({"buffer": 0, "byteOffset": len(V.B), "byteLength": len(d)}); V.B.extend(d); J["images"].append({"mimeType": "image/png", "bufferView": len(J["bufferViews"])-1}); J["textures"].append({"sampler": 0, "source": len(J["images"])-1})
-J["materials"].append({"name": "FringeHair", "alphaMode": "MASK", "alphaCutoff": .4, "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": len(J["textures"])-1}, "metallicFactor": 0., "roughnessFactor": .42}, "extensions": {"KHR_materials_specular": {"specularFactor": .4}}})
+J["materials"].append({"name": "FringeHair", "alphaMode": "MASK", "alphaCutoff": .4, "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": len(J["textures"])-1}, "metallicFactor": 0., "roughnessFactor": .48}, "extensions": {"KHR_materials_specular": {"specularFactor": .4}}})
 def repaint(name, band):      # 横と後ろの髪・下地の絵も、同じ色と細かさにそろえる
     im = J["images"][J["textures"][next(m for m in J["materials"] if m["name"] == name)["pbrMetallicRoughness"]["baseColorTexture"]["index"]]["source"]]; v = J["bufferViews"][im["bufferView"]]; o = v.get("byteOffset", 0); a = k.png_read(bytes(V.B[o:o+v["byteLength"]])).astype(float); L = a[..., :3].mean(2); ok = a[..., 3] > 100 if a.shape[2] == 4 else L > -1; lo, hi = np.percentile(L[ok], (3, 97)); L = np.clip((L-lo)/(hi-lo), 0, 1); h, w = L.shape; q = rng.normal(0, 1, (h//32+2, w)); y = np.arange(h)/32; i = y.astype(int); f = (y-i)[:, None]; q = q[i]*(1-f)+q[i+1]*f; tt = (np.arange(h)+.5)/h
     if band:      # 毛と毛の間が透けると、肌や背景が白い線になる。毛先の手前までは塞ぐ
@@ -192,14 +193,14 @@ def flow(p):
 flow(hp["LongHair"])
 BP, BN, BU, BT = [], [], [], []; n = 13; u = np.linspace(0, 1, n)      # 板の残りは、毛束の下へ沈める（切り口が見えないように）
 o = PB-HC; r = np.linalg.norm(o, axis=1); pa, pf = np.arctan2(o[:, 0], o[:, 2]), np.arccos(np.clip(o[:, 1]/r, -1, 1)); g = ss((62-np.abs(np.degrees(pa)))/12)*ss((np.degrees(pf)-14)/14)*(PB[:, 1] > 1.55); PB2 = PB+o/r[:, None]*(np.minimum(r, np.maximum(look(R_, np.clip(pa, ga[0], ga[-1]), np.clip(pf, gf[0], gf[-1]))-.0030, look(SKZ, np.clip(pa, ga[0], ga[-1]), np.clip(pf, gf[0], gf[-1]))+.0008))-r)[:, None]*g[:, None]; hp["X_HairBrows_M"]["attributes"]["POSITION"] = V.add(PB2)
-def card(a0, a1, bend, f0, tip, h, w, col, curl):
-    f = f0+(tip-f0)*u; a = a0+(a1-a0)*ss(u/.95)+bend*np.sin(np.pi*u)*ss(u/.4); lift = h*ss(u/.25)+curl*np.sin(np.pi*np.clip((u-.45)/.55, 0, 1)); c = HC+dirs(a, f)*(look(R_, a, f)+lift-.0070*ss((np.abs(np.degrees(a))-35)/7))[:, None]; c[1:-1] = .5*c[1:-1]+.25*(c[:-2]+c[2:]); nor = unit(c-HC); side = unit(np.cross(nor, unit(np.gradient(c, axis=0)))); w_ = w*(.35+.65*ss(u/.30))*1.; z = np.array([-1., 0, 1.]); m_ = 1 if U_(0, 1) < .5 else -1; b = sum(map(len, BP))
-    BP.append((c[:, None]+side[:, None]*(z[None, :, None]*w_[:, None, None]*.5)-nor[:, None]*(z*z*.12)[None, :, None]*w_[:, None, None]).reshape(-1, 3)); BN.append(unit(nor[:, None]+side[:, None]*(z*.35)[None, :, None]).reshape(-1, 3)); BU.append(np.stack(np.broadcast_arrays(((col+.5+z*m_*.47)/CO)[None], u[:, None]*.985+.002), 2).reshape(-1, 2)); i = (b+np.arange(n-1)[:, None]*3+np.arange(2)[None]).ravel(); BT.append(np.concatenate([np.stack([i, i+3, i+1], 1), np.stack([i+1, i+3, i+4], 1)]))
+def card(a0, a1, bend, f0, tip, h, w, col, curl, puff=0):      # sl：毛先の線の傾き。帯の先を傾けて、段々にならないようにする
+    f = f0+(tip-f0)*u; a = a0+(a1-a0)*ss(u/.95)+bend*np.sin(np.pi*u)*ss(u/.4); lift = h*ss(u/.25)+curl*np.sin(np.pi*np.clip((u-.45)/.55, 0, 1))+puff*ss(u/.45)*(1-.80*ss((u-.66)/.34))*(1-.90*ss((np.abs(np.degrees(a))-14)/31)); c = HC+dirs(a, f)*(look(R_, a, f)+lift-.0070*ss((np.abs(np.degrees(a))-35)/7))[:, None]; c[1:-1] = .5*c[1:-1]+.25*(c[:-2]+c[2:]); nor = unit(c-HC); side = unit(np.cross(nor, unit(np.gradient(c, axis=0)))); w_ = w*(.35+.65*ss(u/.30))*1.; z = np.array([-1., 0, 1.]); sl = (hem(a1+.02)-hem(a1-.02))/(.04*.100)*ss((u-.70)/.30); m_ = 1 if U_(0, 1) < .5 else -1; b = sum(map(len, BP))
+    BP.append((c[:, None]+np.array([0, 1., 0])*(sl[:, None]*z*w_[:, None]*.5)[..., None]+side[:, None]*(z[None, :, None]*w_[:, None, None]*.5)-nor[:, None]*(z*z*.12)[None, :, None]*w_[:, None, None]).reshape(-1, 3)); BN.append(unit(nor[:, None]+side[:, None]*(z*.12)[None, :, None]).reshape(-1, 3)); BU.append(np.stack(np.broadcast_arrays(((col+.5+z*m_*.47)/CO)[None], u[:, None]*.985+.002), 2).reshape(-1, 2)); i = (b+np.arange(n-1)[:, None]*3+np.arange(2)[None]).ravel(); BT.append(np.concatenate([np.stack([i, i+3, i+1], 1), np.stack([i+1, i+3, i+4], 1)]))
 rad = np.radians
 EDGE = 47.      # 前髪の端の向き（正面からの角度）。端は横の髪の下へもぐらせる
-def hem(a): return C["hem"]-np.minimum(.0045*(np.abs(np.degrees(a))/31)**2.4, C["hem"]-C["side"])
+def hem(a): return C["hem"]-np.minimum(.0070*(np.abs(np.degrees(a))/31)**2.2, C["hem"]-C["side"])
 for lay, N in enumerate(C["cards"]):      # 下の層は少し短く、上の層で毛先の線をそろえる
-    for i in range(N): a = rad(EDGE)*(-1+2*(i+U_(0, 1))/N); card(a*.92, a, rad(U_(-.8, .8)), rad(U_(2, 9)), polar(hem(a)+(U_(.0008, .0030) if lay == 0 else U_(-.0004, .0006)), a), U_(-.0006, .0010) if lay == 0 else U_(.0018, .0040), U_(.0120, .0165), int(U_(0, CO)), U_(.0008, .0018))
+    for i in range(N): a = rad(EDGE)*(-1+2*(i+U_(0, 1))/N); card(a*.92, a, rad(U_(-.8, .8)), rad(U_(2, 9)), polar(hem(a)+(U_(.0008, .0030) if lay == 0 else U_(-.0004, .0006)), a), U_(-.0006, .0010) if lay == 0 else U_(.0018, .0040), U_(.0120, .0165), int(U_(0, CO)), U_(.0008, .0018), C["puff"][0]*(C["puff"][1] if lay == 0 else 1))
 BP, BN, BU, BT = map(np.concatenate, (BP, BN, BU, BT)); assert np.isfinite(BP).all(); A = J["accessors"][hp["LongHair"]["attributes"]["JOINTS_0"]]["componentType"]; JB = np.zeros((len(BP), 4), {5121: np.uint8, 5123: np.uint16}[A]); JB[:, 0] = HJ; WB = np.zeros((len(BP), 4), np.float32); WB[:, 0] = 1; z0 = V.add(np.zeros_like(BP)); p = hp["BangStrand"]
 p.update({"attributes": {"POSITION": V.add(BP), "NORMAL": V.add(BN), "TEXCOORD_0": V.add(BU, "VEC2"), "JOINTS_0": V.add(JB, "VEC4", A), "WEIGHTS_0": V.add(WB, "VEC4")}, "indices": V.add(BT.ravel(), "SCALAR", 5125, 34963), "material": next(i for i, m in enumerate(J["materials"]) if m["name"] == "FringeHair"), "targets": [{"POSITION": z0} for _ in p["targets"]]})
 next(m for m in J["materials"] if m["name"] == "X_FaceParts")["extensions"] = {"KHR_materials_specular": {"specularFactor": .12}}      # まつ毛が青白く光るのを防ぐ

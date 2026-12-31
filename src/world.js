@@ -29,6 +29,7 @@ import { createCharacter } from './character.js';
 import { createCatchGame } from './catchball.js';
 import { createVoice } from './voice.js';
 import { girlVoice } from './girlchoice.js';
+import { girlPersonality } from './girlpersonality.js';
 import { feelingFor, moodFor } from './emotions.js';
 import { createRacketPhysics, createRacket, createTennisBall, createBallBasket, NET, hitsNet, surfaceBounce, addMagnus, spinBounce } from './tennis.js';
 import { createTennisGame, HER_RACKET_SPOT } from './tennisgame.js';
@@ -92,11 +93,10 @@ const outdoorSurface = (x, z) => (onPier(x, z) ? 'wood' : inBeach(x, z) ? 'sand'
   : (inAirfield(x, z) || circuitFlat(x, z) > 0.9 || nearRoad(x, z, 1.5)) ? 'stone' : 'grass');
 
 /**
- * 女の子のカートの性能の倍率（最高速・加速・グリップ）。ふつうのカートの性能では、
- * 上手に走っても 3 周 43 秒ほどで「遅すぎる」と言われた。前をふさがれずに走って 3 周 34.3 秒（コースの起伏込み）
- * （スタートの枠から、合図の緑からゴールまで）になるよう、実際に走らせて合わせた
+ * 女の子のカートの走り（性能の倍率・攻め具合・腕前・追い上げ）。性格ごとに違う（girlpersonality.js）。
+ * 青いカートと同じ性能では、上手に走っても 3 周 43 秒ほどで「遅すぎる」と言われたので、どの子も速めにしてある
  */
-const HER_KART_PERF = { top: 1.41, accel: 2.0, grip: 1.49 };
+const herStyle = girlPersonality().kart;
 import { DEFAULT_THEME, THEMES } from './themes.js';
 
 /**
@@ -244,7 +244,7 @@ export function createWorld(renderer, scene, {
   character.watch(furniture.ball);
   // 女の子の声（音声合成 + 口の動き + 吹き出し）。?voice=off で声だけ切る
   const voice = camera ? createVoice({
-    character, scene, camera, muted: !voiceOn, ...girlVoice(),
+    character, scene, camera, muted: !voiceOn, ...girlVoice(), personality: girlPersonality(),
     // セリフに合う気持ちを顔に出す（emotions.js）
     onLine: (kind, line) => { const f = feelingFor(kind, line); if (f) character.body.emote(f.name, f.seconds); },
   }) : null;
@@ -314,10 +314,10 @@ export function createWorld(renderer, scene, {
   scene.add(boomerang.mesh);
   grabbables.push(boomerang.mesh);
 
-  // カート 2 台。女の子のカートは速め（HER_KART_PERF）。スタートの枠の前（プレイヤー、青）と後ろ（女の子、ピンク）に置く
+  // カート 2 台。女の子のカートは速め（性格ごとに違う。girlpersonality.js）。スタートの枠の前（プレイヤー、青）と後ろ（女の子、ピンク）に置く
   const karts = {
     player: createKart({ color: 0x2b6fd6, number: '1', name: 'playerKart' }),
-    her: createKart({ color: 0xe0609a, number: '2', name: 'herKart', perf: HER_KART_PERF }),
+    her: createKart({ color: 0xe0609a, number: '2', name: 'herKart', perf: herStyle.perf }),
   };
   for (const [kart, slot] of [[karts.player, 0], [karts.her, 1]]) {
     const g = gridSlot(slot);
@@ -734,7 +734,7 @@ export function createWorld(renderer, scene, {
   // 座れる所（ソファー・食卓の椅子・庭のベンチ・パラソルの下）。座ると女の子が来て、隣か向かいで話す
   const seats = createSeats();
   scene.add(seats.group);
-  const talk = camera ? createTalk({ voice, body: character.body }) : null;
+  const talk = camera ? createTalk({ voice, body: character.body, chat: girlPersonality().chat }) : null;
   if (talk) scene.add(talk.vrPanel);
   const seatEye = new THREE.Vector3();
   const seatGame = talk ? createSeatGame({ character, talk, voice, playerHead: (out) => camera.getWorldPosition(out), isNight: () => themeKey === 'night' }) : null;
@@ -858,10 +858,10 @@ export function createWorld(renderer, scene, {
   }
 
   // プレイヤーがカートに乗ると、女の子もピンクのカートに乗る。スタートの枠に並ぶとレース
-  const kartRace = camera ? createKartRace({ scene, playerKart: karts.player, herKart: karts.her, voice }) : null;
+  const kartRace = camera ? createKartRace({ scene, playerKart: karts.player, herKart: karts.her, voice, skill: herStyle.skill, chase: herStyle.chase }) : null;
   const kartGame = camera
     ? createKartGame({
-      character, kart: karts.her, playerKart: karts.player, voice, race: kartRace,
+      character, kart: karts.her, playerKart: karts.player, voice, race: kartRace, attack: herStyle.attack,
       clamp: (x, z, from) => clampToBounds(x, z, 0.75, from),
     })
     : null;

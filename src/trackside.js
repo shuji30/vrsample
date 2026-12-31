@@ -230,7 +230,7 @@ export function createTrackside({ quality = 1 } = {}) {
   // 顔は、髪の玉の少し前（コースの側）に、肌の色の玉を重ねる
   group.add(many('trackside:crowdFace', new THREE.SphereGeometry(0.108, 8, 6).translate(0.045, -0.03, 0), cloth, heads.map(([x, y, z, turn]) => [x, y, z, turn, 0xd9a88a])));
 
-  // --- ブレーキの跡：コーナーの手前からコーナーの中へ ----------------------------------------------------
+  // --- ブレーキの跡：コーナーの手前からコーナーの中へ（まっすぐな所には付けない） ----------------------------------------------------
   const N = Math.round(CIRCUIT_LENGTH / 3);
   const step = CIRCUIT_LENGTH / N;
   const dark = new Float32Array(N);
@@ -245,7 +245,7 @@ export function createTrackside({ quality = 1 } = {}) {
   const line = Float32Array.from({ length: N }, (_, i) => THREE.MathUtils.clamp(circuitCurvature(i * step, 22) * 210, -3.6, 3.6));
   group.add(tireMarks('trackside:marks', N, (i) => {
     circuitFrame(i * step, f);
-    return { x: f.p.x + f.n.x * line[i], y: f.p.y + 0.055, z: f.p.z + f.n.z * line[i], nx: f.n.x, nz: f.n.z, dark: 0.1 + dark[i] };
+    return { x: f.p.x + f.n.x * line[i], y: f.p.y + 0.055, z: f.p.z + f.n.z * line[i], nx: f.n.x, nz: f.n.z, dark: dark[i] };
   }, { gauge: 1.6, width: 0.62 }));
 
   // --- カートコースのタイヤの跡 -------------------------------------------------------------------------

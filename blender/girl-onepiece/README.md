@@ -63,12 +63,12 @@
 `blender/common/skirt_sway.py` で、脚に合わせて動く布の骨（`hemFront`・`hemBack`）と、その先で揺れる骨 4 本（`hemSway_*`）を足した。歩くと裾が 4〜10cm 遅れて揺れ、座ると布が膝の近くまで届く。座っているあいだ、裾の揺れは止まる。
 `python -I blender/common/skirt_sway.py <元.vrm> <出力.vrm> X_Skirt 1.0 .82 .28 X_Belt`
 
-- 掛ける順番：`skirt_sway.py` → `hair_sway.py`
+- 掛ける順番：`skirt_sway.py` → `hair_sway.py` → `blender/common/close_mouth.py`（口を閉じる）→ 下の軽量化
 - 控え：`export/girl-onepiece-before-skirtsway.vrm`（髪の直しだけ入ったもの）
 
 ## 軽くする（2026-12-31）
 
-ほかの直しをすべて掛けたあと、最後に掛ける。素材 19 → 5、三角形 160,442 → 61,756、16.6MB → 9.8MB。
+ほかの直しをすべて掛けたあと、最後に掛ける。素材 19 → 5、三角形 160,442 → 61,756、16.6MB → 8.7MB。
 
 ```
 blender -b --factory-startup -P blender/common/light_merge.py -- <元.vrm> merged.vrm     # 素材とメッシュをまとめる

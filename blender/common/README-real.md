@@ -75,3 +75,16 @@ blender -b --factory-startup -P blender/common/add_moods.py -- knit <元.vrm> <�
 - 強さは `MOODS`（まぶた・眉・口角）、子ごとの違いは `PER` で変える
 - `overrideBlink` は `blend`：怒り・悲しみが強いほど、まばたきは小さくなる（重ねると、まぶたが閉じすぎて崩れる）
 - 足す前のモデル：`blender/girl-<名前>/export/girl-<名前>-before-moods.vrm`
+
+## 口を閉じる（`close_mouth.py`）
+
+無表情のとき、唇のあいだが 0.5〜0.8mm 開いていて、奥の暗い所や歯が線になって見えた。ドレス・ワンピース・ワンピース 2・水着・ストリートに掛けてある（ブラウスとニットは、もともと閉じている）。
+モデルを作り直したら、最後（軽くする前）に掛け直す。
+
+```
+python -I blender/common/close_mouth.py --check models/girl-swim.vrm      # すき間を測るだけ（まとめる前のモデルで）
+python -I blender/common/close_mouth.py <元.vrm> <出力.vrm>
+```
+
+上下の唇の合わせ目を半分ずつ寄せる。話す・笑う・驚くの口は、寄せたぶんを足し戻すので、開き方は変わらない。
+掛ける前のモデルは `blender/girl-<名前>/export/girl-<名前>-before-shut.vrm`（コミットに入らない）。

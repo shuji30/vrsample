@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KART_TRACK, TRACK_LENGTH, groundHeight, nearestOnTrack, trackPoint, trackTangent } from './karttrack.js';
 import { VERSION } from './version.js';
+import { mergeShadows } from './merge.js';
 
 /**
  * カートの見た目の GLB（models/kart.glb。"Modular Go-kart" by Jungle Jim
@@ -181,6 +182,8 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
       }
     });
     for (const o of shell) o.visible = false;
+    // 影は、一緒に動く部分ごとに 1 つの形で落とす（merge.js）
+    for (const o of [model.body, model.steer, ...Object.values(model.wheels)]) mergeShadows(o, { key: `kart:${o.name}` });
     body.add(model.body);
     // 車輪：上の wheels の並び（前の右・前の左・後ろの右・後ろの左。+X が左）。車輪の中心へ動かし、回すのはこの車輪。
     // 半径が模型（KART.wheelRadius）と違うので、回る速さを半径で直す

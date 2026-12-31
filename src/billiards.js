@@ -413,6 +413,7 @@ function makeBalls(group) {
   for (let n = 0; n <= 9; n++) {
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: ballTexture(n), roughness: 0.18, metalness: 0.0 }));
     mesh.castShadow = true;
+    mesh.userData.mover = true;   // 転がるので、まとめない（merge.js）
     group.add(mesh);
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.renderOrder = 2;

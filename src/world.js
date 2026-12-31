@@ -9,7 +9,7 @@ import { dressLawn } from './lawn.js';
 import { createGardenLights } from './gardenlights.js';
 import { plantNature, natureSpots } from './nature.js';
 import { createTrackside, circuitGroves } from './trackside.js';
-import { mergeStatic, checkMerged } from './merge.js';
+import { mergeStatic, mergeShadows, mergeShadowsByParent, checkMerged } from './merge.js';
 import { createFarCull } from './farcull.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
@@ -1110,7 +1110,15 @@ export function createWorld(renderer, scene, {
     setListener(earPos, earF.set(0, 0, -1).applyQuaternion(earQ), earU.set(0, 1, 0).applyQuaternion(earQ));
   }
   // 車で遠くを走っているあいだは、丘の上の小さな部品を描かない。いっしょに動く物は除く
-  const farCull = createFarCull(scene, { skip: () => [gt3.group, f40.group, gt3Race?.herCar?.root, character.body.group ?? character.group, corgi?.group, camera, camera?.parent] });
+  const farCull = createFarCull(scene, { skip: () => [gt3.group, f40.group, gt3Race?.herCar?.root, character.body.group ?? character.group, corgi?.group, camera, camera?.parent],
+    // 歩いているあいだに見直す物。ボール・ラケット・旗のある所（ゴルフ・テニス・ビリヤードの球）は入れない
+    roots: () => scene.children.filter((o) => WALK_CULL.has(o.name)),
+    behind: () => scene.children.filter((o) => ['furniture', 'billiards', 'golf', 'horse', 'playerBike', 'herBike', 'tennis'].includes(o.name)),
+    ridge: { z: PLATEAU.minZ, minX: PLATEAU.minX + 1, maxX: PLATEAU.maxX - 1 } });
+  const WALK_CULL = new Set(['room', 'park', 'carousel', 'ferrisWheel', 'seesaw', 'buranko', 'stable', 'pond', 'coaster', 'airfield', 'circuit', 'road', 'seagulls', 'dolphins', 'whales', 'cessna', 'gt3', 'f40', 'playerKart', 'herKart', 'beach']);
+  const WALK_SMALL = new URLSearchParams(globalThis.location?.search ?? '').get('farcull') === 'off' ? 0 : 0.0015;   // 直径で約 0.17°
+  /** 歩いているときに描かない小ささ。崖の下からは、丘の上の物はほとんど崖に隠れるので、少し大きい物まで */
+  const walkCull = (y) => (y < -12 ? WALK_SMALL * 2 : WALK_SMALL);
   function updateShadowFocus() {
     if (!camera) return;
     // 環境マップ：家の中は室内用、外は屋外用（夜の庭が室内灯の色で照らされないように）
@@ -1267,7 +1275,7 @@ export function createWorld(renderer, scene, {
   function update(dt) {
     updateShadowFocus();
     lighting?.tickShadow();
-    if (camera) farCull.update(dt, gt3.state.atCircuit || (f40Ridden && !f40AtHome()), camera.getWorldPosition(eye));
+    if (camera) farCull.update(dt, gt3.state.atCircuit || (f40Ridden && !f40AtHome()), camera.getWorldPosition(eye), walkCull(eye.y));
     updateBelowCliff();
     if (ambience && camera) {
       camera.getWorldPosition(ambienceEye);
@@ -1636,7 +1644,19 @@ export function createWorld(renderer, scene, {
     mergeStatic(find('roomDecor'), { deep: true, cell: 60 });
     mergeStatic(find('furniture'), { deep: true, cell: 60, skip: (o) => o.userData.grabbable });
     // 動く部分のある物：同じ親の部品どうしだけ
+    carousel.mergeParts();
+    // 部屋とビリヤードの部屋。別にまとめた物（家の外側・飾り）の枝は除く
+    mergeStatic(room.group, { deep: true, cell: 60, skip: (o) => ['houseExterior', 'roomDecor'].includes(o.name) });
+    mergeStatic(billiards.group, { deep: true, cell: 60 });
+    mergeStatic(find('seats'));
     for (const name of ['ferrisWheel', 'carousel', 'stable', 'golf', 'coaster', 'airfield', 'horse', 'seesaw', 'buranko', 'ballBasket', 'pond']) mergeStatic(find(name));
+    // 動かない物の影を、12m 四方ごとに 1 つにまとめる（影の範囲は 22m 四方）。つかめる物・時計の針などは除く
+    const still = (o) => !o.userData.grabbable;
+    for (const name of ['room', 'billiards', 'furniture']) mergeShadows(find(name), { cell: 12, skip: (o) => !still(o) });
+    for (const name of ['ferrisWheel', 'coaster', 'airfield', 'stable', 'golf', 'seesaw', 'buranko', 'pond', 'road']) mergeShadowsByParent(find(name));
+    mergeShadows(bike.body, { skip: (o) => o === bike.steering });
+    mergeShadows(bike.steering);
+    mergeShadows(park.group, { cell: 12, skip: (o) => !still(o) || ['hill', 'sarusuberi'].includes(o.name) });
   }
 
   return {
@@ -1646,6 +1666,7 @@ export function createWorld(renderer, scene, {
     merged: { check: checkMerged },
     natureReady,
     farCull,
+    walkCull,
     billiardGame,
     billiards,
     dolphins,

@@ -12,12 +12,13 @@
        p = bpy.path.abspath("//scripts/" + f); exec(compile(open(p, encoding="utf-8").read(), p, "exec"), {"__name__": "x"})
    ```
 3. VRM を `export/girl-dress.vrm` に書き出す。
-4. 小鼻の横と目頭の下の段をならし、舌と口の内張りを足し、軽くして頭を 7.5 頭身にし、スカートを前後の 2 本の骨へ付け替えて `models/` へ置く。数字は順に、骨格の 5 つの値と頭身。
+4. 小鼻の横と目頭の下の段をならし、舌と口の内張りを足し、軽くして頭を 7.5 頭身にし、スカートを前後の 2 本の骨へ付け替え、胸元の髪を頭につながる毛束の骨（`hairLock_*`）へ付け替えて `models/` へ置く。数字は順に、骨格の 5 つの値と頭身。
    ```
    python -I blender/girl-dress/scripts/smooth_face.py blender/girl-dress/export/girl-dress.vrm smooth.vrm
    python -I blender/common/add_tongue.py smooth.vrm tongue.vrm
    python -I blender/girl-dress/scripts/pack_vrm.py tongue.vrm packed.vrm "Girl (dress)" .012 .007 .10 .07 .06 7.5
-   python -I blender/girl-dress/scripts/skirt_bones.py packed.vrm models/girl-dress.vrm
+   python -I blender/girl-dress/scripts/skirt_bones.py packed.vrm blender/girl-dress/export/girl-dress-before-hairsway.vrm
+   python -I blender/common/hair_sway.py blender/girl-dress/export/girl-dress-before-hairsway.vrm models/girl-dress.vrm X_Hair X_Body,X_Dress,X_Bodice,X_Wrap 1.44 1.13
    ```
 
 髪は服の面に沿わせて置くので、服を変えたら頭も流し直す。
@@ -37,6 +38,7 @@
 | 骨格（肩幅・なで肩・腕・ウエスト・脚の細さ） | `pack_vrm.py` の `SHOULDER`・`DROP`・`ARM`・`WAIST`・`LEG`。Blender は要らず、4 の手順だけ流し直す |
 | 歩くときのスカート | `skirt_bones.py` の `TOP`・`BOTTOM`・`OWN`。骨を回すのは `src/character.js` の `followHem()` |
 | 座る・馬に乗るときの裾 | `src/character.js` の `HEM_DROP`（下ろす量）、`HEM_SLIDE`（膝のほうへ送る量） |
+| 胸元の髪の揺れ | `blender/common/hair_sway.py` の `STIFF`・`DRAG`・`GRAV`（長い髪の値は `if LONG:` の中）。胸の骨に付けると、顔を回しても髪が服に貼りつく |
 | 頭の大きさ | `pack_vrm.py` に渡す最後の数字（頭身） |
 | 泣きぼくろ（右目の下） | `mole()` の `x`（正が本人の左）、`z`、`dia`（直径 m） |
 
@@ -47,4 +49,4 @@
 
 ## 残っている課題
 
-三角形が約 18.5 万、19.0MB で、検査の目安（5 万・15MB）を超えている。髪の揺れ物は 1 本だけ。
+三角形が約 18.5 万、19.7MB で、検査の目安（5 万・15MB）を超えている。

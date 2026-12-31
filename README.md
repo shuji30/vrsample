@@ -970,7 +970,7 @@ TURBO KART VR と同じものをそのまま使えます（`ws://127.0.0.1:18765
 | `?mute` | 足音を鳴らさない |
 | `?sit=off` | キャラクターをソファに座らせない |
 | `?debug` | VR 内にデバッグパネルを出す（PC では D キーでも切替） |
-| `?model=classic\|swim\|street\|knit\|onepiece\|onepiece2\|dress\|blouse` | 女の子の見た目（もとの女の子・水着コーデ・ストリートコーデ・ニットコーデ・ワンピースコーデ・ワンピースコーデ 2・ドレスコーデ・ブラウスコーデ）。説明画面の「女の子の見た目」で選んだものより先に使う（覚え直しはしない） |
+| `?model=classic\|swim\|street\|onepiece\|onepiece2\|dress\|blouse` | 女の子の見た目（もとの女の子・水着コーデ・ストリートコーデ・ワンピースコーデ・ワンピースコーデ 2・ドレスコーデ・ブラウスコーデ）。説明画面の「女の子の見た目」で選んだものより先に使う（覚え直しはしない） |
 | `?vrm=./models/other.vrm` | 読み込む VRM を差し替える（既定 `./models/character.vrm`。`?model=` より先に効く） |
 | `?girl=original` | 女の子を、コードで作るオリジナルのモデル（`src/girlmodel.js`）にする。外から持ち込むアセットが無い（試作） |
 | `?name=さくら` | 女の子の名前（説明画面で付けた名前より先に使う。覚え直しはしない） |
@@ -985,12 +985,10 @@ VRM 1.0 モデル）です。リポジトリで唯一のバイナリアセット
 読み込みは非同期なので起動は待たせません。ファイルを消した場合はキャラクターが
 居ないだけで、部屋はそのまま動きます。
 
-女の子の見た目は、説明画面（I キー）の「女の子の見た目」で 8 つから選べます（`src/girlchoice.js`）。
+女の子の見た目は、説明画面（I キー）の「女の子の見た目」で 7 つから選べます（`src/girlchoice.js`）。
 `models/girl-swim.vrm`（水着コーデ）と `models/girl-street.vrm`（ストリートコーデ）は、Blender で作った自前の
 モデルです（VRM 1.0・水着 8MB・ストリート 11MB ほど。元データと作り方は vrgame2 の `blender/girl/`。実写寄りの仕上げは `blender/common/real_vrm.py`）。
-`models/girl-knit.vrm`（ニットコーデ。黒のハイネックニットとリボン柄のフレアスカート、ぱっつん前髪の黒髪ロング）も
-Blender で作った自前のモデルです（VRM 1.0・15MB ほど。元データと作り方は `blender/girl-knit/`）。
-`models/girl-onepiece.vrm`（ワンピースコーデ。黒地に花柄のジャカードのワンピース、薄い前髪のゆるふわセミロングボブ）も
+`models/girl-onepiece.vrm`（ワンピースコーデ。既定。黒地に花柄のジャカードのワンピース、薄い前髪のゆるふわセミロングボブ）も
 Blender で作った自前のモデルです（VRM 1.0・14MB ほど。元データと作り方は `blender/girl-onepiece/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。
 `models/girl-onepiece2.vrm`（ワンピースコーデ 2。白いレースのワンピース、頭頂からふくらみ、横が後ろへ流れる 80 年代風のレイヤーの髪）は、ワンピースコーデを写して作った 5 人目です（VRM 1.0・18MB ほど。元データと作り方は `blender/girl-onepiece2/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。
 `models/girl-dress.vrm`（ドレスコーデ。深い紫のカシュクールのミニドレス、レースの袖、波打つダークブラウンのロング、紫の花の髪飾り）は、ワンピースコーデを土台にした 6 人目です（VRM 1.0・19MB ほど。元データと作り方は `blender/girl-dress/`）。選ぶとページを読み込み直します。

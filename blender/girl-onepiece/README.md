@@ -49,3 +49,19 @@
 - 控え：`export/girl-onepiece-before-headsize.vrm`（頭を大きくする前）、`export/girl-onepiece-before-tongue.vrm`（舌を足す前）
 - 同じスクリプトが、唇の裏から口の奥までの内張り（`lining`。口の端に頬の裏の肌色が見えるのを防ぐ）も足し、半開きでも上の歯が見えるように、いつもの歯の位置を 3.2mm 下げる（`C` の `upper`）
 - 舌は歯のメッシュに足してあり、口の表情では下の歯といっしょに動く。大きさ・高さ・色は、スクリプトの先頭の `C`。上の歯が唇の下からのぞく高さは `SHOW`（半開きの口でも歯が見えるよう、唇の高さから計算して合わせる）
+
+## 髪の揺れ（2026-12-31）
+
+胸元の髪は 9 割が胸の骨に付いていて、顔を左右に回しても服に貼りついたまま動かなかった。`blender/common/hair_sway.py` で、頭につながる毛束の骨 6 本（`hairLock_*`。前 4・後ろ 2）に付け直した。`real_vrm.py` で作り直したら、舌・`slim_vrm.py`・`fix_eye_weights.py`・下の `skirt_sway.py` のあと、最後に掛け直す。
+`python -I blender/common/hair_sway.py <元.vrm> <出力.vrm> X_Hair X_Body,X_Dress 1.44 1.285`
+
+- 控え：`export/girl-onepiece-before-hairsway.vrm`
+- 座っているあいだ、ゲームは服の揺れを止めるが、`hairLock_` の骨だけは動かし続ける（`src/character.js`）
+
+## スカートの揺れ（2026-12-31）
+
+`blender/common/skirt_sway.py` で、脚に合わせて動く布の骨（`hemFront`・`hemBack`）と、その先で揺れる骨 4 本（`hemSway_*`）を足した。歩くと裾が 4〜10cm 遅れて揺れ、座ると布が膝の近くまで届く。座っているあいだ、裾の揺れは止まる。
+`python -I blender/common/skirt_sway.py <元.vrm> <出力.vrm> X_Skirt 1.0 .82 .28 X_Belt`
+
+- 掛ける順番：`skirt_sway.py` → `hair_sway.py`
+- 控え：`export/girl-onepiece-before-skirtsway.vrm`（髪の直しだけ入ったもの）

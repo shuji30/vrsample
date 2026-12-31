@@ -1,6 +1,6 @@
 // 女の子の VRM が、ゲームの仕様（docs/girl-blender.md の 4）を満たすかを調べる。Blender で書き出したあとに実行する。
 //
-//   node scripts/vrm-audit.mjs models/girl-knit.vrm   # 1 つ
+//   node scripts/vrm-audit.mjs models/girl-swim.vrm   # 1 つ
 //   node scripts/vrm-audit.mjs models/*.vrm           # 全部
 //
 // 調べること：VRM の版・利用条件（売り物に使えるか）・人型の骨・表情・視線・揺れ物（髪とスカート。スカートの骨の名前）・

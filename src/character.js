@@ -115,6 +115,8 @@ const LAP_FINGERS_IN = 0.25;
 const LAP_HANDS_APART = 0.015;
 /** 膝の上の手の、指の曲がり（ふだんの「軽く握った手」に対する割合） */
 const LAP_FINGER_CURL = 0.3;
+/** 台の縁を握る手の、指の曲がり（同じく割合） */
+const EDGE_FINGER_CURL = 0.45;
 /**
  * もとの手の形で、指が付け根からもう曲がっている子の、差し引く角度（rad。4 本の指の付け根・親指の付け根）。
  * 白いワンピースの子は、黒い花柄の子より指が約 17°・親指が約 26° 深く、そのまま握らせると鉤爪のように見えた
@@ -177,6 +179,9 @@ const STAND_POSE = {
   leftHand: [0, 0, -0.10],
   rightHand: [0, 0, 0.10],
 };
+
+/** 裾の広がったスカートの子の、腕の開き方（measureArmOut）：前腕・手の厚みの半分と布とのすき間、手首から指先まで（m）、開く角度の上限（rad） */
+const ARM_OUT = { fore: 0.055, palm: 0.074, hand: 0.12, max: 0.42 };
 
 /**
  * 座りポーズ。腿を前に倒して（-x）膝を曲げ（+x）、腕は少し前に置く。
@@ -1033,6 +1038,40 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   /**
+   * 立つ・歩くときに、下ろした腕を外へ開く角度（rad）。スカートの広がりを測り、手と前腕が布に入らない所まで開く。
+   * 全員同じ角度で下ろしていたので、裾の広がった白いワンピースの子は、手が布の中へ 7cm 入っていた。
+   * 腕を振るぶん（前後 17cm）の布の、いちばん外へ出ている所に合わせる
+   */
+  let armOut = 0;
+  function measureArmOut() {
+    const shoulder = bones.leftUpperArm;
+    if (!shoulder || !bones.leftLowerArm || !bones.leftHand) return 0;
+    const toLocal = new THREE.Matrix4().copy(group.matrixWorld).invert();
+    const at = shoulder.getWorldPosition(new THREE.Vector3()).applyMatrix4(toLocal);
+    const wrist = bones.leftLowerArm.position.length() + bones.leftHand.position.length();
+    const p = new THREE.Vector3();
+    let widest = 0;
+    vrm.scene.traverse((m) => {
+      const idx = m.isSkinnedMesh && m.geometry.attributes.skinIndex;
+      const wt = m.isSkinnedMesh && m.geometry.attributes.skinWeight;
+      if (!idx || !wt) return;
+      const cloth = m.skeleton.bones.map((b) => /hips|upperleg|upper_leg|skirt|^hem(front$|back$|sway_)/i.test(b?.name ?? ''));
+      for (let i = 0; i < idx.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (cloth[idx.getComponent(i, k)]) w += wt.getComponent(i, k);
+        if (w < 0.6) continue;
+        m.getVertexPosition(i, p).applyMatrix4(m.matrixWorld).applyMatrix4(toLocal);
+        const down = at.y - p.y;
+        if (Math.abs(p.z - at.z) > 0.17 || down < wrist * 0.5 || down > wrist + ARM_OUT.hand) continue;
+        // 手は指が内へ曲がっているぶん、前腕より厚く見る
+        const thick = down > wrist * 0.9 ? ARM_OUT.palm : ARM_OUT.fore;
+        widest = Math.max(widest, Math.atan2(Math.abs(p.x) + thick - Math.abs(at.x), down));
+      }
+    });
+    return clamp(widest - (Math.PI / 2 + STAND_POSE.leftUpperArm[2]), 0, ARM_OUT.max);
+  }
+
+  /**
    * 脚の寸法を、立ちポーズの実体から測る。
    *
    * 腿と脛の長さを足したものを「腰から足首までの高さ」として使ってはいけない。
@@ -1047,6 +1086,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const legTop = new THREE.Vector3();
     const ankle = new THREE.Vector3();
     group.updateMatrixWorld(true);
+    armOut = wearsSkirt ? measureArmOut() : 0;
     if (!bones.leftUpperLeg || !bones.leftFoot) return;
     bones.leftUpperLeg.getWorldPosition(legTop);
     bones.leftFoot.getWorldPosition(ankle);
@@ -1266,12 +1306,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     }
     const k = 1 - handOpen * 0.7;
     for (const side of ['left', 'right']) lapSoft[side] += ((onLap(side) ? 1 : 0) - lapSoft[side]) * Math.min(1, dt * 8);
+    for (const side of ['left', 'right']) edgeSoft[side] += ((edgeOf(side) && sitAmount > 0.5 ? 1 : 0) - edgeSoft[side]) * Math.min(1, dt * 4);
     for (const f of fingerNodes) {
       const g = gripSide[f.side] === null ? grip : gripSideNow[f.side];
       // 開いた平手（open）：指をほとんど伸ばす（台に置くブリッジの手）
-      const flat = hands[f.side]?.flat && hands.active ? 0.85 : 0;
+      const flat = hands[f.side]?.flat && hands.active ? 0.85 * (1 - edgeSoft[f.side]) : 0;
       f.node.rotation.set(0, 0, 0);
-      f.node.rotation[f.axis] = ((f.angle + (f.grip - f.angle) * g * (1 - lapSoft[f.side])) * (1 - lapSoft[f.side] * (1 - (hands.active && hands[f.side].aside ? 0 : LAP_FINGER_CURL))) - f.rest) * k * (1 - flat);
+      f.node.rotation[f.axis] = ((f.angle + (f.grip - f.angle) * g * (1 - lapSoft[f.side])) * (1 - lapSoft[f.side] * (1 - (hands.active && hands[f.side].aside ? EDGE_FINGER_CURL * edgeSoft[f.side] : LAP_FINGER_CURL))) - f.rest) * k * (1 - flat);
     }
   }
 
@@ -1674,6 +1715,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         lerp(a?.[2] ?? 0, b?.[2] ?? 0, sitAmount),
       );
     }
+    if (armOut > 0) {
+      if (bones.leftUpperArm) bones.leftUpperArm.rotation.z += armOut * (1 - sitAmount);
+      if (bones.rightUpperArm) bones.rightUpperArm.rotation.z -= armOut * (1 - sitAmount);
+    }
     // 腰と首の角度は上の表で毎フレーム入れ直している（歩き / 呼吸は加算で触る）。
     // 位置だけここで戻す
     if (bones.hips) {
@@ -2012,8 +2057,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (Math.abs(twist) + Math.abs(bow) < 1e-4) return;
     if (bones.spine) { bones.spine.rotation.y += twist * 0.45; bones.spine.rotation.x += bow * 0.55; }
     if (bones.chest) { bones.chest.rotation.y += twist * 0.55; bones.chest.rotation.x += bow * 0.45; }
-    if (bones.neck) bones.neck.rotation.x -= bow * 0.5;
-    if (bones.head) bones.head.rotation.x -= bow * 0.3;
+    if (bones.neck) bones.neck.rotation.x -= bow * 0.68;      // 首は付け根から起こす。頭だけで起こすと、首が胴の先へ長く突き出して見えた
+    if (bones.head) bones.head.rotation.x -= bow * 0.12;
   }
 
   const _gazeAt = new THREE.Vector3();
@@ -2523,7 +2568,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const hand = bones[`${side}Hand`];
     if (!upper || !lower || !hand) return;
     _gW.copy(target).addScaledVector(fingers, -0.07);
-    solveTwoBone(side, upper, lower, hand, lower.position.length(), hand.position.length(), _gW, amount, poleOverride);
+    const bench = hands.active ? smoothstep(0, 1, benchK[side]) : 0;
+    solveTwoBone(side, upper, lower, hand, lower.position.length(), hand.position.length(), _gW, amount, bench > 0 ? benchPole(side, poleOverride, bench) : poleOverride, hands.active ? elbowTurn[side] : null);
+    if (bench > 0) hingeElbow(upper, lower, hand, bench * amount);
     // 手の向き：休止姿勢は左手の指が +X・右手の指が -X、手のひらが -Y、親指が +Z
     _fX.copy(fingers).multiplyScalar(side === 'left' ? 1 : -1);
     _fY.set(0, 1, 0);
@@ -2535,13 +2582,103 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     _bq.copy(_pq).invert().multiply(_gQ);
     hand.quaternion.slerp(_bq, amount);
     hand.updateMatrixWorld(true);
+    shareTwist(upper, lower, hand, (1 - bench) / 3);
+  }
+
+  /**
+   * 台に手をつく腕の、肘の先を向ける向き：体の後ろ、少し外。
+   * ふだんの「外・下・少し後ろ」だと、かがんで肩が手より前へ出たときに、腕に直角な成分が前を向き、肘が逆へ折れた
+   */
+  const _bpA = new THREE.Vector3();
+  const _bpB = new THREE.Vector3();
+  function benchPole(side, base, k) {
+    const out = side === 'left' ? 1 : -1;
+    const sn = Math.sin(yaw);
+    const c = Math.cos(yaw);
+    if (base) _bpA.copy(base);
+    else _bpA.set(c * out * 0.55 - sn * 0.25, -1, -sn * out * 0.55 - c * 0.25);
+    return _bpA.lerp(_bpB.set(c * out * 0.5 - sn, 0, -sn * out * 0.5 - c), k);
+  }
+
+  /**
+   * 上腕を自分の軸のまわりに回して、肘の先（休止姿勢の -Z）を今の曲がる面（solveTwoBone の _pole）に合わせ、前腕はその面の中だけで曲げる。
+   * 肩から手への向きだけで解くと、肘の内側が正面を向かないまま、横へ折れて見えた
+   */
+  const _heX = new THREE.Vector3();
+  const _heZ = new THREE.Vector3();
+  const _heP = new THREE.Vector3();
+  const _heQ = new THREE.Quaternion();
+  function hingeElbow(upper, lower, hand, k) {
+    upper.getWorldQuaternion(_heQ);
+    _heX.copy(lower.position).normalize().applyQuaternion(_heQ);
+    _heZ.set(0, 0, -1).applyQuaternion(_heQ);
+    _heZ.addScaledVector(_heX, -_heZ.dot(_heX)).normalize();
+    _heP.copy(_pole).addScaledVector(_heX, -_pole.dot(_heX)).normalize();
+    const turn = Math.atan2(_heX.dot(_bpB.crossVectors(_heZ, _heP)), _heZ.dot(_heP));
+    upper.quaternion.multiply(_heQ.setFromAxisAngle(_heX.copy(lower.position).normalize(), turn * k));
+    lower.quaternion.slerp(IDENTITY, k);
+    upper.updateMatrixWorld(true);
+    lower.getWorldPosition(_c);
+    _b.subVectors(_goal, _c).normalize();
+    aimBone(lower, hand, _b, k);
+  }
+
+  /**
+   * 手の向きを決めたあとの、前腕のまわりのねじれを、上腕（up の割合）・前腕・手首に分ける（骨の位置と手の向きは変えない）。
+   * 手首だけに 60 度入っていて、手首が細くよじれて見えた。人の腕も、手のひらを返すときは前腕と肩が回る。
+   * 台に手をつく腕は、上腕の向きを肘に合わせてあるので、前腕と手首だけで分ける
+   */
+  const _twA = new THREE.Vector3();
+  const _twQ = new THREE.Quaternion();
+  const _twU = new THREE.Quaternion();
+  const _twL = new THREE.Quaternion();
+  const _twH = new THREE.Quaternion();
+  function shareTwist(upper, lower, hand, up) {
+    const q = hand.quaternion;
+    _twA.copy(hand.position).normalize();
+    let twist = 2 * Math.atan2(q.x * _twA.x + q.y * _twA.y + q.z * _twA.z, q.w);
+    twist = angleDelta(twist, 0);
+    if (Math.abs(twist) < 0.02) return;
+    upper.getWorldQuaternion(_twU);
+    lower.getWorldQuaternion(_twL);
+    hand.getWorldQuaternion(_twH);
+    _twL.multiply(_twQ.setFromAxisAngle(_twA, twist * (1 + up) / 2));
+    _twU.multiply(_twQ.setFromAxisAngle(_twA.copy(lower.position).normalize(), twist * up));
+    upper.quaternion.copy(upper.parent.getWorldQuaternion(_pq).invert()).multiply(_twU);
+    lower.quaternion.copy(_twU.invert()).multiply(_twL);
+    hand.quaternion.copy(_twL.invert()).multiply(_twH);
+    upper.updateMatrixWorld(true);
+  }
+
+  /**
+   * 肘の向き（_pole）が、腕（_dir）のまわりを急に回らないようにする。
+   * 姿勢を移る途中で、肘を逃がす向きが腕の向きとほぼ重なると、肘が 1 コマで 5cm 飛んでいた。前のコマの向きは体から見て覚える
+   */
+  const elbowTurn = { left: { v: new THREE.Vector3(), at: -1 }, right: { v: new THREE.Vector3(), at: -1 } };
+  const ELBOW_TURN_RATE = 4;      // rad/秒
+  const _epP = new THREE.Vector3();
+  const _epC = new THREE.Vector3();
+  function easePole(turn) {
+    const dt = elapsed - turn.at;
+    turn.at = elapsed;
+    if (dt >= 0 && dt < 0.2) {
+      _epP.copy(turn.v).applyAxisAngle(_epC.set(0, 1, 0), yaw);
+      _epP.addScaledVector(_dir, -_epP.dot(_dir));
+      if (_epP.lengthSq() > 1e-4) {
+        _epP.normalize();
+        const a = Math.atan2(_dir.dot(_epC.crossVectors(_epP, _pole)), _epP.dot(_pole));
+        const step = ELBOW_TURN_RATE * dt;
+        if (Math.abs(a) > step) _pole.copy(_epP).applyAxisAngle(_dir, Math.sign(a) * step);
+      }
+    }
+    turn.v.copy(_pole).applyAxisAngle(_epC.set(0, 1, 0), -yaw);
   }
 
   /** 肩-肘の 2 関節を、先の骨（長さ b。前腕 + 手のひら）の先が wrist に来るように解く */
-  function solveTwoBone(side, upper, lower, hand, a, b, wrist, amount, poleOverride) {
+  function solveTwoBone(side, upper, lower, hand, a, b, wrist, amount, poleOverride, turn = null) {
     upper.getWorldPosition(_a);
     _dir.subVectors(wrist, _a);
-    const d = clamp(_dir.length(), Math.abs(a - b) + 0.01, (a + b) * (hands.active && hands[side].aside ? 0.996 : 0.985));      // 台につく手は、肘を伸ばしきってよい
+    const d = clamp(_dir.length(), Math.abs(a - b) + 0.01, (a + b) * (hands.active ? 0.985 + 0.011 * smoothstep(0, 1, benchK[side]) : 0.985));      // 台につく手は、肘を伸ばしきってよい
     _dir.normalize();
     _goal.copy(_a).addScaledVector(_dir, d);
 
@@ -2552,6 +2689,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     _pole.addScaledVector(_dir, -_pole.dot(_dir));
     if (_pole.lengthSq() < 1e-6) _pole.set(0, -1, 0);
     _pole.normalize();
+    if (turn) easePole(turn);
 
     const cosA = clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
     const alpha = Math.acos(cosA);
@@ -3009,13 +3147,35 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     lapSkin[side] ??= handSkin[side].filter((_, i) => i % 3 === 0);
     return lapSkin[side];
   }
+  /**
+   * 台の縁を握る手（reachHands の edge）：手のひらの付け根を縁に乗せ、手を下へ傾けて、指を縁の前へ下ろす。
+   * 平手のままだと、かがんだときに手首が 120 度も反り返って見えた。縁より先の指は台の外なので、高さを測るときに数えない
+   */
+  const edgeOf = (side) => (hands.active && hands[side].aside && hands[side].edge) || null;
+  /** 縁から手を離しきるまでは、握っていた縁を覚えておく（すぐ忘れると、離す瞬間に手の傾きが変わって腕が飛ぶ）。傾きはなめらかに変える */
+  const heldEdge = { left: null, right: null };
+  function holdEdge(side, dt) {
+    const e = edgeOf(side);
+    const h = heldEdge[side];
+    if (e) {
+      const pitch = h ? h.pitch + (e.pitch - h.pitch) * Math.min(1, dt * 4) : e.pitch;
+      heldEdge[side] = Object.assign(h ?? {}, e, { pitch });
+    } else if (benchK[side] <= 0) heldEdge[side] = null;
+    return heldEdge[side];
+  }
+  const pastEdge = (p, e) => (p.x - e.x) * e.nx + (p.z - e.z) * e.nz > 0;
+  const edgeSoft = { left: 0, right: 0 };
   function wristAboveBench(side, dt) {
     if (!handSkin) collectHandSkin();
     // 指の形は置いているあいだほとんど変わらないので、6 コマに 1 回測る
     if (restTick[side]++ % 6 === 0 && handSkin[side].length) {
       const wrist = rawHand(side).getWorldPosition(_lapP).y;      // 皮膚と同じ、前のコマで描いた骨
       let low = 0;
-      for (const [m, i, press] of handSkin[side]) low = Math.max(low, wrist - m.getVertexPosition(i, _lapE).applyMatrix4(m.matrixWorld).y - press);
+      const edge = heldEdge[side];
+      for (const [m, i, press] of handSkin[side]) {
+        m.getVertexPosition(i, _lapE).applyMatrix4(m.matrixWorld);
+        if (!edge || !pastEdge(_lapE, edge)) low = Math.max(low, wrist - _lapE.y - press);
+      }
       restWant[side] = clamp(low + 0.002, 0.015, 0.12);
     }
     restHeight[side] += (restWant[side] - restHeight[side]) * Math.min(1, dt * 5);
@@ -3039,11 +3199,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const out = side === 'left' ? 1 : -1;
       if (hands[side].flat) lapFingers[side].copy(hands[side].flat);      // 遊びの側が、指の向きも置く所も決めている（ゴンドラ）
       else lapFingers[side].copy(_lapF).addScaledVector(_lapSide, -out * LAP_FINGERS_IN).normalize();
-      hands[side].target.addScaledVector(_lapSide, out * (hands[side].flat ? lapAside[side] : LAP_HANDS_APART));
+      const edge = holdEdge(side, step);
+      if (edge) { hands[side].target.x += edge.nz * out * lapAside[side]; hands[side].target.z -= edge.nx * out * lapAside[side]; }      // 縁に沿ってずらす
+      else hands[side].target.addScaledVector(_lapSide, out * (hands[side].flat ? lapAside[side] : LAP_HANDS_APART));
       // 腿の傾き・台につくときの反りは、姿勢が変わる瞬間に手が飛ばないよう、なめらかに混ぜる
       benchK[side] = clamp(benchK[side] + (hands[side].aside ? 1 : -1) * step * 1.6, 0, 1);
       const onBench = smoothstep(0, 1, benchK[side]);
-      lapFingers[side].y += lapOf[side].slope * (1 - onBench) + (PALM_PITCH - palmLift) * onBench;
+      lapFingers[side].y += lapOf[side].slope * (1 - onBench) + (edge ? -edge.pitch : PALM_PITCH - palmLift) * onBench;
       lapFingers[side].normalize();
       // target は手のひらの中心
       if (onBench > 0) hands[side].target.y += onBench * (wristAboveBench(side, step) + 0.07 * lapFingers[side].y);
@@ -3324,6 +3486,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         // ahead は、布がふくらんだぶん膝のほうへ出す割合（flat を渡したときは、省くと 0）
         hands[side].lap = Boolean(src?.lap);
         hands[side].aside = src?.aside ?? 0;
+        // 台の縁を握る（aside といっしょに使う）：{ x, z, nx, nz, pitch }。縁の上の点、台から外へ向かう向き、手を下へ傾ける量（正接）
+        hands[side].edge = src?.edge ?? null;
         hands[side].ahead = src?.ahead ?? (src?.flat ? 0 : 1);
         // 棒を握る：axis は握る棒の向き（親指の側）。target は棒の中心（拳の穴）になる
         if (src?.grip) hands[side].axis = (hands[side].axis ?? new THREE.Vector3()).copy(src.grip).normalize();

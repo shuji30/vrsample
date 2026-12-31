@@ -103,22 +103,25 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
   /**
    * 乗っているあいだの姿勢。ゆっくり行き来する。
    *   lap    ：手を膝の上にそろえる
-   *   seat   ：手のひらを広げて、両手を肩の真下のシートにつく。背すじは伸ばしたまま（straight：届かないぶんは、かがまずに、肩を少し落として手のひらの付け根を浮かせる）
+   *   seat   ：両手で、腰の横のシートの前の縁を軽く握る（edge：手を下へ傾ける量、back：手首を縁より奥へ置く長さ）。背すじは伸ばしたまま（straight：届かないぶんは、かがまずに、肩を少し落として手のひらの付け根を浮かせる）
    *   window ：体を戸のほうへ向け、上半身をひねって、背中の窓から海を眺める。向かいのプレイヤーからは、後頭部とうなじが見える
-   *   ask    ：腰ごと前へ寄って、正面から深く前かがみになり、顔を見つめながら「どうしたの？」
-   *   what   ：両手をシートについて身を乗り出し、首をかしげてのぞき込むように「なあに？」
+   *   ask    ：腰ごと前へ寄って、両手を腿に置き、顔を見つめながら「どうしたの？」
+   *   what   ：両手を腿に置いて少し寄り、首をかしげて「なあに？」。どちらも深くかがませない：手をシートや膝へ伸ばすと、背中が丸まり肩が落ちて、首が長く突き出して見えた
    * 点は座面の上の、座っている所から。f は前、l は左（どちらも体の向きから見て）、x・z はゴンドラから見た向き
    */
   const POSES = {
     lap: { yaw: 0, hold: [7, 4], left: { f: 0.24, l: 0.075, y: 0.13, ahead: 1, in: 0.25 }, right: { f: 0.25, l: -0.075, y: 0.13, ahead: 1, in: 0.25 } },
-    seat: { yaw: 0, straight: true, sink: 0.036, hold: [9, 6], left: { f: 0.13, l: 0.19, y: 0, in: -0.15, aside: 0.2 }, right: { f: 0.13, l: -0.19, y: 0, in: -0.15, aside: 0.2 } },
+    seat: { yaw: 0, straight: true, sink: 0.036, hold: [9, 6], left: { edge: 0.85, back: 0.025, l: 0.19, in: -0.15, aside: 0.2 }, right: { edge: 0.85, back: 0.025, l: -0.19, in: -0.15, aside: 0.2 } },
     // 左手は窓の下の手すり（ferriswheel.js の rail）に、右手は腿の上に。上腕を下ろし、前腕を手すりに沿わせる：
     // 肘は後ろの下（pole）。体をひねっているので、決まりの向き（体の横）では前へ曲がってしまう
     window: { yaw: 0.7, twist: 0.65, look: { yaw: 0.8, pitch: -0.1 }, hold: [11, 6], left: { x: 0.3, z: -0.25, y: 0.215, dir: [0.85, -0.36, -0.38], pole: [-0.7, -1, 0.2] }, right: { f: 0.25, l: -0.05, y: 0.13, ahead: 1, in: 0 } },
     // slide：腰ごと前へずれる長さ（m）
-    ask: { yaw: -0.4, lean: 0.56, slide: 0.1, say: 'ferrisAsk', hold: [4.5, 1.5], left: { f: 0.29, l: 0.08, y: 0.13, ahead: 1, in: 0.15 }, right: { f: 0.29, l: -0.08, y: 0.13, ahead: 1, in: 0.15 } },
-    what: { yaw: -0.25, lean: 0.44, tilt: -0.2, sink: 0.028, slide: 0.03, say: 'ferrisWhat', hold: [4, 1.5], left: { f: 0.13, l: 0.2, y: 0, in: -0.1, aside: 0.2 }, right: { f: 0.13, l: -0.2, y: 0, in: -0.1, aside: 0.2 } },
+    ask: { yaw: -0.4, lean: 0.2, slide: 0.08, say: 'ferrisAsk', hold: [4.5, 1.5], left: { f: 0.27, l: 0.08, y: 0.13, ahead: 1, in: 0.15 }, right: { f: 0.27, l: -0.08, y: 0.13, ahead: 1, in: 0.15 } },
+    what: { yaw: -0.25, lean: 0.13, tilt: -0.2, slide: 0.05, say: 'ferrisWhat', hold: [4, 1.5], left: { f: 0.25, l: 0.075, y: 0.13, ahead: 1, in: 0.25 }, right: { f: 0.26, l: -0.075, y: 0.13, ahead: 1, in: 0.25 } },
   };
+  /** シートの前の縁までの、座っている所からの距離（m。ferriswheel.js の bench） */
+  const SEAT_EDGE = 0.13;
+  const edges = { left: { x: 0, z: 0, nx: 0, nz: 1, pitch: 0 }, right: { x: 0, z: 0, nx: 0, nz: 1, pitch: 0 } };
   const MOVE = 1.9;             // 次の姿勢へ移る秒数
   /** かがんだときも、顔と顔のあいだをこれだけは空ける（m）。プレイヤーが身を乗り出していたら、そのぶん浅くかがむ */
   const ASK_GAP = 0.6;
@@ -158,17 +161,20 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     const h = POSES[p][side];
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    // スカートでない子の前かがみは、両手で膝を押さえる
-    if (POSES[p].say && !body.wearsSkirt && body.knee(side, out)) {
-      out.y += 0.06;
-      out.x -= fx * 0.015;
-      out.z -= fz * 0.015;
-      dir.set(fx, 0, fz);
-      return;
-    }
     if (h.dir) {
       out.set(seat.x + h.x, seat.y + h.y, seat.z + h.z);
       dir.set(...h.dir).normalize();
+      return;
+    }
+    // シートの縁を握る手：手のひらを縁に乗せ、指は縁の前へ下ろす。体が斜めを向いていても、縁に沿って左右へ開く
+    if (h.edge) {
+      const w = ferris.girlYaw();
+      const nx = Math.sin(w);
+      const nz = Math.cos(w);
+      const aside = h.in * (side === 'left' ? -1 : 1);
+      dir.set(nx + nz * aside, 0, nz - nx * aside).normalize();
+      const along = SEAT_EDGE - h.back + 0.07 / Math.hypot(1, h.edge);
+      out.set(seat.x + nx * along + nz * h.l, seat.y, seat.z + nz * along - nx * h.l);
       return;
     }
     // スカートの布が無い子は、腰のポーチや腿の付け根を避けて、少し膝のほうへ置く
@@ -198,15 +204,13 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
       near = THREE.MathUtils.clamp((d - ASK_GAP) / 0.25, 0, 1);
     }
     const leanOf = (p) => (p.lean ?? 0) * (p.lean > 0 ? near : 1);
-    body.setTorso({ twist: mix(A.twist, B.twist), lean: mix(leanOf(A), leanOf(B)), side: mix(A.side, B.side), tilt: mix(A.tilt, B.tilt), reach: k > 0.9 && (B.straight ? 'shoulders' : true), look: B.look && k > 0.15 ? B.look : null });
+    body.setTorso({ twist: mix(A.twist, B.twist), lean: mix(leanOf(A), leanOf(B)), side: mix(A.side, B.side), tilt: mix(A.tilt, B.tilt), reach: k > 0.9 && (B.straight ? 'shoulders' : !B.say), look: B.look && k > 0.15 ? B.look : null });
     ferris.girlSeat(seat);
     const slide = mix(A.slide, B.slide) * near;
     body.position.x += Math.sin(yaw) * slide;
     body.position.z += Math.cos(yaw) * slide;
     // 手をついて体を支えるときは、クッションが沈むぶん腰を下げる
-    if (body.wearsSkirt || !B.say) body.position.y -= mix(A.sink, B.sink);
-    // スカートでない子の「なあに？」も、両手は膝
-    const onKnees = Boolean(B.say) && !body.wearsSkirt;
+    body.position.y -= mix(A.sink, B.sink);
     const spec = {};
     for (const [side, out] of [['left', left], ['right', right]]) {
       handOf(poseFrom, side, yaw, point, aim);
@@ -214,7 +218,17 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
       out.lerpVectors(point, out, k);
       fingers[side].lerpVectors(aim, fingers[side], k).normalize();
       if (poseMix < 1) out.y += Math.sin(Math.PI * k) * 0.06;            // 腿や腰をまたぐので、少し持ち上げて動かす
-      spec[side] = { target: out, amount: 1, lap: true, flat: fingers[side], ahead: mix(A[side].ahead, B[side].ahead), aside: onKnees ? 0 : B[side].aside ?? 0 };
+      spec[side] = { target: out, amount: 1, lap: true, flat: fingers[side], ahead: mix(A[side].ahead, B[side].ahead), aside: B[side].aside ?? 0 };
+      if (B[side].edge) {
+        const w = ferris.girlYaw();
+        const e = edges[side];
+        e.nx = Math.sin(w);
+        e.nz = Math.cos(w);
+        e.x = seat.x + e.nx * SEAT_EDGE;
+        e.z = seat.z + e.nz * SEAT_EDGE;
+        e.pitch = B[side].edge;
+        spec[side].edge = e;
+      }
       if (A[side].pole || B[side].pole) spec[side].pole = poleOf(A[side], yaw, pole).lerp(poleOf(B[side], yaw, pole2), k);
     }
     body.reachHands(spec);

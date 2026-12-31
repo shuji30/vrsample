@@ -3,6 +3,7 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { ROOM } from './room.js';
 import { THEMES, DEFAULT_THEME } from './themes.js';
 import { foliageLight } from './foliage.js';
+import { distinctMeshes, only, unready } from './shaderprep.js';
 
 /**
  * ライティングと環境マップ。写実性のほとんどはここで決まる。
@@ -47,7 +48,7 @@ const OUTDOOR_PROBE = new THREE.Vector3(0, 6, -18);
  */
 export function createLighting(renderer, scene, {
   windows, lampSockets, skyUniforms, shadowMapSize = 4096, environment = true,
-  outdoorHide = () => [], outdoorSwap = [], outdoorMaterials = [],
+  outdoorHide = () => [], outdoorSwap = [], outdoorMaterials = [], alsoWarm = () => [],
 }) {
   RectAreaLightUniformsLib.init();
 
@@ -118,6 +119,13 @@ export function createLighting(renderer, scene, {
     scene.add(light);
     return { light, socket };
   });
+
+  // 室内灯と一緒に、光源として数えたり外したりする物（車のヘッドライト）。明るさは持ち主が決める
+  const lampLights = lamps.map(({ light }) => light);
+  function follow(light) {
+    lampLights.push(light);
+    light.visible = lampsOn(currentTheme);
+  }
 
   // --- 環境マップ ---------------------------------------------------------
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -223,33 +231,33 @@ export function createLighting(renderer, scene, {
   const warmTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace });
   const lampsOn = (key) => (THEMES[key] ?? THEMES[DEFAULT_THEME]).lampIntensity > 0.01;
 
-  /** シェーダーが別になる組み合わせごとに、見えている物を 1 つずつ */
+  /** シェーダーが別になる組み合わせごとに、見えている物（と、alsoWarm の入れ物の中）を 1 つずつ */
   function listMaterials() {
-    const found = new Map();
-    scene.traverseVisible((o) => {
-      if (!o.material || o.layers.mask === 0 || o.userData.shadowProxy) return;
-      for (const m of [].concat(o.material)) {
-        found.set(`${m.uuid}|${o.isSkinnedMesh}|${o.isInstancedMesh}|${Boolean(o.instanceColor)}|${o.receiveShadow}|${Object.keys(o.geometry?.attributes ?? {})}|${Object.keys(o.geometry?.morphAttributes ?? {})}`, o);
-      }
-    });
-    return [...found.values()];
+    const meshes = [];
+    const add = (o) => { if (o.material && o.layers.mask !== 0) meshes.push(o); };
+    scene.traverseVisible(add);
+    for (const root of alsoWarm()) for (const o of root.children) o.traverseVisible(add);
+    return distinctMeshes(meshes);
   }
 
-  /** 反対の明かり（画面用と、環境マップに焼く用）と、いまの明かり（焼く用。あとから読み込まれた物は、まだ焼いたことがない） */
+  /** 反対の明かりと、いまの明かりの、それぞれ画面用と、環境マップに焼く用 */
   function compileOne(object, camera, on, visible) {
-    const one = { traverse: (visit) => visit(object), traverseVisible: () => {} };
+    const one = only(object);
     const target = renderer.getRenderTarget();
     const { toneMapping } = renderer;
     try {
-      for (const { light } of lamps) light.visible = on;
+      for (const light of lampLights) light.visible = on;
       renderer.compile(one, camera, scene);
       renderer.setRenderTarget(warmTarget);
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.compile(one, camera, scene);
-      lamps.forEach(({ light }, i) => { light.visible = visible[i]; });
+      lampLights.forEach((light, i) => { light.visible = visible[i]; });
+      renderer.compile(one, camera, scene);
+      renderer.setRenderTarget(target);
+      renderer.toneMapping = toneMapping;
       renderer.compile(one, camera, scene);
     } finally {
-      lamps.forEach(({ light }, i) => { light.visible = visible[i]; });
+      lampLights.forEach((light, i) => { light.visible = visible[i]; });
       renderer.toneMapping = toneMapping;
       renderer.setRenderTarget(target);
     }
@@ -260,11 +268,11 @@ export function createLighting(renderer, scene, {
    */
   function warm(camera, budget, waiting) {
     if (warmed) return;
-    if (renderer.info.programs.reduce((n, p) => n + (p.isReady() ? 0 : 1), 0) > waiting) return;
+    if (unready(renderer) > waiting) return;
     queue ??= listMaterials();
     const until = performance.now() + budget;
     const on = !lampsOn(currentTheme);
-    const visible = lamps.map(({ light }) => light.visible);
+    const visible = lampLights.map((light) => light.visible);
     try {
       while (queue.length && performance.now() < until) compileOne(queue.pop(), camera, on, visible);
     } catch (error) {
@@ -307,13 +315,14 @@ export function createLighting(renderer, scene, {
     for (const { light, socket } of lamps) {
       light.color.setHex(theme.lampColor);
       light.intensity = socket.intensity * theme.lampIntensity;
-      // 消えているライトのシャドウマップを毎フレーム焼いても意味がない
-      light.visible = light.intensity > 0.01;
       if (socket.material) {
         socket.material.emissive.setHex(theme.lampColor);
         socket.material.emissiveIntensity = theme.lampIntensity * 1.6;
       }
     }
+
+    // 消えているライトのシャドウマップを毎フレーム焼いても意味がない
+    for (const light of lampLights) light.visible = lampsOn(currentTheme);
 
     skyUniforms.topColor.value.setHex(theme.skyTop);
     skyUniforms.bottomColor.value.setHex(theme.skyBottom);
@@ -393,7 +402,10 @@ export function createLighting(renderer, scene, {
     lamps,
     setTheme,
     warm,
+    /** 裏での用意が済んだか */
+    get prepared() { return warmed && unready(renderer) === 0; },
     canSwitch,
+    follow,
     setShadowFocus,
     tickShadow,
     refreshEnvironment,

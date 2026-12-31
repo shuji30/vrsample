@@ -12,6 +12,7 @@ import { createTrackside, circuitGroves } from './trackside.js';
 import { mergeStatic, mergeShadows, mergeShadowsByParent, checkMerged } from './merge.js';
 import { createFarCull } from './farcull.js';
 import { createWallCull } from './wallcull.js';
+import { bindShaderPrep, prepare } from './shaderprep.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
 import { createMemory } from './memory.js';
@@ -216,7 +217,9 @@ export function createWorld(renderer, scene, {
   const furniture = createFurniture(scene, tex, (key) => requestTheme(key));
   createRoomDecor(room.group, tex);
 
+  if (camera) bindShaderPrep(renderer, scene, camera);
   lighting = createLighting(renderer, scene, {
+    alsoWarm: () => [belowCliff, ...belowCliff.userData.parts],   // 崖の下は、ふだん隠している
     windows: room.windows,
     lampSockets: furniture.lampSockets,
     skyUniforms: park.skyUniforms,
@@ -247,7 +250,7 @@ export function createWorld(renderer, scene, {
   }) : null;
   // 庭に出るとキャッチボールが始まる（プレイヤーの頭 = camera の位置で判定）
   const catchGame = camera
-    ? createCatchGame({ character, ball: furniture.ball, camera, scene, voice })
+    ? createCatchGame({ character, ball: furniture.ball, camera, scene, voice, clampWalk: (x, z, from) => clampToBounds(x, z, 0.22, from), groundAt: (x, z) => groundHeight(x, z) })
     : null;
 
   const { grabbables, buttons } = furniture;
@@ -407,18 +410,28 @@ export function createWorld(renderer, scene, {
   road.setNight(themeKey === 'night' ? 1 : themeKey === 'sunset' ? 0.5 : 0);
   const f40 = createGT3({ park: F40_PARK, color: 0xc8161d, style: 'lexus', track: road.track, name: 'f40' });
   scene.add(f40.group);
-  // ヘッドライト（本物の光源 2 つ。影は付けない）。夜に乗っているあいだだけ灯す
+  // ヘッドライト（本物の光源 2 つ。影は付けない）。夜に乗っているあいだだけ灯す。乗ったときに光源の数が変わると、
+  // シェーダーの作り直しで十数秒固まるので、数は室内灯と一緒に変え（lighting.js の follow）、乗っていないあいだは明るさを 0 にする
+  // ルームミラーを描くあいだは車を隠す（gt3.js の renderMirror）ので、車の子にはせず、場面に置いて車の位置に合わせる
+  const headRig = new THREE.Group();
+  headRig.name = 'headRig';
+  headRig.updateMatrixWorld = () => {
+    f40.model.root.updateWorldMatrix(true, false);
+    headRig.matrixWorld.copy(f40.model.root.matrixWorld);
+    for (const o of headRig.children) o.updateMatrixWorld(true);
+  };
+  scene.add(headRig);
   const headlights = [-1, 1].map((side) => {
     const l = new THREE.SpotLight(0xfff1d6, 0, 80, 0.42, 0.55, 1.1);
     l.position.set(side * 0.66, 0.62, 2.45);   // 車の鼻先より前（後ろに置くと自分の車を照らす）
     l.target.position.set(side * 0.9, 0, 24);
-    f40.model.root.add(l, l.target);
-    l.visible = false;
+    headRig.add(l, l.target);
+    lighting?.follow(l);
     return l;
   });
   updateHeadlights = () => {
     const on = f40Ridden && (themeKey === 'night' || themeKey === 'sunset');
-    for (const l of headlights) { l.visible = on; l.intensity = themeKey === 'night' ? 90 : 45; }
+    for (const l of headlights) l.intensity = !on ? 0 : themeKey === 'night' ? 90 : 45;
     for (const m of f40.model.headMats) m.emissiveIntensity = on ? 3 : 0.8;
   };
   let f40Ridden = false;
@@ -1349,7 +1362,7 @@ export function createWorld(renderer, scene, {
     const play = currentPlay(plays);
     memory?.notePlay(play);
     memory?.noteRally(catchGame?.stats?.rally);
-    mapBoard?.update(dt, { ready: character.body.loaded, day: themeKey === 'day' });
+    mapBoard?.update(dt, { ready: character.body.loaded && (lighting?.prepared ?? true), day: themeKey === 'day' });
     // ポケバイは下で動かす（女の子が見ていないあいだもラップを数える）
     if (play === 'catch') catchGame?.update(dt);
     else if (play && play !== 'bike') plays[play].update(dt);
@@ -1702,7 +1715,14 @@ export function createWorld(renderer, scene, {
     mergeShadows(park.group, { cell: 20, skip: (o) => !still(o) || ['hill', 'sarusuberi'].includes(o.name) });
   }
 
-  Promise.allSettled([natureReady, character?.ready]).then(() => { allLoaded = true; });
+  // 女の子は、シェーダーの用意ができるまで描かない（描くときに作ると、出てきたコマで固まる）
+  const girlShown = character?.ready?.then(async (vrm) => {
+    if (!vrm?.scene || !camera) return;
+    const masks = [];
+    vrm.scene.traverse((o) => { if (o.isMesh) { masks.push([o, o.layers.mask]); o.layers.mask = 0; } });
+    try { await prepare(vrm.scene); } finally { for (const [o, mask] of masks) o.layers.mask = mask; }
+  });
+  Promise.allSettled([natureReady, girlShown]).then(() => { allLoaded = true; });
 
   return {
     surfaceAt,

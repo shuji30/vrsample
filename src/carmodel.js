@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VERSION } from './version.js';
 import { mergeShadows } from './merge.js';
+import { prepare } from './shaderprep.js';
 
 /**
  * 車の見た目を、配布されている 3D モデル（GLB）と入れ替える。gt3.js の createGT3Model がコードで組んだ模型を作り、
@@ -118,6 +119,8 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
       o.material.roughness = Math.max(o.material.roughness, 0.05);
     }
   });
+
+  await prepare(src);
 
   // コードで組んだ模型を隠す（ハンドルの輪とハブ・ミラーの枠も）
   for (const o of shell) o.visible = false;

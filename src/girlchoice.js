@@ -45,6 +45,21 @@ export function girlModelId() {
   return DEFAULT_GIRL_MODEL;
 }
 
+/**
+ * 女の子ごとの、はじめの声。V キーで選び直した人には、選んだほうを使う。
+ *   clips：その子の声のファイル（scripts/voicevox.mjs --speaker 番号 --out voices/<id> で作る）。省くと共通の声（voices/voicevox）
+ *   tone ：声の高さと話す速さの倍率。共通の声を使う子を聞き分けられるようにする。自分の声のファイルを作ったら 1 に戻す
+ */
+const GIRL_VOICES = {
+  onepiece: { tone: 1 },
+  onepiece2: { tone: 1.05 },
+  dress: { tone: 0.92 },
+  blouse: { tone: 0.96 },
+  swim: { tone: 1.08 },
+  street: { tone: 0.94 },
+};
+export const girlVoice = (id = girlModelId()) => ({ clips: 'voices/voicevox/manifest.json', tone: 1, ...GIRL_VOICES[id] });
+
 /** いま選ばれているモデルのファイル */
 export function girlModelUrl(version = '') {
   // 版を付けて読む：モデルを作り直しても名前が同じだと、ブラウザが覚えている古いファイルが出てしまう

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { audioContext, bus, spatial } from './mixer.js';
 import { VERSION } from './version.js';
+import { prepare } from './shaderprep.js';
 
 /**
  * ウェルシュ・コーギー（ペンブローク）の「こむぎ」。庭と公園に放し飼いにしてある。
@@ -290,7 +291,8 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
   group.add(model.root);
   scene.add(group);
   // Blender で作ったモデルが読めたら、入れ替える（版を付けて読む：作り直しても名前が同じなので、ブラウザが古いファイルを出さないように）
-  loadRiggedModel(`./models/corgi.glb?v=${encodeURIComponent(VERSION)}`).then((rigged) => {
+  loadRiggedModel(`./models/corgi.glb?v=${encodeURIComponent(VERSION)}`).then(async (rigged) => {
+    await prepare(rigged.root);
     group.remove(model.root);
     model = rigged;
     group.add(model.root);

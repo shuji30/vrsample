@@ -6,6 +6,7 @@
 
 ```
 models/character.vrm    このリポジトリのオーナーが自作した VRM 1.0 モデル（VRoid Studio。売り物に使えない利用条件なので、既定ではない）
+models/girl-knit.vrm    Blender で作った自前のモデル・ニットコーデ（VRM 1.0。観覧車で風が吹くと前髪がめくれる。作り方は blender/girl-knit/）
 models/girl-swim.vrm    Blender で作った自前のモデル・水着コーデ（VRM 1.0）
 models/girl-street.vrm  Blender で作った自前のモデル・ストリートコーデ（VRM 1.0）
 models/girl-onepiece.vrm Blender で作った自前のモデル・ワンピースコーデ（VRM 1.0。作り方は blender/girl-onepiece/。既定）

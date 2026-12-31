@@ -221,6 +221,24 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     body.reachHands(spec);
     body.setGrip(0);
   }
+  // 窓から入る風：ふだんはそよぎ、ときどき 1〜2 秒の突風で前髪がめくれて眉が見える。
+  // 突風までの残りは、こちらを向いているあいだだけ数える（海を眺めているときは、めくれても見えない）
+  let gustIn = 5;
+  let gustLeft = 0;
+  let gustPower = 1;
+  function applyWind(dt) {
+    const up = ferris.phase === 'riding' ? THREE.MathUtils.clamp((ferris.height - 1.5) / 4, 0, 1) : 0;    // 乗り場では吹かない
+    if (gustLeft > 0) {
+      gustLeft -= dt;
+      if (gustLeft <= 0) gustIn = 7 + Math.random() * 8;
+    } else if (up >= 1 && pose !== 'window' && poseMix >= 1) {
+      gustIn -= dt;
+      if (gustIn < 1.6 && body.hairWind) lookFor = Math.min(lookFor, 0);      // 吹く少し前に、こちらを見る（めくれた前髪の下の眉が見えるように）
+      if (gustIn <= 0) { gustLeft = 1 + Math.random() * 0.8; gustPower = 0.85 + Math.random() * 0.15; }
+    }
+    // 風は東の窓から西へ抜ける。女の子の顔から見た向きに直す
+    body.setHairWind({ gust: gustLeft > 0 ? gustPower * up : 0, breeze: 0.4 + 0.6 * up, dir: -Math.cos(body.yaw ?? ferris.girlYaw()) });
+  }
   function sayOnce(key, when) {
     if (!when || said[key]) return;
     said[key] = true;
@@ -265,6 +283,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
         poseLeft -= dt;
         if (ferris.phase !== 'riding') { if (poseMix >= 1) setPose('lap'); } else if (poseLeft < 0 && poseMix >= 1) setPose(nextPose());
         applyPose(dt);
+        applyWind(dt);
         if (POSES[pose].say && !asked && poseMix > 0.75) { asked = true; voice?.say(POSES[pose].say); }
         const p = ferris.progress;
         // 乗っているあいだはほとんど窓の外を見て、ときどき（20 秒ほどに 1 回）向かいのプレイヤーと目を合わせる
@@ -297,7 +316,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
         }
         if (ferris.phase === 'arrived') sayOnce('ferrisEnd', true);
         // プレイヤーが降りたら（乗り場に着いていれば）降りる
-        if (!playerRiding) { body.setTorso(); state = 'getOut'; timer = 0; from.copy(body.position); ferris.girlBoard(board); }
+        if (!playerRiding) { body.setHairWind(); body.setTorso(); state = 'getOut'; timer = 0; from.copy(body.position); ferris.girlBoard(board); }
         break;
       }
       case 'getOut': {
@@ -333,6 +352,9 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
 
   function finish() {
     body.setTorso();
+    body.setHairWind();
+    gustIn = 5;
+    gustLeft = 0;
     pose = poseFrom = 'lap';
     poseMix = 1;
     poseLeft = 5;
@@ -352,6 +374,8 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     update,
     /** 検証用：姿勢を選ぶ（lap / seat / window / ask / what） */
     setPose,
+    /** 検証用：すぐに突風を吹かせる（秒） */
+    blow(seconds = 1.4) { lookFor = 0; gustLeft = seconds; gustPower = 1; },
     get pose() { return pose; },
     start,
     stop,

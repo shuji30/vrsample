@@ -4,6 +4,7 @@ import { createMapImage, createMapScreen } from './map.js';
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { createWorld } from './world.js';
+import { prepareView } from './shaderprep.js';
 import { createPlayer } from './controllers.js';
 import { createDesktopControls } from './desktop.js';
 import { createKartDrive } from './kartdrive.js';
@@ -491,6 +492,8 @@ const talkEye = new THREE.Vector3();
   let vrMenu = null;
   /** 画面の地図（map.js）。PC・スマホ */
   let mapScreen = null;
+  // 最初のコマに要るシェーダーを先に用意する（描くときに作ると、「はじめる」を押せるようになった直後に数秒固まる）
+  await prepareView((k) => report(`景色を用意しています… ${Math.round(k * 100)}%`));
   renderer.setAnimationLoop((timestamp) => {
     try {
       timer.update(timestamp);

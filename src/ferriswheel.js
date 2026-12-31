@@ -77,9 +77,23 @@ function gondolaModel(color) {
   g.add(door);
   door.userData.mover = true;   // 戸だけ単独で動く（merge.js でまとめない）
   g.userData.door = door;
-  const glassBox = new THREE.Mesh(new THREE.BoxGeometry(W - 0.04, 1.2, D - 0.04), glass);
-  glassBox.position.y = 1.35;
-  g.add(glassBox);
+  // ガラス：南北は上まで。東西の窓は上を 40cm 開けてあり、上ると風が通って女の子の髪がなびく（ferrisgame.js）
+  for (const [w, h, x, z, turn] of [
+    [W - 0.04, 1.2, 0, -D / 2 + 0.02, Math.PI],
+    [W - 0.04, 1.2, 0, D / 2 - 0.02, 0],
+    [D - 0.04, 0.8, W / 2 - 0.02, 0, Math.PI / 2],
+    [D - 0.04, 0.8, -W / 2 + 0.02, 0, -Math.PI / 2],
+  ]) {
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), glass);
+    pane.position.set(x, 0.75 + h / 2, z);
+    pane.rotation.y = turn;
+    g.add(pane);
+  }
+  for (const side of [-1, 1]) {
+    const sash = shade(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, D - 0.04), white));      // 下げた窓の、上の枠
+    sash.position.set(side * (W / 2 - 0.02), 1.56, 0);
+    g.add(sash);
+  }
   const roof = shade(new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.25, 8), white));
   roof.scale.z = D / W;
   roof.position.y = 2.05;

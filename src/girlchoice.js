@@ -10,6 +10,7 @@
  * onepiece も Blender で作った自前のモデル。元データと作り方は、このリポジトリの blender/girl-onepiece/。
  * onepiece2 は onepiece を写して作った 5 人目（白いレースのワンピース・昭和のアイドル風）。元データと作り方は、このリポジトリの blender/girl-onepiece2/。
  * dress は onepiece を写して作った 6 人目（深い紫のロングドレスとレースの袖）。元データと作り方は、このリポジトリの blender/girl-dress/。
+ * knit は、観覧車に乗ると風で前髪がめくれて眉が見える（hairwind.js。前髪が毛束ごとに分かれているのはこの子だけ）。作り方は blender/girl-knit/。
  * blouse は dress の着せ替え（白いレース柄のブラウスとグレーのミニ、低いまとめ髪）。作り方は blender/girl-blouse/。
  */
 
@@ -18,13 +19,14 @@ export const GIRL_MODELS = [
   { id: 'onepiece2', label: 'ワンピースコーデ 2', url: './models/girl-onepiece2.vrm' },
   { id: 'dress', label: 'ドレスコーデ', url: './models/girl-dress.vrm' },
   { id: 'blouse', label: 'ブラウスコーデ', url: './models/girl-blouse.vrm' },
+  { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
   { id: 'swim', label: '水着コーデ', url: './models/girl-swim.vrm' },
   { id: 'street', label: 'ストリートコーデ', url: './models/girl-street.vrm' },
   { id: 'classic', label: 'もとの女の子（試作・売り物には使えない）', url: './models/character.vrm' },
 ];
 /**
  * 既定はワンピースコーデ（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。
- * 前の既定のニットコーデ（knit）は没にして外した。knit を覚えているブラウザも、この既定になる。
+ * ニットコーデ（knit）は前の既定。一度外したが、顔と髪を作り直して選べるように戻した（2026-12-31）。既定はワンピースコーデのまま。
  * もとの女の子（VRoid で作ったもの）は「個人・非営利のみ」なので、既定にしない
  */
 export const DEFAULT_GIRL_MODEL = 'onepiece';
@@ -55,6 +57,7 @@ const GIRL_VOICES = {
   onepiece2: { tone: 1.05 },
   dress: { tone: 0.92 },
   blouse: { tone: 0.96 },
+  knit: { tone: 0.97 },
   swim: { tone: 1.08 },
   street: { tone: 0.94 },
 };

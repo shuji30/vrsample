@@ -1,10 +1,11 @@
 # 3 人目の女の子・ニットコーデ（Blender）
 
-**没（2026-12-31）。ゲームには入っていない。** 最後に使っていたモデルは `export/real/girl-knit-real.vrm`、確認用の画像は `docs/`。
-このフォルダは消さない：`blender/common/refine_face.py`（水着の子の直しでも使う）が `scripts/reshape_face_knit.py` を読む。
-以下は当時の記録。
+**ゲームに入っている（説明画面の「女の子の見た目」→ ニットコーデ）。** 2026-12-31 に一度外したが、顔と髪を作り直して、同じ日に戻した。既定はワンピースコーデのまま。
+いまの `models/girl-knit.vrm` は、下の「作り直し：ぱっつん前髪とクールな顔」まで掛けたもの（`export/real/girl-knit-real.vrm` と同じ。約 17MB、三角形 約 9.9 万、材質 10）。確認用の画像は `docs/`。
+観覧車では、風で前髪がめくれて眉が見える（`src/hairwind.js`。前髪の材質名 `FringeHair` を使うので、名前を変えない）。
+`scripts/reshape_face_knit.py` は、`blender/common/refine_face.py`（水着の子の直しでも使う）も読む。
 
-`models/girl-knit.vrm` の元データは `girl-knit-real.blend`（下の「実写寄りのモデル」）です。`girl-knit.blend` は、その前のモデルの元データです。
+体・服・骨組みの元データは `girl-knit-real.blend`（下の「実写寄りのモデル」）です。`girl-knit.blend` は、その前のモデルの元データです。
 黒のハイネックニット、リボン柄のフレアスカート（ちょう結びのリボン付き）、白のインナー、黒のパンプス（ブロックヒール）。
 髪は黒のストレートで、眉ぎりのぱっつん前髪、長さは胸の上まで。
 
@@ -41,7 +42,7 @@ Blender を開かずに書き出すこともできる：
 
 書き出しは、VRM アドオン（VRM format）を入れてから、Blender を開かずにできます（約 1 分）：
 `blender -b --addons bl_ext.blender_org.vrm girl-knit-real.blend -P scripts/export_vrm_knit_real.py`
-、`blender/common/add_moods.py`（怒り・悲しみ）、`blender/common/slim_back_vrm.py`（後頭部を約 2cm 薄くする。割合 `.24`）の順に掛けたものが、いまの `models/girl-knit.vrm` です。
+、`blender/common/add_moods.py`（怒り・悲しみ）、`blender/common/slim_back_vrm.py`（後頭部を約 2cm 薄くする。割合 `.24`）の順に掛けたものが、次の「顔」の直しの元です。
 
 ## 顔の手直し（2026-12-31）
 
@@ -71,7 +72,7 @@ python -I blender/common/slim_vrm.py <途中.vrm> <出力.vrm>
 
 ## 顔立ち・髪・頭の大きさの仕上げ（2026-12-31）
 
-上のモデルに、次の 4 つを順に掛けたものが、いまの `models/girl-knit.vrm`（約 13MB）です。
+上のモデルに、次の 4 つを順に掛けたものが、作り直す前のモデル（約 13MB）です。
 ```
 python -I blender/girl-knit/scripts/glam_knit.py blender/girl-knit/export/girl-knit-before-glam.vrm <途中1.vrm>
 python -I blender/girl-knit/scripts/hair_long_knit.py <途中1.vrm> <途中2.vrm>
@@ -84,7 +85,7 @@ python -I blender/common/slim_vrm.py <途中3.vrm> <出力.vrm>
 - `hair_long_knit.py`：まっすぐな長い髪。頬に沿わせて輪郭を隠し、胸の下まで伸ばす。色は濃い茶。毛先の高さは `BOTTOM`、頬へかぶせる量は `INNER`。
 - `head_knit.py`：7.5 頭身にする（直す前は約 9.7 頭身。頭を 1.35 倍）。身長は靴を含めて測る。
 - 眉は上の半分ほどが前髪にかかる。驚きのときは上がって前髪に隠れる。
-- 三角形は約 9.3 万、材質は 8 つ（目安は 5 万・5 つ）。減らすときは `hair_long_knit.py` の `N_SIDE`・`N_BACK` を下げる。
+- この段階で三角形は約 9.3 万、材質は 8 つ（目安は 5 万・5 つ）。減らすときは `hair_long_knit.py` の `N_SIDE`・`N_BACK` を下げる。
 
 ## Blender で見ながら直す
 
@@ -99,7 +100,7 @@ python -I blender/common/slim_vrm.py <途中3.vrm> <出力.vrm>
 - 横と後ろの髪は `retry_knit.py` の `flow()`。`wave` が揺れと毛先のまとまり、`fill` が前と背中の束の境目を埋める帯、`roll` が髪の層をつなぐ立てた帯（ふちを真横から見たときの透けを防ぐ。外の髪より内に収め、光を反射しない材質 `InnerHair` に分ける。反射させると青白く見える）。
 - 表情の手直しは `form_knit.py` の `tune()` と `mood`。片目つぶりは両目のまばたきの片側を使い、驚きは目の開きを抑え、悲しみは目尻側のまぶたを伏せて口角を下げる。
 
-ゲームから外したあと、もう一度直している途中のモデルです（`export/real/girl-knit-real.vrm`。ゲームにはまだ戻していません）。
+一度ゲームから外したあとに直した、いまのモデルです。できたもの（`export/real/girl-knit-real.vrm`）を `models/girl-knit.vrm` に写して使います。
 ```
 python -I blender/girl-knit/scripts/retry_knit.py blender/girl-knit/export/girl-knit-before-retry.vrm <途中1.vrm>
 python -I blender/girl-knit/scripts/form_knit.py <途中1.vrm> <途中2.vrm>

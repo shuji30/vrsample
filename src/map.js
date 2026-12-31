@@ -113,7 +113,7 @@ export function createMapImage({ renderer, scene }) {
     const prevFog = scene.fog;
     renderer.xr.enabled = false;
     renderer.shadowMap.autoUpdate = false;
-    scene.fog = null;
+    if (prevFog) scene.fog = new THREE.Fog(prevFog.color, 1e6, 2e6);   // 外すとシェーダーの作り直しで固まる（mapboard.js と同じ）
     const pixels = [];
     try {
       for (let i = 0; i < MAP_BANDS.length; i++) {

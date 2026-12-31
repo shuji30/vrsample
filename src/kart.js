@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KART_TRACK, TRACK_LENGTH, groundHeight, nearestOnTrack, trackPoint, trackTangent } from './karttrack.js';
 import { VERSION } from './version.js';
 import { mergeShadows } from './merge.js';
+import { prepare } from './shaderprep.js';
 
 /**
  * カートの見た目の GLB（models/kart.glb。"Modular Go-kart" by Jungle Jim
@@ -160,7 +161,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
   const shell = [];
   body.traverse((o) => { if (o.isMesh) shell.push(o); });
   for (const w of wheels) shell.push(w.wheel, w.hub);
-  loadKartModel().then((gltf) => {
+  loadKartModel().then(async (gltf) => {
     const src = gltf.scene.clone(true);
     const part = (name) => {
       const o = src.getObjectByName(name);
@@ -181,6 +182,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
         o.material = own.get(o.material);
       }
     });
+    await prepare(src);
     for (const o of shell) o.visible = false;
     // 影は、一緒に動く部分ごとに 1 つの形で落とす（merge.js）
     for (const o of [model.body, model.steer, ...Object.values(model.wheels)]) mergeShadows(o, { key: `kart:${o.name}` });

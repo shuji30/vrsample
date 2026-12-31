@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VERSION } from './version.js';
 import { lightFoliage } from './foliage.js';
+import { prepare } from './shaderprep.js';
 
 /**
  * Blender で作った自然（models/nature.glb。作り方は blender/nature/）を、コードで作った木・生け垣・島と入れ替える。
@@ -197,6 +198,7 @@ export async function plantNature(parent, { backdrop, far, groves = [], height, 
   pads.renderOrder = 1;
   group.add(pads);
 
+  await prepare(group);
   parent.add(group);
   for (const o of [...backdrop.old, ...far.old, ...far.islands.map((i) => i.mesh)]) {
     o.parent?.remove(o);

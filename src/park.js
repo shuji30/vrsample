@@ -10,6 +10,7 @@ import { createHill, PLATEAU } from './hill.js';
 import { STAIRS, STAIRS_GATE_HALF } from './beach.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VERSION } from './version.js';
+import { prepare } from './shaderprep.js';
 
 /**
  * 窓の外の公園。さるすべりの木と滑り台がある。
@@ -1389,7 +1390,7 @@ export function createPark(scene, tex) {
 
   // Blender で作ったさるすべり（models/sarusuberi.glb。作り方は blender/sarusuberi/）が読めたら、上の 2 本と入れ替える。
   // 樹皮・葉・花穂の絵（テクスチャ）は中に入っている。読めなければ、コードで作った木のまま
-  new GLTFLoader().loadAsync(`./models/sarusuberi.glb?v=${encodeURIComponent(VERSION)}`).then((gltf) => {
+  new GLTFLoader().loadAsync(`./models/sarusuberi.glb?v=${encodeURIComponent(VERSION)}`).then(async (gltf) => {
     const model = gltf.scene;
     model.traverse((o) => {
       if (!o.isMesh) return;
@@ -1402,6 +1403,7 @@ export function createPark(scene, tex) {
         m.dispose();
       }
     });
+    await prepare(model);
     const modelHeight = new THREE.Box3().setFromObject(model).max.y;      // 元の高さ（約 4m）。作り直すと少し変わるので、測って合わせる
     for (const [old, height] of [[tree, 4.0], [smallTree, 3.2]]) {
       const fresh = old === tree ? model : model.clone();

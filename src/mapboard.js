@@ -246,7 +246,8 @@ export function createMapBoard({ renderer, scene, parent, at, hide = () => [], s
     hidden.forEach((o) => { o.visible = false; });
     shown.forEach((o) => { o.visible = true; });
     board.visible = false;
-    scene.fog = null;
+    // 霧は外さず、届かない遠さにする。外すと、ほとんどの素材で別のシェーダーが要り、作るあいだ 10 秒ほど固まっていた
+    if (fog) scene.fog = new THREE.Fog(fog.color, 1e6, 2e6);
     // VR の最中でも、地図のカメラで描く（xr が有効なあいだは、描くカメラが VR のカメラに置き換わる）
     xr.enabled = false;
     try {

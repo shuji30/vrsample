@@ -85,6 +85,16 @@ const FENCE_MARGIN = 0.18;
 const ADJUST_RANGE = 2.6;
 const ADJUST_SPEED = 0.7;
 
+// 庭の外（公園・観覧車の前・家の東西や南）では、キャッチボールをせず、プレイヤーについて歩く（m・秒）
+const ALONG = {
+  far: 3.0,           // これより離れたら、ついていく
+  near: 1.7,          // ここまで寄ったら止まる
+  crumb: 0.4,         // プレイヤーの歩いた跡を、この間隔で覚える（人が通れた所なので、たどればぶつからない）
+  jump: 3,            // 一度にこれより動いたら、歩いたのではない（乗り物・地図での移動）
+  give: 25,           // これより遠ければ、追いかけない
+  linger: [3.5, 4.5], // そばで立ち止まっている長さ（最短と幅）
+};
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const angleDelta = (to, from) => {
   let d = (to - from) % (Math.PI * 2);
@@ -294,7 +304,7 @@ function lineClear(ax, az, bx, bz) {
  * @param {THREE.Camera} options.camera プレイヤーの頭（XR 中も WebXRManager が更新する）
  * @param {THREE.Scene} options.scene
  */
-export function createCatchGame({ character, ball, camera, scene, voice = null }) {
+export function createCatchGame({ character, ball, camera, scene, voice = null, clampWalk = null, groundAt = null }) {
   const body = character.body;
   const data = ball.userData;
 
@@ -320,6 +330,7 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
   const tmp = new THREE.Vector3();
   const ready = new THREE.Vector3();
   const target2 = new THREE.Vector2();
+  const tmp2 = new THREE.Vector2();
   const holdAt = new THREE.Vector3();   // 持っている球の位置（捕った所から胸元へ寄せる）
   // holdAt は体から見た位置（前 z・上 y・左 x）で持つ。ワールドのまま持つと、
   // 持ったまま下がったり向きを変えたりしたときに手が取り残される
@@ -489,6 +500,117 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
     const gap = Math.hypot(player.x - body.position.x, player.z - body.position.z);
     if (gap < 2.5 || Math.abs(gap - preferredDistance()) > 0.5) return true;
     return Boolean(spot && Math.hypot(spot.x - body.position.x, spot.y - body.position.z) > 0.6);
+  }
+
+  // --- 庭の外で、プレイヤーについて歩く ---------------------------------------
+  // 庭の外には投げ合う場所が無い。以前は構えたまま待っていたので、観覧車などから降りたあと、ずっと立ち尽くしていた
+  let trail = [];            // プレイヤーの歩いた跡（古い順）
+  let awayFor = 0;           // プレイヤーが庭の外にいる時間
+  let following = false;
+  let lingerFor = 0;         // 次に少し歩くまで
+  let stroll = null;         // そばを少し歩く先
+  let lookYaw = null;        // 立ち止まって向く方角（null ならプレイヤーのほう）
+  const inGarden = (p) => p.x > MOVE_AREA.minX && p.x < MOVE_AREA.maxX && p.z < MOVE_AREA.maxZ;
+
+  /** プレイヤーが、投げ合える庭のまわりにも、部屋にもいない（掃き出し窓を出入りしている所は庭に入れる） */
+  function playerAway() {
+    if (inRoom(player)) return false;
+    if (player.z >= OUTSIDE_Z) return !(player.z < INSIDE_Z + 0.3 && player.x > ROOM.minX && player.x < ROOM.maxX);
+    return player.x < PLAY_AREA.minX - 3.5 || player.x > PLAY_AREA.maxX + 3.5;
+  }
+
+  function trackTrail() {
+    const last = trail[trail.length - 1];
+    const d = last ? Math.hypot(player.x - last.x, player.z - last.y) : Infinity;
+    if (d < ALONG.crumb) return;
+    if (d > ALONG.jump) trail = [];
+    if (groundAt && Math.abs(groundAt(player.x, player.z)) > 0.2) return;   // 坂や階段までは、ついていかない
+    trail.push(new THREE.Vector2(player.x, player.z));
+    if (trail.length > 100) trail.shift();
+  }
+
+  function beginAlong() {
+    // いまいる所にいちばん近い跡から、たどり始める
+    let best = 0;
+    trail.forEach((p, i) => { if (p.distanceTo(tmp2.set(body.position.x, body.position.z)) <= trail[best].distanceTo(tmp2)) best = i; });
+    trail = trail.slice(best);
+    body.reach(null);
+    body.setCrouch(0);
+    body.setBend(0);
+    body.setFocus(false);
+    body.setAttend(true);
+    following = false;
+    stroll = null;
+    lookYaw = null;
+    lingerFor = 1.5 + random() * 1.5;
+    path = [];
+    state = 'along';
+  }
+
+  function walkAlong(point, dt, speed) {
+    const from = { x: body.position.x, z: body.position.z };
+    const there = body.stepTowards(point, dt, speed);
+    const p = clampWalk?.(body.position.x, body.position.z, from);
+    if (p) { body.position.x = p.x; body.position.z = p.z; }
+    const d = Math.hypot(point.x - body.position.x, point.y - body.position.z);
+    if (d < pathBest - 0.02) { pathBest = d; pathStuck = 0; } else pathStuck += dt;
+    if (!there && d > 0.1 && pathStuck < 1.6) return false;
+    pathBest = Infinity;
+    pathStuck = 0;
+    return true;
+  }
+
+  function updateAlong(dt) {
+    const inside = inRoom(player);
+    if (inside && inRoom(body.position)) { body.drive(null); state = 'off'; return; }
+    // 庭へ戻ってきたら、キャッチボールの構えへ
+    if (!inside && !playerAway() && inGarden(body.position)) {
+      body.setAttend(true, { steady: true });
+      spot = null;
+      spotRetry = 0;
+      state = 'ready';
+      goToSpot();
+      return;
+    }
+    const gap = Math.hypot(player.x - body.position.x, player.z - body.position.z);
+    const wasFollowing = following;
+    following = gap < ALONG.give && (inside || gap > (following || !playerAway() ? ALONG.near : ALONG.far));
+    if (following !== wasFollowing) { pathBest = Infinity; pathStuck = 0; }
+    if (following) {
+      stroll = null;
+      const next = trail[0] ?? tmp2.set(player.x, player.z);
+      if (walkAlong(next, dt, clamp(0.8 + (gap - 2) * 0.35, 0.8, 1.7))) trail.shift();
+      if (!trail.length && gap <= ALONG.near) following = false;
+      lingerFor = ALONG.linger[0] * 0.6;
+      lookYaw = null;
+      return;
+    }
+    // すぐそばまで来たら、そこまでの跡はもう要らない
+    if (gap < ALONG.near) trail = trail.slice(-1);
+    if (stroll) {
+      if (walkAlong(stroll, dt, 0.6)) {
+        stroll = null;
+        lingerFor = ALONG.linger[0] + random() * ALONG.linger[1];
+        // 半分は、プレイヤーと同じほうの景色を眺める
+        lookYaw = random() < 0.5 ? Math.atan2(playerForward.x, playerForward.z) + (random() - 0.5) * 0.8 : null;
+      }
+      return;
+    }
+    lingerFor -= dt;
+    if (lingerFor < 0) {
+      const a = Math.atan2(body.position.x - player.x, body.position.z - player.z) + (random() - 0.5) * 1.8;
+      const r = gap < ALONG.give ? 1.7 + random() * 0.9 : 0;
+      const x = r ? player.x + Math.sin(a) * r : body.position.x + (random() - 0.5) * 2;
+      const z = r ? player.z + Math.cos(a) * r : body.position.z + (random() - 0.5) * 2;
+      const p = clampWalk?.(x, z, { x: body.position.x, z: body.position.z }) ?? { x, z };
+      if (!groundAt || Math.abs(groundAt(p.x, p.z)) < 0.2) stroll = new THREE.Vector2(p.x, p.z);
+      pathBest = Infinity;
+      pathStuck = 0;
+      lingerFor = 1;
+      return;
+    }
+    const want = lookYaw ?? Math.atan2(player.x - body.position.x, player.z - body.position.z);
+    if (Math.abs(angleDelta(want, body.yaw)) > 0.25) body.turnTowards(want, dt); else body.stand(dt);
   }
 
   /** プレイヤーの方を向いて立つ位置へ向かう */
@@ -725,7 +847,9 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
       spotRetry = 0;
       timer = 0;
       state = 'ready';
-      goToSpot();
+      trail = [];
+      awayFor = 0;
+      if (playerAway()) { trackTrail(); beginAlong(); } else goToSpot();
     } else {
       body.drive(null);
       state = 'off';
@@ -742,6 +866,8 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
     const playerInside = inRoom(player);
     outsideFor = playerOutside ? outsideFor + dt : 0;
     insideFor = playerInside ? insideFor + dt : 0;
+    awayFor = playerAway() ? awayFor + dt : 0;
+    trackTrail();
 
     // プレイヤーが持っていったら、こちらは手を離す（奪われた）
     if (data.heldBy === 'character' && !restParents.has(ball.parent)) data.heldBy = null;
@@ -802,6 +928,7 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
         body.setBend(0.10);
         body.reach(null);   // 構えでは手を出さない（胸の前に出すと小包を抱えて見える）
 
+        if (awayFor > 0.6) { beginAlong(); break; }
         if (incoming()) { beginField(); break; }
         if (incomingGrounder()) { body.setFocus(true); state = 'chase'; break; }
 
@@ -1028,6 +1155,10 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
         break;
       }
 
+      case 'along':
+        updateAlong(dt);
+        break;
+
       case 'goIn':
         if (followPath(dt, WALK)) {
           body.drive(null, body.exitNode());
@@ -1037,12 +1168,12 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
     }
 
     // プレイヤーが部屋へ戻ったら、しばらくして自分も戻る
-    if (state !== 'off' && state !== 'goIn' && insideFor > 5) startGoingIn();
+    if (state !== 'off' && state !== 'goIn' && insideFor > (state === 'along' ? 40 : 5)) startGoingIn();
 
     // 障害物と柵は歩いていてもすり抜けない
     // （動ける範囲の縁より家側、つまり掃き出し窓を出入りしているあいだは触らない。
     // 押し戻すと窓を出た瞬間に 30cm 跳ぶ）
-    if (state !== 'off' && state !== 'goIn' && body.position.z < MOVE_AREA.maxZ) {
+    if (state !== 'off' && state !== 'goIn' && state !== 'along' && body.position.z < MOVE_AREA.maxZ) {
       const p = new THREE.Vector2(body.position.x, body.position.z);
       settle(p, lastZ);
       body.position.x = p.x;
@@ -1073,7 +1204,7 @@ export function createCatchGame({ character, ball, camera, scene, voice = null }
    * 横の速さ（＝届くまでの時間）は腕の振りのまま残す。
    */
   function assistThrow(from, velocity, strength = 0.5) {
-    if (state === 'off' || state === 'goIn' || !body.loaded) return velocity;
+    if (state === 'off' || state === 'goIn' || state === 'along' || !body.loaded) return velocity;
     const tx = body.position.x - from.x;
     const tz = body.position.z - from.z;
     const d = Math.hypot(tx, tz);

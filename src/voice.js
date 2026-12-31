@@ -694,9 +694,10 @@ function saveVoice(name) {
  * @param {THREE.Camera} options.camera
  * @param {boolean} [options.muted] 声を出さない（吹き出しと口だけ）
  * @param {number} [options.tone] 声の高さと速さの倍率（女の子ごと。src/girlchoice.js の GIRL_VOICES）
+ * @param {object|null} [options.personality] 女の子の性格（せりふの選び方。src/girlpersonality.js）
  * @param {string|null} [options.clips] VOICEVOX の声の manifest.json（null で使わない。?voice=tts でも使わない）
  */
-export function createVoice({ character, scene, camera, muted = false, onLine = null, clips: clipsUrl = CLIPS_URL, tone = 1 }) {
+export function createVoice({ character, scene, camera, muted = false, onLine = null, personality = null, clips: clipsUrl = CLIPS_URL, tone = 1 }) {
   const body = character.body;
   const synth = !muted && typeof window !== 'undefined' ? window.speechSynthesis ?? null : null;
   const bubble = createBubble();
@@ -852,15 +853,28 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     // 外へ出すと、呼んだ側（ゲームの 1 フレーム）がそこで止まった
     try { return sayLine(kind, opts); } catch (e) { console.warn('[voice]', kind, e); return false; }
   }
+  /** その子の、場面のせりふ：その子だけのもの（声があれば）→ 好みのもの → みんなと同じもの */
+  function linesFor(kind) {
+    // VOICEVOX の声で話しているときに、声のファイルが無いせりふを言うと、そこだけ別の声になる
+    const own = personality?.own?.[kind]?.filter((l) => engineKind !== 'voicevox' || clips?.entry(l));
+    return own?.length ? own : personality?.lines?.[kind] ?? LINES[kind];
+  }
+  /** 元気な子は「！」のせりふを、静かな子は落ちついたせりふを選びやすい */
+  function pickBySpirit(choices) {
+    const spirit = personality?.spirit ?? 0;
+    const weight = choices.map((l) => Math.exp(spirit * ((/！/.test(l) ? 0.7 : -0.7) - (/…/.test(l) ? 0.5 : 0))));
+    let r = Math.random() * weight.reduce((a, b) => a + b, 0);
+    return choices.find((_, i) => (r -= weight[i]) <= 0) ?? choices[choices.length - 1];
+  }
   function sayLine(kind, { n, spoken, chance = 1 } = {}) {
-    const lines = LINES[kind];
+    const lines = linesFor(kind);
     if (!lines || Math.random() > chance) return false;
     const wait = COOLDOWN[kind] ?? COOLDOWN.default;
     if (clock - (lastSaid[kind] ?? -Infinity) < wait) return false;
     // ほかの台詞をしゃべっている最中は、大事でない台詞は割り込まない
     if (speaking && (kind === 'greet' || kind === 'herCatch')) return false;
     const choices = lines.length > 1 ? lines.filter((l) => l !== lastLine[kind]) : lines;
-    const line = choices[Math.floor(Math.random() * choices.length)];
+    const line = pickBySpirit(choices);
     lastLine[kind] = line;
     lastSaid[kind] = clock;
     onLine?.(kind, line);
@@ -964,7 +978,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     if (!body.driven && body.loaded && state !== 'nap' && state !== 'lieDown') {
       camera.getWorldPosition(eye);
       const near = Math.hypot(eye.x - body.position.x, eye.z - body.position.z) < 1.3;
-      if (near && !greetNear) say('greet', { chance: 0.7 });
+      if (near && !greetNear) say('greet', { chance: personality?.chat.greet ?? 0.7 });
       greetNear = near;
     }
   }

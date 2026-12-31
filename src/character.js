@@ -33,7 +33,7 @@ import { createHairWind } from './hairwind.js';
  */
 
 export const CHARACTER = {
-  url: './models/character.vrm',
+  url: './models/girl-onepiece.vrm',
   /** 歩く速さ（m/s）。小柄なモデルなので人間の 1.3m/s よりだいぶ遅い */
   speed: 0.5,
   /** 1 歩の歩幅（m）。身長 1.4m を基準に、読み込んだモデルの身長で補正する */

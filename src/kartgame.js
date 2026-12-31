@@ -24,9 +24,9 @@ const WALK = 1.0;
 /** 2 台の当たりの半径（中心どうしがこれより近ければ押し合う） */
 const KART_RADIUS = 0.62;
 
-export function createKartGame({ character, kart, playerKart, clamp, voice = null, race = null }) {
+export function createKartGame({ character, kart, playerKart, clamp, voice = null, race = null, attack }) {
   const body = character.body;
-  const ai = createKartAI(kart, { skill: 0.8 });
+  const ai = createKartAI(kart, { skill: 0.8, attack });
   let state = 'off';
   let timer = 0;
   let path = [];

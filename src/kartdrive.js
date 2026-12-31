@@ -578,7 +578,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // 壁に当たって急に止まった
     const drop = before - vehicle.speed;
     if (drop > 1.2) ffb.bump(Math.min(1, drop / 5), -vehicle.state.steer || 1);
-    const onCurb = !vehicle.state.onGrass && Math.abs(vehicle.state.lateral) > track.width / 2 - 0.05;
+    // GT3 は、車輪が縁石に乗っているかを自分で見ている
+    const onCurb = vehicle.state.onCurb ?? (!vehicle.state.onGrass && Math.abs(vehicle.state.lateral) > track.width / 2 - 0.05);
     if (onCurb && !wasOnCurb) input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 120, strongMagnitude: 0.2, weakMagnitude: 0.5 }).catch?.(() => {});
     wasOnCurb = onCurb;
     // GT3 はエンジンの回転数をそのまま（ギアで上下する）
@@ -591,6 +592,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       maxSpeed: spec.maxSpeed,
       onCurb,
       feel: vehicle.steerFeel ?? 1,
+      align: vehicle.steerTorque,
+      curb: vehicle.state.curb ?? 0,
       onGrass: vehicle.state.onGrass,
       rpm,
       driving: input.kind === 'wheel',

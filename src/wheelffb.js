@@ -16,7 +16,7 @@
  * （H キー）の「FFB を有効にする」から選ぶ。一度許可すれば、次からは自動でつなぐ。
  * 動かないときは「機器の情報を書き出す」で、報告の形を書き出せる（直すのに使う）。
  *
- * 出す力（-1〜1、左が +）：センタリング（速いほど重い）・ダンパー・縁石のガタガタ・
+ * 出す力（-1〜1、左が +）：ハンドルを戻す力（カート・GT3・Lexus は前輪のタイヤの力、ほかは速いほど重いセンタリング）・ダンパー・縁石のガタガタ・
  * 芝生のざらつき・衝突の反動。G27 / G29 は回転計の LED も光らせる。
  *
  * この環境には実機が無く、どの機種でも動作は確かめられていない。
@@ -419,8 +419,17 @@ export function createWheelFFB({ bridge = null } = {}) {
    * 毎フレーム呼ぶ。
    * @param {{ angle: number, fullDegrees: number, speed: number, maxSpeed: number,
    *   onCurb: boolean, onGrass: boolean, rpm: number, driving: boolean }} t
-   *   angle はハンコンの角度（度、左が +）、rpm は 0..1。feel は前輪の手ごたえ（0..1。滑ると軽くなる。省くと 1）
+   *   angle はハンコンの角度（度、左が +）、rpm は 0..1。feel は前輪の手ごたえ（0..1。滑ると軽くなる。省くと 1）。
+   *   align は前輪のタイヤがハンドルを回そうとする力（左へが +、-1..1。カート・GT3・Lexus。省くと、角度と速さから作る）、
+   *   curb は縁石に乗っている側（1 = 左、-1 = 右）
    */
+  function steering(t) {
+    const a = clamp(t.angle / Math.max(10, t.fullDegrees), -1.5, 1.5);
+    const k = 0.2 + 0.6 * clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
+    if (!Number.isFinite(t.align)) return -a * k * (t.feel ?? 1);
+    // タイヤの力そのもの。止まりかけでは力が出ないので、まんなかへ戻す弱い力を足す。縁石は、乗った側へ少し引かれる
+    return t.align * 0.8 - a * 0.1 + (t.curb ?? 0) * 0.06;
+  }
   /**
    * デバイスブリッジ（ffb-bridge）へ送る。定数の力（センタリング・ハンドルを回す速さの重さ・衝突の反動）は c、
    * 縁石・芝生は振動（r・hz）、速いほど重くなる手ごたえはダンパー（d）。ブリッジの力の向きは + が右へ回す力
@@ -435,11 +444,9 @@ export function createWheelFFB({ bridge = null } = {}) {
     let r = 0;
     let hz = 0;
     if (t.driving) {
-      const a = clamp(t.angle / Math.max(10, t.fullDegrees), -1.5, 1.5);
       const sp = clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
-      const k = 0.2 + 0.6 * sp;
       const rate = (t.angle - prevAngle) / Math.max(1e-3, dt) / 360;
-      c = -a * k * (t.feel ?? 1) - clamp(rate, -2, 2) * 0.04 + impulse;
+      c = steering(t) - clamp(rate, -2, 2) * 0.04 + impulse;
       d = 0.05 + 0.2 * sp;
       if (t.onCurb) { r = 0.3; hz = 18; } else if (t.onGrass) { r = 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1); hz = 32; }
     }
@@ -470,10 +477,8 @@ export function createWheelFFB({ bridge = null } = {}) {
     }
     let force = 0;
     if (t.driving) {
-      const a = clamp(t.angle / Math.max(10, t.fullDegrees), -1.5, 1.5);
-      const k = 0.2 + 0.6 * clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
       const rate = (t.angle - prevAngle) / Math.max(1e-3, dt) / 360;
-      force = -a * k * (t.feel ?? 1) - clamp(rate, -2, 2) * 0.08;
+      force = steering(t) - clamp(rate, -2, 2) * 0.08;
       if (t.onCurb) force += Math.sin(time * Math.PI * 2 * 18) * 0.2;
       if (t.onGrass) force += (Math.random() - 0.5) * 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1);
       force += impulse;

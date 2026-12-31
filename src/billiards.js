@@ -480,9 +480,10 @@ export function createBilliards({ scene, tex }) {
         b.pocketed = true;
         b.pocket = p;
         b.drop = 0;
+        // 音の大きさは、止める前の速さから
+        sound('pocket', 0.4 + Math.min(0.6, Math.hypot(b.vx, b.vz) * 0.25), b);
         b.vx = b.vz = 0;
         events.push({ type: 'pocket', n: b.n });
-        sound('pocket', 0.4 + Math.min(0.6, Math.hypot(b.vx, b.vz)), b);
         return true;
       }
     }

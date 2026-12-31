@@ -4,6 +4,7 @@ import { KART_TRACK, TRACK_LENGTH, groundHeight, nearestOnTrack, trackPoint, tra
 import { VERSION } from './version.js';
 import { mergeShadows } from './merge.js';
 import { prepare } from './shaderprep.js';
+import { CARS, createCarDynamics } from './cardynamics.js';
 
 /**
  * カートの見た目の GLB（models/kart.glb。"Modular Go-kart" by Jungle Jim
@@ -25,10 +26,9 @@ const SLOPE_GRAVITY = 5.5;
 /**
  * カート（子ども用のゴーカート）。見た目と、走りの物理。
  *
- * 物理は「自転車モデル」を簡単にしたもの。前輪の切れ角と速さから曲がる速さ
- * （ヨーレート）を決め、タイヤが横へ出せる力の上限（横の加速度 7m/s²）で頭打ちに
- * する。上限を超えるほど切ると、曲がりきれずに外へふくらむ（ドリフトはしない）。
- * 芝生へ出ると転がり抵抗が大きく、最高速も落ちる。
+ * 物理は cardynamics.js（GT3・Lexus と同じ 4 輪の計算に、CARS.kart の数値）。左右の後輪が 1 本の軸でつながり、
+ * ブレーキはほとんど後輪だけなので、切ると内側の後輪が浮いて向きが変わり、曲がりながら強く踏むとお尻が出る。
+ * エンジンの力と最高速の決まりは、ここ（KART）。芝生へ出ると転がり抵抗が大きく、最高速も落ちる。
  *
  * カートのローカル座標は、前が +Z、左が +X、上が +Y。原点は後輪の車軸の真ん中の地面。
  */
@@ -46,17 +46,13 @@ export const KART = {
   grassMaxSpeed: 3.5,
   reverseMax: 2.0,
   accel: 3.6,
-  brake: 7.5,
+  /** ブレーキで落とせる速さのめやす（m/s²。女の子の運転が、手前からの減速に使う） */
+  brake: 5,
   /** アクセルを離したときの減速（m/s²）。芝生はもっと効く */
   coast: 0.7,
   grassDrag: 3.0,
-  /** ハンドルいっぱいの前輪の切れ角（rad）。速いほど小さくする */
-  steerMax: 0.5,
-  steerMaxFast: 0.2,
-  /** タイヤの横の力の上限（横の加速度、m/s²） */
-  grip: 7.0,
-  /** ハンドルの戻り・切る速さ（1/s） */
-  steerRate: 3.5,
+  /** ハンドルの戻り・切る速さ（1/s。ハンコンはそのまま） */
+  steerRate: 4.5,
 };
 
 function checkerDecal(color) {
@@ -230,16 +226,26 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
     lateral: 0,      // 中心線からのずれ（m）
     brakeHeld: 0,    // 止まってからブレーキを踏み続けている時間（バックに入るまで）
     hit: 0,
-    travelYaw: 0,    // 進んでいる向き（ハンドブレーキで滑ると、車の向き yaw とずれる）
+    travelYaw: 0,    // 進んでいる向き（滑ると、車の向き yaw とずれる）
     slip: 0,         // 車の向きと進む向きのずれ（ラジアン）
-    sliding: false,  // 後輪が滑っている（滑りから戻っている）あいだ
+    sliding: false,  // 大きく滑っているあいだ
+    backing: false,  // バックしている
+    onCurb: false,   // 縁石に乗っている車輪がある
+    curb: 0,         // 縁石に乗っている側（1 = 左、-1 = 右）
     pitch: 0,        // 前が上がっている角度（坂。ラジアン）
     roll: 0,         // 右（ローカル +X）が上がっている角度
     boost: 1,        // 最高速の倍率（レースの追い上げで女の子のカートだけ上げる）
     // カートの性能の倍率（最高速・加速・曲がるときのグリップ）。女の子のカートは速めにしてある
     perf: { top: 1, accel: 1, grip: 1, ...perf },
   };
-  let spin = 0;
+  const dyn = createCarDynamics(CARS.kart);
+  /** 車輪ごとの、路面のすべりやすさと転がりの抵抗（N） */
+  const surface = { grip: [1, 1, 1, 1], rolling: [0, 0, 0, 0] };
+  /** 上の wheels の並び（前の右・前の左・後ろの右・後ろの左）に当たる、cardynamics.js の車輪 */
+  const WHEEL_OF = [1, 0, 3, 2];
+  const spins = [0, 0, 0, 0];
+  let angle = 0;           // 前輪の切れ角（rad）
+  const tangent = new THREE.Vector3();
 
   /** 見た目を state に合わせる */
   function pose() {
@@ -260,26 +266,29 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
     state.roll = Math.atan2(plusX - minusX, KART.width);
     group.position.y = rear;
     group.rotation.set(-state.pitch, state.yaw, state.roll, 'YXZ');
-    const angle = state.steer * steerLimit();
-    for (const w of wheels) {
+    wheels.forEach((w, i) => {
       if (w.front) w.knuckle.rotation.y = angle;
-      w.wheel.rotation.x = spin * (w.spinScale ?? 1);
-      w.hub.rotation.x = spin * (w.spinScale ?? 1);
-    }
+      w.wheel.rotation.x = spins[i] * (w.spinScale ?? 1);
+      w.hub.rotation.x = spins[i] * (w.spinScale ?? 1);
+    });
     steering.rotation.z = -state.steer * 1.6;   // ハンドルは前輪の 3 倍ほど回す
   }
 
-  function steerLimit() {
-    // 速いほど切れなくなる。そのカートの最高速（性能の倍率込み）に対する割合で決める
-    const k = Math.min(1, Math.abs(state.speed) / (KART.maxSpeed * state.perf.top));
-    return KART.steerMax + (KART.steerMaxFast - KART.steerMax) * k;
-  }
+  /** その速さで、キーやスティックをいっぱいに切ったときの切れ角（rad）。タイヤの限界に合わせて、速いほど小さい */
+  const steerLimit = (v = Math.abs(state.speed)) => dyn.steerLimit(v, state.perf.grip);
 
   return {
     group,
     body,
     state,
     steering,
+    steerLimit,
+    /** その速さで曲がれる、横の加速度の限り（m/s²） */
+    cornerLimit: (v) => dyn.latLimit(v, state.perf.grip),
+    /** 動きの中身（検証用。cardynamics.js） */
+    dynamics: dyn.state,
+    /** タイヤがハンドルを回そうとする力（左へが +）。ハンコンの FFB に使う */
+    get steerTorque() { return dyn.state.steerTorque; },
     /** 置く（位置と向き） */
     place(x, z, yaw) {
       group.position.set(x, 0, z);
@@ -290,6 +299,9 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
       state.speed = 0;
       state.steer = 0;
       state.trackIndex = -1;
+      state.brakeHeld = 0;
+      angle = 0;
+      dyn.reset(0);
       pose();
     },
     /**
@@ -301,104 +313,121 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
      * @param {(x: number, z: number, from: {x: number, z: number}) => {x: number, z: number}} [clamp]
      *   走れる範囲に収める関数（壁に当たると止まる）
      */
-    update(dt, { throttle = 0, brake = 0, steer = 0, handbrake = 0 }, clamp = null) {
-      // ハンドルは一定の速さで追いかける（キーボードでもガクッと切れない）
+    update(dt, { throttle = 0, brake = 0, steer = 0, handbrake = 0, kind = 'keys' }, clamp = null) {
+      const wheel = kind === 'wheel';
+      // ハンドルは一定の速さで追いかける（キーボードでもガクッと切れない）。ハンコンは直結
       const ds = steer - state.steer;
-      state.steer += Math.sign(ds) * Math.min(Math.abs(ds), KART.steerRate * dt);
+      state.steer += wheel ? ds : Math.sign(ds) * Math.min(Math.abs(ds), KART.steerRate * dt);
 
-      // 路面：中心線からのずれが路面と縁石の外なら芝生
+      // 路面：中心線からのずれが路面と縁石の外なら芝生。すべりやすさと抵抗は、車輪ごとに見る
       const near = nearestOnTrack(group.position.x, group.position.z, state.trackIndex);
       state.trackIndex = near.index;
       state.u = near.u;
       state.lateral = near.lateral;
-      state.onGrass = Math.abs(near.lateral) > KART_TRACK.width / 2 + KART_TRACK.curb;
+      const edge = KART_TRACK.width / 2;
+      state.onGrass = Math.abs(near.lateral) > edge + KART_TRACK.curb;
+      trackTangent(near.u, tangent);
+      const sinY = Math.sin(state.yaw);
+      const cosY = Math.cos(state.yaw);
+      let left = 0;
+      let right = 0;
+      const mass = CARS.kart.mass;
+      dyn.state.wheels.forEach((w, i) => {
+        // 原点は後輪の車軸。中心線から右が +
+        const f = w.x + CARS.kart.b;
+        const out = Math.abs(near.lateral + (sinY * f + cosY * w.y) * -tangent.z + (cosY * f - sinY * w.y) * tangent.x);
+        const grass = out > edge + KART_TRACK.curb;
+        const curb = !grass && out > edge;
+        surface.grip[i] = (grass ? 0.6 : curb ? 0.92 : 1) * state.perf.grip;
+        surface.rolling[i] = ((grass ? KART.grassDrag : KART.coast * 0.5) * mass) / 4;
+        if (curb) { if (w.y > 0) left++; else right++; }
+      });
+      state.onCurb = left + right > 0;
+      state.curb = Math.sign(left - right);
 
-      // 前後の加速
+      // エンジン：速さが上限に近いほど伸びなくなる。踏んでいるあいだは、転がりの抵抗のぶんも出す
       const top = state.onGrass ? KART.grassMaxSpeed : KART.maxSpeed * state.perf.top * state.boost;
-      let a = 0;
-      if (throttle > 0.01) {
-        // 速さが上限に近いほど伸びなくなる
-        a += KART.accel * state.perf.accel * throttle * Math.max(0, 1 - state.speed / top);
-      }
+      if (Math.abs(state.speed - dyn.state.vx) > 1e-6) dyn.state.vx = state.speed;   // ほかのカートに当たって変わった
+      let v = dyn.state.vx;
+      const turning = surface.rolling[0] + surface.rolling[1] + surface.rolling[2] + surface.rolling[3];
+      let drive = throttle > 0.01 ? throttle * (mass * KART.accel * state.perf.accel * Math.max(0, 1 - v / top) + (v < top ? turning : 0)) : 0;
       // ブレーキ：走っていれば止まる。止まってからも踏み続けると（0.4 秒）バックする。
       // 止まった瞬間にバックへ移ると、止まりたいだけのときにも下がってしまう
-      if (brake > 0.01 && state.speed <= 0.2) state.brakeHeld += dt;
+      if (brake > 0.01 && Math.abs(v) <= 0.2) state.brakeHeld += dt;
       else if (brake <= 0.01) state.brakeHeld = 0;
-      if (brake > 0.01) {
-        if (state.speed > 0.2) a -= KART.brake * brake;
-        else if (state.brakeHeld > 0.4 || state.speed < -0.05) a -= KART.accel * 0.6 * brake * Math.max(0, 1 + state.speed / KART.reverseMax);
-        else if (state.speed > 0) state.speed = Math.max(0, state.speed - KART.brake * brake * dt);
-      }
-      // ハンドブレーキ：後輪がロックして減速する（前へも後ろへも、止まるまで）
-      if (handbrake > 0.01 && Math.abs(state.speed) > 0.05) {
-        const d = Math.min(Math.abs(state.speed), KART.brake * 0.35 * handbrake * dt);
-        state.speed -= Math.sign(state.speed) * d;
-      }
-      // 坂：上りで遅く、下りで速くなる。止まっていてブレーキを踏んでいる（アクセルを離して
-      // ほぼ止まっている）ときは、ずり落ちない
-      const holding = Math.abs(state.speed) < 0.3 && throttle < 0.01 && (brake > 0.01 || handbrake > 0.01 || Math.abs(state.speed) < 0.05);
-      if (!holding) a -= SLOPE_GRAVITY * Math.sin(state.pitch);
-      const drag = (state.onGrass ? KART.grassDrag : KART.coast) + (state.speed > top ? 4 : 0);
-      state.speed += a * dt;
-      if (Math.abs(state.speed) > 1e-3 && throttle < 0.01 && (brake < 0.01 || state.speed > 0)) {
-        const d = Math.min(Math.abs(state.speed), drag * dt);
-        state.speed -= Math.sign(state.speed) * d;
-      }
-      state.speed = Math.max(-KART.reverseMax, state.speed);
+      const back = brake > 0.01 && v <= 0.05 && (state.brakeHeld > 0.4 || (state.backing && v < -0.05));
+      state.backing = back || (state.backing && v < -0.05 && throttle < 0.01);
+      if (back) drive = -brake * (mass * KART.accel * 0.6 * Math.max(0, 1 + v / KART.reverseMax) + turning);
+      // 坂：上りで遅く、下りで速くなる。止まっていて、踏んでいないあいだは、ずり落ちない
+      const slope = Math.asin((SLOPE_GRAVITY / 9.8) * Math.sin(state.pitch));
+      const holding = Math.abs(v) < 0.3 && throttle < 0.01 && (brake > 0.01 || handbrake > 0.01 || Math.abs(v) < 0.05);
 
-      // 曲がる：ヨーレート = v tanδ / L。横の加速度（v × ヨーレート）がグリップを超えないように
-      const delta = state.steer * steerLimit();
+      const going = Math.hypot(dyn.state.vx, dyn.state.vy);
+      const beta = going > 2.5 && !state.backing ? THREE.MathUtils.clamp(Math.atan2(dyn.state.vy, dyn.state.vx), -0.8, 0.8) : 0;
+      angle = state.steer * (wheel ? CARS.kart.steer.max : steerLimit(Math.abs(v)));
+      // 後ろが流れたら、流れた向きへ少し当てる（キー・スティック・VR の手では間に合わないので）。
+      // ハンドブレーキで流しているときは、じゃまをしない
+      const help = wheel ? 0 : 1 - Math.min(1, handbrake * 2);
+      angle += Math.max(0, Math.abs(beta) - 0.12) * Math.sign(beta) * 0.7 * help;
+      angle = THREE.MathUtils.clamp(angle, -0.55, 0.55);
+      dyn.step(dt, {
+        delta: angle, drive, brake: back ? 0 : brake, handbrake,
+        engineBrake: throttle < 0.01 && !back ? mass * KART.coast * 0.5 : 0,
+        grip: surface.grip, rolling: surface.rolling, slope: holding ? 0 : slope,
+        assist: wheel ? 0.05 : 0.05 + 0.25 * help, reverse: state.backing,
+        // カートに電子制御は無い。キーやトリガーは踏みかげんを変えにくいので、ロックしきる前に少しゆるめる
+        tc: 0, abs: wheel ? 0 : 0.7,
+      });
       // 止まりかけでもアクセルを踏んでいれば、少しは向きを変えられる（壁に正面から当たって
       // 止まると、止まったままではハンドルを切っても向きが変わらず、抜け出せなかった）
-      const turnSpeed = Math.sign(state.speed || 1) * Math.max(Math.abs(state.speed), throttle * 0.9, brake * 0.6);
-      let yawRate = (turnSpeed * Math.tan(delta)) / KART.wheelBase;
-      const speed = Math.abs(state.speed);
-      // ハンドブレーキで後輪が滑ると、グリップの上限を超えて向きが変わる（お尻が流れる）
-      const slide = handbrake > 0.05 && speed > 1.2 ? handbrake : 0;
-      yawRate *= 1 + 0.9 * slide;
-      if (speed > 0.5) {
-        const limit = ((KART.grip * state.perf.grip) / speed) * (1 + 1.5 * slide);
-        yawRate = Math.max(-limit, Math.min(limit, yawRate));
-      }
-      state.yaw += yawRate * dt;
-      // 進む向き（travelYaw）は、ふだんはすぐ車の向きにそろう。後輪が滑っているあいだは
-      // ゆっくりしかそろわず、車は横を向いたまま流れる（ドリフト）。横を向いたぶんだけ遅くなる
-      // 滑っていないときは、進む向き＝車の向き（遅らせると、ふつうのカーブでも膨らんで
-      // 曲がれなくなった）。滑っているあいだと、滑りから戻るあいだだけ、遅れてそろう
-      if (slide > 0) state.sliding = true;
-      let slip = state.yaw - state.travelYaw;
-      slip -= Math.round(slip / (Math.PI * 2)) * Math.PI * 2;
-      if (state.sliding) {
-        state.travelYaw += slip * Math.min(1, (slide > 0 ? 1.8 : 6) * dt);
-        slip = state.yaw - state.travelYaw;
-        slip -= Math.round(slip / (Math.PI * 2)) * Math.PI * 2;
-        if (slide === 0 && Math.abs(slip) < 0.03) state.sliding = false;
-      }
-      if (!state.sliding) { state.travelYaw = state.yaw; slip = 0; }
-      state.slip = slip;
-      if (Math.abs(slip) > 0.05) state.speed -= state.speed * Math.min(1, Math.abs(Math.sin(slip)) * 1.2 * dt);
+      const stuck = Math.max(0, Math.max(throttle * 0.9, brake * 0.6) - going);
+      const pivot = (stuck * Math.tan(angle) * (state.backing ? -1 : 1) * dt) / KART.wheelBase;
 
+      // 動いた量は重心のもの。原点（後輪の車軸）に直す
+      const { dx, dy, dyaw } = dyn.state;
+      const b = CARS.kart.b;
+      const ox = dx - b * (Math.cos(dyaw) - 1);
+      const oy = dy - b * Math.sin(dyaw);
       const from = { x: group.position.x, z: group.position.z };
-      let nx = from.x + Math.sin(state.travelYaw) * state.speed * dt;
-      let nz = from.z + Math.cos(state.travelYaw) * state.speed * dt;
+      let nx = from.x + sinY * ox + cosY * oy;
+      let nz = from.z + cosY * ox - sinY * oy;
+      state.yaw += dyaw + pivot;
+      v = dyn.state.vx;
       state.hit = 0;
       if (clamp) {
         const c = clamp(nx, nz, from);
-        // 壁に当たった：正面から当たるほど止まり、斜めに当たれば壁に沿って滑る
+        // 壁に当たった：壁へ向かう速さを失う。斜めに当たれば、壁に沿って滑る（こすったぶんだけ遅くなる）
         const px = c.x - nx;
         const pz = c.z - nz;
         const push = Math.hypot(px, pz);
         if (push > 1e-4) {
-          const facing = Math.abs(Math.sin(state.yaw) * px + Math.cos(state.yaw) * pz) / push;
-          state.hit = Math.abs(state.speed) * facing;
-          state.speed *= 1 - 0.75 * facing;
+          const sy = Math.sin(state.yaw);
+          const cy = Math.cos(state.yaw);
+          let wx = sy * v + cy * dyn.state.vy;
+          let wz = cy * v - sy * dyn.state.vy;
+          const into = -(wx * px + wz * pz) / push;
+          if (into > 0) {
+            state.hit = into;
+            wx += (px / push) * into;
+            wz += (pz / push) * into;
+            const rub = Math.max(0.5, 1 - into * 0.06);
+            v = (wx * sy + wz * cy) * rub;
+            dyn.state.vy = (wx * cy - wz * sy) * rub;
+            dyn.state.r *= 0.5;
+          }
         }
         nx = c.x;
         nz = c.z;
       }
+      state.speed = dyn.state.vx = v;
+      // 進む向き（滑っていると、車の向きとずれる）。追いかける視点はこちらを向く
+      const slip = !state.backing && Math.hypot(v, dyn.state.vy) > 1.5 ? -Math.atan2(dyn.state.vy, v) : 0;
+      state.slip = slip;
+      state.sliding = Math.abs(slip) > 0.2;
+      state.travelYaw = state.yaw - slip;
       group.position.x = nx;
       group.position.z = nz;
-      spin += (state.speed / KART.wheelRadius) * dt;
+      WHEEL_OF.forEach((k, i) => { spins[i] += dyn.state.wheels[k].omega * dt; });
       pose();
     },
     /** 座った目の位置（ワールド） */

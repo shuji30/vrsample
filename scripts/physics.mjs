@@ -184,7 +184,7 @@ function character(name, CAR) {
   r['向きの変わりだし ms'] = Math.round(trace.find(([, a]) => a > last * 0.9)[0] * 1000);
   // 少しずつ切り足す：手ごたえがいちばん重い所は、限界（横 G の山）の何割か。限界を越えると、どこまで軽くなるか
   const sweep = [];
-  trial(CAR, v0, 12, (t, s) => ({ delta: (t / 12) * createCarDynamics(CAR).steerLimit(v0) * 1.4, drive: hold(s), assist: 1 }), (s) => sweep.push([Math.abs(s.ay), Math.abs(s.steerTorque)]));
+  trial(CAR, v0, 12, (t, s) => ({ delta: (t / 12) * createCarDynamics(CAR).steerLimit(v0) * 1.8, drive: hold(s), assist: 1 }), (s) => sweep.push([Math.abs(s.ay), Math.abs(s.steerTorque)]));
   const most = Math.max(...sweep.map((x) => x[0]));
   const heavy = sweep.reduce((a, b) => (b[1] > a[1] ? b : a));
   r['手ごたえの山 限界の%'] = Math.round((heavy[0] / most) * 100);
@@ -251,8 +251,8 @@ if (has('check')) {
   /** 目標の範囲（計画書の完了の条件と、直す前の GT3 の値） */
   const WANT = [
     ['GT3', '0-100 秒', 2.7, 2.95], ['GT3', '0-200 秒', 8.4, 8.9], ['GT3', '最高 km/h', 245, 250], ['GT3', '100-0 m', 23, 24.2],
-    ['GT3', '横 60km/h G', 1.6, 1.72], ['GT3', '横 200km/h G', 2.2, 2.4], ['GT3', '芝の最高 km/h', 72, 88], ['GT3', '芝 0-30 秒', 0, 5],
-    ['Lexus', '0-100 秒', 4.5, 5], ['Lexus', '横 60km/h G', 0.9, 1], ['Lexus', '最高 km/h', 240, 252], ['Lexus', '100-0 m', 34, 44],
+    ['GT3', '横 60km/h G', 1.68, 1.82], ['GT3', '横 200km/h G', 2.4, 2.65], ['GT3', '芝の最高 km/h', 72, 88], ['GT3', '芝 0-30 秒', 0, 5],
+    ['Lexus', '0-100 秒', 4.5, 5], ['Lexus', '横 60km/h G', 0.9, 1], ['Lexus', '最高 km/h', 240, 252], ['Lexus', '100-0 m', 31, 35],
   ];
   let bad = 0;
   /** 車ごとの違い：レースカー・公道の車・カートが、似た動きになっていないか */

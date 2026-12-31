@@ -43,9 +43,9 @@ const DEFAULT = {
   handbrake: null,
   /** ハンコン全体の回転角（端から端、度）。G29 / T300 は 900、Fanatec / DD は 900〜1080 など */
   lockDegrees: 900,
-  /** カートのハンドルがいっぱいになるまでに回す角度（中央から片側、度） */
-  fullDegrees: 90,
 };
+/** ハンドルがいっぱいになるまでに回す角度（中央から片側、度）。乗り物が決めていなければ、これ（カートに合わせた値） */
+export const FULL_DEGREES = 90;
 
 function load() {
   let config;
@@ -294,6 +294,7 @@ export function createWheelInput({ bridge = null } = {}) {
    * @returns {{ steer: number, throttle: number, brake: number, kind: 'wheel' | 'pad', angle: number, id: string, pad: Gamepad } | null}
    *   steer は -1（右）〜 1（左）、angle はハンコンの実際の角度（度、左が +）
    */
+  let fullDegrees = FULL_DEGREES;   // いまの乗り物の値（kartdrive.js が入れる）
   function read() {
     const roles = guess();
     const raw = axisValue(roles.steer);
@@ -302,7 +303,7 @@ export function createWheelInput({ bridge = null } = {}) {
       const left = Math.sign((roles.steer.full ?? -1) - (roles.steer.rest ?? 0)) || -1;
       const angle = (raw - (roles.steer.rest ?? 0)) * left * (config.lockDegrees / 2);
       return {
-        steer: clamp(angle / config.fullDegrees, -1, 1),
+        steer: clamp(angle / fullDegrees, -1, 1),
         throttle: pedalValue(roles.throttle),
         brake: pedalValue(roles.brake),
         handbrake: pedalValue(roles.handbrake),
@@ -697,11 +698,9 @@ export function createWheelInput({ bridge = null } = {}) {
         <button data-export>設定を書き出す</button> <button data-import>貼り付けた設定を読み込む</button>
         <textarea data-inputdump style="display:none;width:100%;height:9em;font:11px monospace"></textarea>
       </div>
-      ハンドルいっぱいまでの角度（中央から）：<input data-full type="number" min="20" max="540" step="10" style="width:5em">°
-      　ハンコン全体の回転角：<input data-lock type="number" min="180" max="2520" step="10" style="width:5em">°
+      ハンコン全体の回転角：<input data-lock type="number" min="180" max="2520" step="10" style="width:5em">°
       <div data-ffb></div>`;
     document.body.appendChild(panel);
-    panel.querySelector('[data-full]').value = config.fullDegrees;
     panel.querySelector('[data-lock]').value = config.lockDegrees;
     panel.addEventListener('click', (event) => {
       if (event.target.hasAttribute?.('data-close')) { closePanel(); return; }
@@ -743,7 +742,6 @@ export function createWheelInput({ bridge = null } = {}) {
         const [id, axis] = event.target.value ? event.target.value.split('#') : [null, 0];
         assign(event.target.dataset.assign, id ? decodeURIComponent(id) : null, Number(axis));
       }
-      if (event.target.hasAttribute('data-full')) config.fullDegrees = clamp(Number(event.target.value) || 90, 20, 540);
       if (event.target.hasAttribute('data-lock')) config.lockDegrees = clamp(Number(event.target.value) || 900, 180, 2520);
       save(config);
     });
@@ -777,6 +775,9 @@ export function createWheelInput({ bridge = null } = {}) {
     get simVisible() { return pads().some(isSimDevice); },
     reconnect,
     read,
+    /** いまの乗り物で、ハンドルをいっぱいまで回す角度（中央から片側、度） */
+    get fullDegrees() { return fullDegrees; },
+    set fullDegrees(v) { fullDegrees = v; },
     readPad,
     pollButtons,
     openPanel,

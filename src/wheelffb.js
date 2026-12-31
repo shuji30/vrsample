@@ -317,6 +317,15 @@ export function describeDevice(device) {
   return lines.join('\n');
 }
 
+/** 縁石のガタガタの強さ（0..1）。タイヤの手ごたえ（山で 0.6 ほど）を消さない大きさに */
+const CURB_SHAKE = 0.12;
+/**
+ * ハンドルを回す速さへの重さ（1 秒に 1 回転で、この強さ。それより速く回しても増えない＝とっさの当て舵は重くしない）。
+ * 速いほど強くする。弱いと、タイヤの戻す力でハンドルが真ん中を行きすぎて、直線で左右に振れ続ける。
+ * WebHID では機器のダンパーを使わないので、そのぶん強く
+ */
+const drag = (rate, sp, more) => clamp(rate, -1, 1) * (0.1 + 0.25 * Math.min(1, sp * 2.5)) * more;
+
 export function createWheelFFB({ bridge = null } = {}) {
   let device = null;
   let driver = null;
@@ -330,6 +339,8 @@ export function createWheelFFB({ bridge = null } = {}) {
   let impulse = 0;
   let time = 0;
   let prevAngle = 0;
+  let curbOn = 0;        // 縁石に乗っている度合い（0..1）。乗った瞬間に力が跳ばないように、なめらかに変える
+  let curbSide = 0;
   let invert = false;
   let strength = 1;
   try {
@@ -428,7 +439,7 @@ export function createWheelFFB({ bridge = null } = {}) {
     const k = 0.2 + 0.6 * clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
     if (!Number.isFinite(t.align)) return -a * k * (t.feel ?? 1);
     // タイヤの力そのもの。止まりかけでは力が出ないので、まんなかへ戻す弱い力を足す。縁石は、乗った側へ少し引かれる
-    return t.align * 0.8 - a * 0.1 + (t.curb ?? 0) * 0.06;
+    return t.align * 0.8 - a * 0.1 + curbSide * 0.03;
   }
   /**
    * デバイスブリッジ（ffb-bridge）へ送る。定数の力（センタリング・ハンドルを回す速さの重さ・衝突の反動）は c、
@@ -446,9 +457,9 @@ export function createWheelFFB({ bridge = null } = {}) {
     if (t.driving) {
       const sp = clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1);
       const rate = (t.angle - prevAngle) / Math.max(1e-3, dt) / 360;
-      c = steering(t) - clamp(rate, -2, 2) * 0.04 + impulse;
-      d = 0.05 + 0.2 * sp;
-      if (t.onCurb) { r = 0.3; hz = 18; } else if (t.onGrass) { r = 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1); hz = 32; }
+      c = steering(t) - drag(rate, sp, 1) + impulse;
+      d = 0.15 + 0.45 * sp;
+      if (curbOn > 0.05) { r = CURB_SHAKE * curbOn; hz = 18; } else if (t.onGrass) { r = 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1); hz = 32; }
     }
     prevAngle = t.angle;
     const sign = invert ? 1 : -1;
@@ -468,6 +479,10 @@ export function createWheelFFB({ bridge = null } = {}) {
   function update(dt, t) {
     time += dt;
     impulse *= Math.exp(-dt / 0.12);
+    // ゆっくり乗ったときは弱く（縁石は低いので、歩くくらいの速さではほとんど揺れない）
+    const curbEase = 1 - Math.exp(-dt / 0.06);
+    curbOn += ((t.driving && t.onCurb ? clamp(Math.abs(t.speed) / 8, 0.3, 1) : 0) - curbOn) * curbEase;
+    curbSide += ((t.driving ? t.curb ?? 0 : 0) - curbSide) * curbEase;
     // ブリッジに FFB の機器があれば、そちらへ出す（WebHID へは出さない。同じハンコンへ二重に出さないように）
     if (bridge?.ffbReady) { updateBridge(dt, t); return; }
     if (!device?.opened || !driver?.ok) return;
@@ -478,8 +493,8 @@ export function createWheelFFB({ bridge = null } = {}) {
     let force = 0;
     if (t.driving) {
       const rate = (t.angle - prevAngle) / Math.max(1e-3, dt) / 360;
-      force = steering(t) - clamp(rate, -2, 2) * 0.08;
-      if (t.onCurb) force += Math.sin(time * Math.PI * 2 * 18) * 0.2;
+      force = steering(t) - drag(rate, clamp(Math.abs(t.speed) / t.maxSpeed, 0, 1), 1.4);
+      force += Math.sin(time * Math.PI * 2 * 18) * CURB_SHAKE * 0.7 * curbOn;
       if (t.onGrass) force += (Math.random() - 0.5) * 0.18 * clamp(Math.abs(t.speed) / 3, 0, 1);
       force += impulse;
     }

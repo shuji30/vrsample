@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CIRCUIT, circuitNearest, circuitFrame, CIRCUIT_LENGTH } from './circuit.js';
 import { createCircuitMap } from './circuitmap.js';
 import { attachCarModel, CAR_MODELS } from './carmodel.js';
-import { CARS, createCarDynamics } from './cardynamics.js';
+import { CARS, createCarDynamics, wheelAngle } from './cardynamics.js';
 
 /**
  * GT3 のレースカー（見た目は Porsche GT3 RS の GLB。carmodel.js。乗り物の窓口。kartdrive.js の乗り降り・VR の目線合わせ・視点・ハンコン・FFB を使う）。
@@ -320,9 +320,11 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   body.add(mirrorStay);
   shell.push(mirrorStay);
   // メーター（ハンドルの奥）。gt3.js の update が描く
+  // Lexus は、メーターとフロントガラスの表示（carmodel.js の hud）で同じ絵を使う。横長で、字を大きく
+  const wide = style === 'lexus';
   const dashCanvas = document.createElement('canvas');
-  dashCanvas.width = 256;
-  dashCanvas.height = 128;
+  dashCanvas.width = wide ? 768 : 256;
+  dashCanvas.height = wide ? 256 : 128;
   const dashTex = new THREE.CanvasTexture(dashCanvas);
   dashTex.colorSpace = THREE.SRGBColorSpace;
   // ハンドルの真ん中の四角い部分（ハブ）の、運転席側の面にはめ込む（実車の GT3 のハンドルのように、ハンドルと一緒に回る）。
@@ -566,9 +568,9 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     if (Math.abs(state.speed - dyn.state.vx) > 1e-6) dyn.state.vx = state.speed;
     v = Math.abs(dyn.state.vx);
     const going = Math.hypot(dyn.state.vx, dyn.state.vy);
-    // 曲がる：ハンコンは切った角度そのまま。ほかの入力は、いっぱいに切るとタイヤの限界になる角度まで
+    // 曲がる：ハンコンは切った角度から（速いほど、真ん中あたりをゆるやかに）。ほかの入力は、いっぱいに切るとタイヤの限界になる角度まで
     const beta = going > 6 && !state.reverse ? THREE.MathUtils.clamp(Math.atan2(dyn.state.vy, dyn.state.vx), -0.8, 0.8) : 0;
-    let delta = wheel ? pedal.steer * spec.steer.max : pedal.steer * dyn.steerLimit(v);
+    let delta = wheel ? wheelAngle(spec, pedal.steer, v) : pedal.steer * dyn.steerLimit(v);
     // 後ろが流れたら、流れた向きへ少し当てる（キー・スティック・VR の手では間に合わないので）
     if (!wheel) delta += Math.max(0, Math.abs(beta) - 0.06) * Math.sign(beta) * 0.9;
     delta = THREE.MathUtils.clamp(delta, -0.55, 0.55);
@@ -578,7 +580,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       rolling: surface.rolling,
       // 助けは、ハンコンでは弱くする（足とハンドルで加減できるので）
       assist: wheel ? 0.25 : 1,
-      tc: TC_OFF ? 0 : wheel ? 0.6 : 1,
+      tc: TC_OFF ? 0 : wheel ? spec.tcWheel : 1,
       abs: ABS_OFF ? 0 : wheel ? 0.8 : 1,
       gearing: shiftCut > 0 ? 0 : ratio * GT3.wheelRadius,
       omegaMax: state.reverse ? 8.3 / GT3.wheelRadius : ((spec.redline + 80) * Math.PI) / 30 / (ratio * GT3.wheelRadius),
@@ -655,7 +657,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       w.spin.rotation.x += dyn.state.wheels[i].omega * dt;   // 空転・ロックも見える
       if (w.front) w.hold.rotation.y = delta;
     });
-    model.steering.rotation.z = pedal.steer * (wheel ? 1.6 : 1.2);
+    model.steering.rotation.z = pedal.steer * (wheel ? THREE.MathUtils.degToRad(spec.steer.turn) : 1.2);
     for (const m of model.tailMats) m.emissiveIntensity = brake > 0.1 ? 2.5 : 0.4;
     dashIn -= dt;
     if (dashIn < 0) { drawDash(); dashIn = 0.1; }
@@ -700,7 +702,35 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     model.lapTex.needsUpdate = true;
   }
 
+  /** Lexus の表示：左に速さ、右にギア、上に回転の帯。背景は透明（メーターの面では黒になる） */
+  function drawWide() {
+    const c = model.dashCanvas.getContext('2d');
+    c.clearRect(0, 0, 768, 256);
+    const k = (state.rpm - spec.idle) / (spec.redline - spec.idle);
+    for (let i = 0; i < 20; i++) {
+      c.fillStyle = k > i / 20 ? (i < 13 ? '#6ff2ff' : i < 17 ? '#ffd23c' : '#ff4a38') : 'rgba(150,190,210,0.28)';
+      c.fillRect(24 + i * 36, 10, 30, 26);
+    }
+    // 明るい空や路面の上でも読めるように、字に暗いふちを付ける
+    c.lineJoin = 'round';
+    const put = (text, x, y, font, align, color, edge) => {
+      c.font = font;
+      c.textAlign = align;
+      c.lineWidth = edge;
+      c.strokeStyle = 'rgba(0,12,20,0.85)';
+      c.strokeText(text, x, y);
+      c.fillStyle = color;
+      c.fillText(text, x, y);
+    };
+    put(`${Math.round(Math.abs(state.speed) * 3.6)}`, 390, 226, 'bold 200px sans-serif', 'right', '#ffffff', 16);
+    put('km/h', 404, 226, 'bold 52px sans-serif', 'left', '#bfefff', 9);
+    put(state.reverse ? 'R' : String(state.gear), 690, 226, 'bold 190px sans-serif', 'right', state.reverse ? '#ffb040' : '#6ff2ff', 16);
+    put(state.auto ? 'AT' : 'MT', 404, 128, 'bold 52px sans-serif', 'left', '#ffd23c', 9);
+    model.dashTex.needsUpdate = true;
+  }
+
   function drawDash() {
+    if (style === 'lexus') { drawWide(); return; }
     const c = model.dashCanvas.getContext('2d');
     c.fillStyle = '#0b0d12';
     c.fillRect(0, 0, 256, 128);
@@ -717,9 +747,9 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     c.fillText(state.reverse ? 'R' : String(state.gear), 128, 86);
     c.font = 'bold 26px sans-serif';
     c.textAlign = 'left';
-    c.fillText(`${Math.round(Math.abs(state.speed) * 3.6)}`, 12, 70);
+    c.fillText(`${Math.round(Math.abs(state.speed) * 3.6)}`, 36, 70);   // 左の端は、メーターの丸い枠に隠れる
     c.font = '14px sans-serif';
-    c.fillText('km/h', 12, 88);
+    c.fillText('km/h', 36, 88);
     c.fillText(state.auto ? 'AT' : 'MT', 12, 116);
     c.textAlign = 'right';
     c.font = 'bold 18px sans-serif';
@@ -761,6 +791,17 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
    * three.js の Reflector と同じく、VR（xr.enabled）と影の更新を一時的に止めて、別の描き先へ描く
    */
   function renderMirror(renderer, scene) {
+    // GLB の車が読めたら、その車の鏡の面の形に替える（四角い板だと、枠からずれてはみ出した）
+    if (model.mirrorGlass) {
+      const { geometry, center, aspect } = model.mirrorGlass;
+      model.mirrorGlass = null;
+      mirror.geometry.dispose();
+      mirror.geometry = geometry;
+      mirror.position.copy(center);
+      mirror.quaternion.identity();
+      mirrorCam.aspect = aspect;
+      mirrorCam.updateProjectionMatrix();
+    }
     mirror.visible = true;
     if ((mirrorFrame++ & 1) === 1) return;
     const prevTarget = renderer.getRenderTarget();
@@ -793,6 +834,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     steering: model.steering,
     model,
     kind: 'gt3',
+    /** ハンコンをいっぱいまで回す角度（中央から片側、度） */
+    wheelDegrees: spec.steer.turn,
     place,
     placeOnCircuit,
     parkAtHome,

@@ -16,6 +16,8 @@ import { CARS, createCarDynamics } from './cardynamics.js';
 let kartModel = null;
 /** GLB のハンドルを、柱の向きに沿って運転席へ引き寄せる長さ（m） */
 const STEER_PULL = 0.2;
+/** ハンドルの柱を、もとの輪の位置からさらに前へ伸ばす長さ（m）。先がカウルの中に入る */
+const COLUMN_INTO = 0.11;
 function loadKartModel() {
   return (kartModel ??= new GLTFLoader().loadAsync(`./models/kart.glb?v=${encodeURIComponent(VERSION)}`));
 }
@@ -27,7 +29,7 @@ const SLOPE_GRAVITY = 5.5;
  * カート（子ども用のゴーカート）。見た目と、走りの物理。
  *
  * 物理は cardynamics.js（GT3・Lexus と同じ 4 輪の計算に、CARS.kart の数値）。左右の後輪が 1 本の軸でつながり、
- * ブレーキはほとんど後輪だけなので、切ると内側の後輪が浮いて向きが変わり、曲がりながら強く踏むとお尻が出る。
+ * ブレーキは後輪が強めなので、曲がりながら強く踏むとお尻が出る。
  * エンジンの力と最高速の決まりは、ここ（KART）。芝生へ出ると転がり抵抗が大きく、最高速も落ちる。
  *
  * カートのローカル座標は、前が +Z、左が +X、上が +Y。原点は後輪の車軸の真ん中の地面。
@@ -200,11 +202,12 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
     const xAxis = new THREE.Vector3(1, 0, 0).addScaledVector(zAxis, -zAxis.x).normalize();
     const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis);
     // この GLB のハンドルは、コードの模型（z 0.57・高さ 0.65）より 25cm ほど前で低く、座った女の子の手が届かず宙に浮いた。
-    // 柱の向きに沿って STEER_PULL だけ運転席へ引き寄せ、引き寄せたぶんの柱を足す
+    // 柱の向きに沿って STEER_PULL だけ運転席へ引き寄せ、引き寄せたぶんの柱を足す。
+    // 柱は、前のカウルの中（COLUMN_INTO）まで伸ばす（引き寄せたぶんだけだと、先が宙に浮いて車体につながっていなかった）
     const from = model.steer.position.clone();
     model.steer.position.addScaledVector(zAxis, -STEER_PULL);
-    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, STEER_PULL, 10), metal);
-    column.position.copy(from).add(model.steer.position).multiplyScalar(0.5);
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, STEER_PULL + COLUMN_INTO, 10), metal);
+    column.position.copy(from.addScaledVector(zAxis, COLUMN_INTO)).add(model.steer.position).multiplyScalar(0.5);
     column.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), zAxis);
     column.castShadow = true;
     body.add(column);
@@ -275,7 +278,14 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
   }
 
   /** その速さで、キーやスティックをいっぱいに切ったときの切れ角（rad）。タイヤの限界に合わせて、速いほど小さい */
-  const steerLimit = (v = Math.abs(state.speed)) => dyn.steerLimit(v, state.perf.grip);
+  const steerLimit = (v = Math.abs(state.speed)) => {
+    const [slow, fast] = CARS.kart.steer.cap;
+    return Math.min(dyn.steerLimit(v, state.perf.grip), THREE.MathUtils.lerp(slow, fast, THREE.MathUtils.smoothstep(v, 2.5, 5)));
+  };
+  /** ハンコンの切れ角。限界を少し越えるところまで切れる（速さに関係なくいっぱいまで切れると、半分切っただけで回ってしまう） */
+  const wheelLimit = (v) => steerLimit(v) * CARS.kart.steer.wheel;
+  /** 自動運転の切れ角。狙った線に要る角度だけを切るので、上限にはゆとりを持たせる（足りないと、ヘアピンで外へふくらむ） */
+  const aiLimit = (v = Math.abs(state.speed)) => Math.min(0.5, dyn.steerLimit(v, state.perf.grip) + CARS.kart.tire.peakFront * 0.3);
 
   return {
     group,
@@ -283,6 +293,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
     state,
     steering,
     steerLimit,
+    aiLimit,
     /** その速さで曲がれる、横の加速度の限り（m/s²） */
     cornerLimit: (v) => dyn.latLimit(v, state.perf.grip),
     /** 動きの中身（検証用。cardynamics.js） */
@@ -364,19 +375,21 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
 
       const going = Math.hypot(dyn.state.vx, dyn.state.vy);
       const beta = going > 2.5 && !state.backing ? THREE.MathUtils.clamp(Math.atan2(dyn.state.vy, dyn.state.vx), -0.8, 0.8) : 0;
-      angle = state.steer * (wheel ? CARS.kart.steer.max : steerLimit(Math.abs(v)));
+      // 切り始めをよく効かせる（自動運転は、欲しい角度をそのまま渡してくるので曲げない）
+      const bend = kind === 'ai' ? state.steer : Math.sign(state.steer) * Math.abs(state.steer) ** CARS.kart.steer.curve;
+      angle = bend * (kind === 'ai' ? aiLimit : wheel ? wheelLimit : steerLimit)(Math.abs(v));
       // 後ろが流れたら、流れた向きへ少し当てる（キー・スティック・VR の手では間に合わないので）。
       // ハンドブレーキで流しているときは、じゃまをしない
-      const help = wheel ? 0 : 1 - Math.min(1, handbrake * 2);
-      angle += Math.max(0, Math.abs(beta) - 0.12) * Math.sign(beta) * 0.7 * help;
+      const help = 1 - Math.min(1, handbrake * 2);
+      angle += Math.max(0, Math.abs(beta) - 0.12) * Math.sign(beta) * (wheel ? 0.25 : 0.7) * help;
       angle = THREE.MathUtils.clamp(angle, -0.55, 0.55);
       dyn.step(dt, {
         delta: angle, drive, brake: back ? 0 : brake, handbrake,
         engineBrake: throttle < 0.01 && !back ? mass * KART.coast * 0.5 : 0,
         grip: surface.grip, rolling: surface.rolling, slope: holding ? 0 : slope,
-        assist: wheel ? 0.05 : 0.05 + 0.25 * help, reverse: state.backing,
+        assist: 0.05 + (wheel ? CARS.kart.assistWheel : CARS.kart.assist) * help, reverse: state.backing,
         // カートに電子制御は無い。キーやトリガーは踏みかげんを変えにくいので、ロックしきる前に少しゆるめる
-        tc: 0, abs: wheel ? 0 : 0.7,
+        tc: 0, abs: wheel ? 0.5 : 0.7,
       });
       // 止まりかけでもアクセルを踏んでいれば、少しは向きを変えられる（壁に正面から当たって
       // 止まると、止まったままではハンドルを切っても向きが変わらず、抜け出せなかった）

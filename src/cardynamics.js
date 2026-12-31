@@ -34,13 +34,13 @@ export const CARS = {
     jack: 0,         // 切ったときに、前の内側と後ろの外側へ乗る荷重（車の重さに対する割合。カート）
     loadRate: 22,    // 荷重の移る速さ（1/s。固い足ほど速い）
     tire: {
-      mu: 1.78,        // 踏ん張り（レース用のスリック）
+      mu: 1.92,        // 踏ん張り（レース用のスリック）
       front: 0.98,     // 前をわずかに弱く（限界では、回るより先に外へふくらむ）
       rear: 1.06,
-      long: 0.87,      // 前後の力の、横に対する割合
+      long: 0.81,      // 前後の力の、横に対する割合
       loadLoss: 0.05,  // 荷重が loadRef の 2 倍になったときに、踏ん張りの割合が落ちる量
       loadRef: 3200,   // 1 輪の荷重（N）
-      shape: 1.5,      // 山の形。大きいほど、越えたあとに急に落ちる
+      shape: 1.42,     // 山の形。大きいほど、越えたあとに急に落ちる
       peakFront: 0.125, // 横の力がいちばん大きくなる滑り角（rad）
       peakRear: 0.115,
       peakLong: 0.1,   // 前後の力がいちばん大きくなる滑り（1 = 車輪の速さと路面の速さの差が 100%）
@@ -52,9 +52,11 @@ export const CARS = {
     brakeForce: 27000, // ブレーキをいっぱいに踏んだときの力（N）。ロックするかは路面と荷重しだい
     brakeFront: 0.63,
     tc: 1,             // TC・ABS が許す滑りの倍率（小さいほど早く効く）
+    tcCorner: 0.6,     // 曲がっているあいだ、許す空転を減らす割合（後輪の横の踏ん張りを残す。無いと、出口で踏むたびに後ろが流れてカウンターが要った）
+    tcWheel: 0.8,      // ハンコンのときの TC の強さ（0〜1）
     abs: 1,
-    /** ハンコンの最大の切れ角、ハンドルを戻す力の腕（タイヤ・キャスター）、重さ、キーやスティックで限界より余分に切れるぶん（peakFront の倍率） */
-    steer: { max: 0.42, trail: 0.04, caster: 0.015, weight: 1, over: 0.5 },
+    /** ハンコンの最大の切れ角と、そこまで回す角度（中央から片側、度）、速いときの真ん中あたりの切れの割合（wheelAngle）、ハンドルを戻す力の腕（タイヤ・キャスター）、重さ、キーやスティックで限界より余分に切れるぶん（peakFront の倍率） */
+    steer: { max: 0.42, turn: 135, fine: 0.375, trail: 0.04, caster: 0.02, weight: 1.1, over: 0.5 },
     // 6 速のレッドラインで 250km/h（1 速 84・2 速 115・3 速 146・4 速 177・5 速 212 km/h）。コースの直線で 5・6 速まで使う
     ratios: [3.9, 2.85, 2.25, 1.85, 1.55, 1.32],
     finalDrive: 3.45,
@@ -96,6 +98,7 @@ export const CARS = {
       front: 0.97,
       rear: 1.08,       // 後ろのほうが太いタイヤ
       long: 1.0,
+      stop: 1.14,       // ブレーキを踏んでいるあいだだけ、前後の力を増す（加速の力は変えずに、よく止まるように）
       loadLoss: 0.12,
       loadRef: 4750,
       shape: 1.28,
@@ -107,11 +110,12 @@ export const CARS = {
     solidAxle: false,
     diffLock: 0.15,
     diffPreload: 20,
-    brakeForce: 25000,
+    brakeForce: 31000,
     brakeFront: 0.64,
     tc: 0.9,            // 市販車の電子制御は、早めに効く
+    tcWheel: 0.6,
     abs: 0.95,
-    steer: { max: 0.34, trail: 0.045, caster: 0.02, weight: 0.62, over: 0.55 },   // 切れ味はゆったり、パワステで軽い
+    steer: { max: 0.34, turn: 135, fine: 0.45, trail: 0.045, caster: 0.02, weight: 0.62, over: 0.55 },   // 切れ味はゆったり、パワステで軽い
     ratios: [3.75, 2.4, 1.72, 1.32, 1.04, 0.82],
     finalDrive: 3.2,
     idle: 700,
@@ -129,8 +133,8 @@ export const CARS = {
   },
   /**
    * カート（運転する人こみ）。左右の後輪が 1 本の軸でつながり、サスペンションも電子制御も無い。
-   *   - まっすぐ進みたがる後輪を、切ったときに内側の後輪が浮く（jack）ことで曲げる。浅く切ると鈍く、しっかり切ると向きが変わる
-   *   - ブレーキはほとんど後輪だけ。曲がりながら強く踏むと、お尻が出る
+   *   - まっすぐ進みたがる後輪を、切ったときに内側の後輪の荷重が抜ける（jack）ことで曲げる
+   *   - ブレーキは後輪が強め。曲がりながら強く踏むと、お尻が出る
    *   - 軽くて重心が低いので、荷重も向きもすぐ変わる
    * エンジンの力は kart.js（速さの上限の決まりがあるので）
    */
@@ -147,13 +151,13 @@ export const CARS = {
     downforce: 0,
     drag: 0,
     aeroFront: 0.5,
-    rollFront: 0.36,
-    jack: 0.3,
+    rollFront: 0.42,
+    jack: 0.13,
     loadRate: 40,
     tire: {
-      mu: 0.95,
+      mu: 1.12,
       front: 1.0,
-      rear: 1.0,
+      rear: 1.22,      // 後ろのほうが太い。前と同じにすると、少し切りすぎただけで回ってしまう
       long: 1.0,
       loadLoss: 0.08,
       loadRef: 320,
@@ -167,10 +171,17 @@ export const CARS = {
     diffLock: 0,
     diffPreload: 0,
     brakeForce: 850,
-    brakeFront: 0.25,
+    brakeFront: 0.45,
     tc: 1,
     abs: 1,
-    steer: { max: 0.4, trail: 0.02, caster: 0.014, weight: 1.15, over: 0.3 },   // 直結で重い
+    /**
+     * cap は切れ角の上限（[歩くくらいの速さ, 時速 18km から上]。中速で切れすぎると回る）、wheel はハンコンの切れ角（キーの上限に対する倍率）、
+     * curve は切り始めの効き（1 より小さいほど、少し切っただけでよく曲がる）
+     */
+    steer: { trail: 0.02, caster: 0.014, weight: 1.15, over: 0, wheel: 1.05, curve: 0.75, cap: [0.48, 0.34] },
+    /** お尻が流れたときの立て直しの助け（キー・スティック・VR／ハンコン） */
+    assist: 0.45,
+    assistWheel: 0.4,   // 直結で重い
     engineInertia: 0,
     low: { floor: 1, from: 1, span: 1.6, still: 0.6, assist: 2 },
     reverseMax: 2,
@@ -181,6 +192,17 @@ const RHO = 1.2;
 const G = 9.8;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const smooth = (t) => { const c = clamp(t, 0, 1); return c * c * (3 - 2 * c); };
+
+/**
+ * ハンコンの切れ具合 x（-1〜1）から、前輪の角度（rad）。いっぱいまで回せば、どの速さでも steer.max まで切れる。
+ * 速いほど、真ん中あたりの切れをゆるやかにする（そのままでは実車の何倍も切れて、
+ * 直線でわずかに動いただけで左右に振れた。turn 135・fine 0.375 で、時速 100km から上は実車なみのおよそ 15:1）
+ */
+export function wheelAngle(CAR, x, v) {
+  const { max, fine } = CAR.steer;
+  const g = 1 - (1 - fine) * smooth((Math.abs(v) - 4) / 24);
+  return max * (g * x + (1 - g) * x * x * x);
+}
 
 /** @param {typeof CARS.gt3} CAR 車の数値（CARS のどれか） */
 export function createCarDynamics(CAR) {
@@ -226,7 +248,7 @@ export function createCarDynamics(CAR) {
 
   /**
    * キー・スティック・VR の手で切れる最大の角度（rad）。いっぱいに切ると、ちょうどタイヤの限界で曲がる。
-   * （ハンコンは、切った角度そのまま）
+   * （ハンコンは wheelAngle）
    */
   const steerLimit = (v, grip = 1) => Math.min(0.5, (L * latLimit(v, grip)) / Math.max(1, v * v) + T.peakFront * CAR.steer.over);
 
@@ -315,7 +337,7 @@ export function createCarDynamics(CAR) {
       const fy = k * sy;
 
       // 車輪の回転。タイヤの力も同時に解く（刻みが粗くても暴れない）
-      const stiff = (k * T.long) / T.peakLong / den;
+      const stiff = (k * T.long * (1 + ((T.stop ?? 1) - 1) * c.brake)) / T.peakLong / den;
       const inertia = CAR.wheelInertia + (w.front ? 0 : engine);
       let push = 0;
       // ABS は、歩くくらいの速さより下では切れる（止まりきれるように）
@@ -325,7 +347,7 @@ export function createCarDynamics(CAR) {
       if (!w.front) {
         const spinning = ((w.omega * R - roll) / den) * Math.sign(c.drive);
         const limiter = omegaMax === Infinity ? 1 : clamp((omegaMax - Math.abs(w.omega)) / (omegaMax * 0.018), 0, 1);
-        push = (c.drive * R * clutch * ease(spinning, allowSpin, tc) * limiter) / 2;
+        push = (c.drive * R * clutch * ease(spinning, allowSpin * (1 - (CAR.tcCorner ?? 0) * Math.min(1, Math.abs(sy))), tc) * limiter) / 2;
         hold += (c.engineBrake * R * clutch) / 2;
         // サイドブレーキは、後輪だけを止める。横に踏ん張れなくなって、後ろが流れる
         hold += c.handbrake * T.mu * mass * G * 0.4 * R;
@@ -387,10 +409,12 @@ export function createCarDynamics(CAR) {
     s.ay += ((w > 0.5 ? forceY / mass : vx * s.r) - s.ay) * q;
     s.slipFront = (wheels[0].slide + wheels[1].slide) / 2;
     s.slipRear = (l.slide + r.slide) / 2;
-    // 止まっているときの前輪の荷重で、いちばん重い所がおよそ 1 になるように
-    const full = ((T.mu * mass * G * B) / L) * (CAR.steer.trail * 0.55 + CAR.steer.caster);
+    // 前輪に乗る重さ（ダウンフォースも入れる）で、いちばん重い所がおよそ 1 になるように。止まっているときの重さで割ると、
+    // 速いほど真ん中での戻しが急になって、直線でハンドルが左右に振れた
+    const press = (mass * G * B) / L + 0.5 * RHO * CAR.downforce * CAR.aeroFront * s.vx * s.vx;
+    const full = T.mu * press * (CAR.steer.trail * 0.55 + CAR.steer.caster);
     const heavy = Math.tanh((align / full) * CAR.steer.weight) * smooth(going / (LOW.from * 2));
-    s.steerTorque += (heavy - s.steerTorque) * Math.min(1, h * 60);
+    s.steerTorque += (heavy - s.steerTorque) * Math.min(1, h * 200);   // 遅れると、ハンドルの揺れを育ててしまう
 
     const cosY = Math.cos(s.dyaw);
     const sinY = Math.sin(s.dyaw);

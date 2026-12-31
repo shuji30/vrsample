@@ -81,7 +81,7 @@ export function createKartAI(kart, { skill = 0.85, attack = 0.68 } = {}) {
     const dist = Math.max(0.5, Math.hypot(dx, dz));
     const delta = Math.atan((2 * Math.sin(alpha) * KART.wheelBase) / dist);
     const perf = s.perf ?? { top: 1, grip: 1 };
-    const limit = kart.steerLimit(speed);
+    const limit = kart.aiLimit(speed);
     const steer = THREE.MathUtils.clamp(delta / limit, -1, 1);
 
     // --- 速さ：先の曲がりに間に合う速さ
@@ -94,8 +94,8 @@ export function createKartAI(kart, { skill = 0.85, attack = 0.68 } = {}) {
       if (kk < 1e-3) continue;
       // 曲がれる速さ
       const corner = Math.sqrt(grip / kk);
-      // その曲がりまでにブレーキで落とせる速さ（v² = v0² + 2ad）
-      want = Math.min(want, Math.sqrt(corner * corner + 2 * KART.brake * 0.7 * d));
+      // その曲がりまでにブレーキで落とせる速さ（v² = v0² + 2ad）。曲がりながらでも足りるよう、力の半分で見積もる
+      want = Math.min(want, Math.sqrt(corner * corner + 2 * KART.brake * 0.5 * d));
     }
     // すぐ前に相手がいて、横へ出きれていないあいだは、相手の速さまで待つ
     // （止まっている相手のうしろで待つと、いつまでも抜けないので、相手が走っているときだけ）
@@ -107,7 +107,7 @@ export function createKartAI(kart, { skill = 0.85, attack = 0.68 } = {}) {
     let throttle = THREE.MathUtils.clamp((want - speed) * 1.2 + 0.2, 0, 1);
     let brake = speed > want + 0.4 ? THREE.MathUtils.clamp((speed - want) * 0.8, 0, 1) : 0;
     if (brake > 0) throttle = 0;
-    return { steer, throttle, brake };
+    return { steer, throttle, brake, kind: 'ai' };
   }
 
   return {

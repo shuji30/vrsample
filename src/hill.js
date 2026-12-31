@@ -262,9 +262,12 @@ export function createHill(tex) {
 
   // --- 地形 --------------------------------------------------------------------
   // 飛行場の縁と滑走路のまわりにも格子の線を入れる（遠くは格子が粗く、縁の坂が滑走路の上へかぶらないように）
+  // サーキットの平らな所の縁にも入れる（最初のコーナーは敷地の東の端の近くで、粗い格子が外の下り坂まで一またぎし、
+  // 道の下の地面が 5m 下がって、道の左に海が透けて見えた）。+35・+70 は、外の坂の途中とすそ
   const A = AIRFIELD_ZONE;
-  const xs = axis(-130, 130, 2.5, 1800, 1.14, [P.minX, P.maxX, A.minX, A.minX + 20, A.maxX - 20, A.maxX]);
-  const zs = axis(-150, 80, 2.5, 1800, 1.14, [P.minZ, P.maxZ, A.minZ, A.minZ + 12, 204, 226, A.maxZ - 8, A.maxZ]);
+  const C = CIRCUIT_ZONE;
+  const xs = axis(-130, 130, 2.5, 1800, 1.14, [P.minX, P.maxX, A.minX, A.minX + 20, A.maxX - 20, A.maxX, C.maxX, C.maxX + 35, C.maxX + 70]);
+  const zs = axis(-150, 80, 2.5, 1800, 1.14, [P.minZ, P.maxZ, A.minZ, A.minZ + 12, 204, 226, A.maxZ - 8, A.maxZ, C.minZ, C.maxZ, C.maxZ + 35, C.maxZ + 70]);
   const nx = xs.length;
   const nz = zs.length;
   const pos = new Float32Array(nx * nz * 3);

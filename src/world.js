@@ -11,6 +11,7 @@ import { plantNature, natureSpots } from './nature.js';
 import { createTrackside, circuitGroves } from './trackside.js';
 import { mergeStatic, mergeShadows, mergeShadowsByParent, checkMerged } from './merge.js';
 import { createFarCull } from './farcull.js';
+import { createWallCull } from './wallcull.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
 import { createMemory } from './memory.js';
@@ -183,12 +184,36 @@ export function createWorld(renderer, scene, {
     nature?.setTheme(key);
     gardenLights?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
   }
+  // 時間帯を替える操作（T キー・メニュー・ランプのつまみ）。シェーダーの用意ができていなければ、できてから替える（lighting.js の warm）
+  let wantedTheme = null;
+  let wantedFor = 0;
+  let warmWait = 3;       // 全部読み込んで、新しいシェーダーが増えなくなってから、この秒数だけ待って用意を始める
+  let shaders = 0;
+  let allLoaded = false;
+  function requestTheme(key) {
+    if (!lighting || !camera || lighting.canSwitch(key)) { wantedTheme = null; applyTheme(key); return; }
+    wantedTheme = key;
+    wantedFor = 0;
+  }
+  function updateTheme(dt) {
+    if (!lighting || !camera) return;
+    if (wantedTheme) {
+      wantedFor += dt;
+      lighting.warm(camera, 12, 12);
+      if (lighting.canSwitch(wantedTheme) || wantedFor > 30) { const key = wantedTheme; wantedTheme = null; applyTheme(key); }
+    } else if (allLoaded) {
+      if (warmWait > 0) {
+        warmWait = renderer.info.programs.length === shaders ? warmWait - dt : 3;
+        shaders = renderer.info.programs.length;
+      } else lighting.warm(camera, 2, 1);
+    }
+  }
   let gardenLights = null;
   let nature = null;
   const _grassEye = new THREE.Vector3();
   let road = null;
   let updateHeadlights = null;
-  const furniture = createFurniture(scene, tex, (key) => applyTheme(key));
+  const furniture = createFurniture(scene, tex, (key) => requestTheme(key));
   createRoomDecor(room.group, tex);
 
   lighting = createLighting(renderer, scene, {
@@ -1120,6 +1145,20 @@ export function createWorld(renderer, scene, {
   const WALK_SMALL = new URLSearchParams(globalThis.location?.search ?? '').get('farcull') === 'off' ? 0 : 0.0015;   // 直径で約 0.17°
   /** 歩いているときに描かない小ささ。崖の下からは、丘の上の物はほとんど崖に隠れるので、少し大きい物まで */
   const walkCull = (y) => (y < -12 ? WALK_SMALL * 2 : WALK_SMALL);
+  // 家の中にいるあいだ、壁に隠れた外の物を描かない（wallcull.js）。開口の寸法は room.js の OPENINGS・billiards.js の窓と同じ
+  const annexX = (ANNEX.minX + ANNEX.maxX) / 2;
+  const annexZ = (ANNEX.minZ + ANNEX.maxZ) / 2;
+  const eastDoor = { axis: 'x', lo: EAST_DOOR.z - EAST_DOOR.width / 2, hi: EAST_DOOR.z + EAST_DOOR.width / 2, sill: 0, head: EAST_DOOR.head };
+  const wallCull = new URLSearchParams(globalThis.location?.search ?? '').get('wallcull') === 'off' ? null : createWallCull(renderer, scene, {
+    rooms: [
+      { min: [ROOM.minX, -1, ROOM.minZ], max: [ROOM.maxX, ROOM.height, ROOM.maxZ],
+        openings: [...room.windows.map((w) => ({ axis: w.axis === 'x' ? 'x' : 'z', at: w.axis === 'x' ? w.center.x : w.center.z, lo: (w.axis === 'x' ? w.center.z : w.center.x) - w.width / 2, hi: (w.axis === 'x' ? w.center.z : w.center.x) + w.width / 2, sill: w.center.y - w.height / 2, head: w.center.y + w.height / 2 })), { ...eastDoor, at: ROOM.maxX }] },
+      { min: [ANNEX.minX, -1, ANNEX.minZ], max: [ANNEX.maxX, ANNEX.height, ANNEX.maxZ],
+        openings: [{ ...eastDoor, at: ANNEX.minX }, { axis: 'z', at: ANNEX.minZ, lo: annexX - 0.5, hi: annexX + 1.3, sill: 0.9, head: 2.15 }, { axis: 'x', at: ANNEX.maxX, lo: annexZ - 0.8, hi: annexZ + 0.8, sill: 0.9, head: 2.15 }] },
+    ],
+    skip: () => [character.body.group ?? character.group, camera, camera?.parent === scene ? null : camera?.parent],
+    bodies: () => [{ root: corgi?.group, radius: 1.2 }, { root: horse.group, radius: 3 }],
+  });
   function updateShadowFocus() {
     if (!camera) return;
     // 環境マップ：家の中は室内用、外は屋外用（夜の庭が室内灯の色で照らされないように）
@@ -1274,6 +1313,7 @@ export function createWorld(renderer, scene, {
   }
 
   function update(dt) {
+    updateTheme(dt);
     updateShadowFocus();
     lighting?.tickShadow();
     if (camera) farCull.update(dt, gt3.state.atCircuit || (f40Ridden && !f40AtHome()), camera.getWorldPosition(eye), walkCull(eye.y));
@@ -1651,14 +1691,18 @@ export function createWorld(renderer, scene, {
     mergeStatic(billiards.group, { deep: true, cell: 60 });
     mergeStatic(find('seats'));
     for (const name of ['ferrisWheel', 'carousel', 'stable', 'golf', 'coaster', 'airfield', 'horse', 'seesaw', 'buranko', 'ballBasket', 'pond']) mergeStatic(find(name));
-    // 動かない物の影を、12m 四方ごとに 1 つにまとめる（影の範囲は 22m 四方）。つかめる物・時計の針などは除く
+    // 動かない物の影をまとめる（影の範囲は 22m 四方）。家は区切ると 4 つに分かれるので、まるごと 1 つに。庭は 20m 四方ごと。つかめる物・時計の針などは除く
     const still = (o) => !o.userData.grabbable;
-    for (const name of ['room', 'billiards', 'furniture']) mergeShadows(find(name), { cell: 12, skip: (o) => !still(o) });
+    for (const name of ['room', 'billiards', 'furniture']) mergeShadows(find(name), { skip: (o) => !still(o) });
     for (const name of ['ferrisWheel', 'coaster', 'airfield', 'stable', 'golf', 'seesaw', 'buranko', 'pond', 'road']) mergeShadowsByParent(find(name));
+    // 手に持つブーメランと、ポケバイの車体・ハンドル（車輪は別の Group で回る）
+    for (const o of [boomerang.mesh, bike.body, find('herBike')]) if (o) mergeStatic(o);
     mergeShadows(bike.body, { skip: (o) => o === bike.steering });
     mergeShadows(bike.steering);
-    mergeShadows(park.group, { cell: 12, skip: (o) => !still(o) || ['hill', 'sarusuberi'].includes(o.name) });
+    mergeShadows(park.group, { cell: 20, skip: (o) => !still(o) || ['hill', 'sarusuberi'].includes(o.name) });
   }
+
+  Promise.allSettled([natureReady, character?.ready]).then(() => { allLoaded = true; });
 
   return {
     surfaceAt,
@@ -1667,6 +1711,7 @@ export function createWorld(renderer, scene, {
     merged: { check: checkMerged },
     natureReady,
     farCull,
+    wallCull,
     walkCull,
     billiardGame,
     billiards,
@@ -1905,11 +1950,11 @@ export function createWorld(renderer, scene, {
     /** 時間帯を順に替える（昼 → 夕方 → 夜 → 昼）。替えた先を返す */
     cycleTheme() {
       const keys = Object.keys(THEMES);
-      const next = keys[(keys.indexOf(themeKey) + 1) % keys.length];
-      applyTheme(next);
+      const next = keys[(keys.indexOf(wantedTheme ?? themeKey) + 1) % keys.length];
+      requestTheme(next);
       return next;
     },
-    get theme() { return themeKey; },
+    get theme() { return wantedTheme ?? themeKey; },
     fireworks,
     getTheme: () => lighting.getTheme(),
     // 持っている物はそのまま（手の子になっているので、位置を戻すと手元から飛ぶ）

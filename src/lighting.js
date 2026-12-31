@@ -122,6 +122,9 @@ export function createLighting(renderer, scene, {
   // --- 環境マップ ---------------------------------------------------------
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileCubemapShader();
+  // 真っ黒の環境マップ。「環境マップなし」で焼く代わりに使う（照り返しが 0 なのは同じ）。なしにすると素材のシェーダーが
+  // 別の種類になり、時間帯を替えるたびに 100 個以上を作って固まっていた
+  const blankTarget = environment ? pmrem.fromScene(new THREE.Scene(), 0, 0.1, 10, { size: ENV_SIZE }) : null;
   let envTarget = null;
   let outdoorTarget = null;
   let inside = true;
@@ -146,7 +149,7 @@ export function createLighting(renderer, scene, {
    * （呼ぶ側は、前の正常な 1 枚を使い続ける）
    */
   function bakeClean(from, far, position) {
-    for (const environmentMap of from ? [from, null] : [null]) {
+    for (const environmentMap of from ? [from, blankTarget.texture] : [blankTarget.texture]) {
       scene.environment = environmentMap;
       // 影も、いまの光で描き直してから焼く。前の時間帯の影のままだと、ランプの光が照り返しに入らず、昼から夜へ
       // 切り替えたときだけ部屋が暗くなっていた（夕方を通ると明るい、というように、切り替える順で変わった）
@@ -173,6 +176,7 @@ export function createLighting(renderer, scene, {
     const swapped = outdoorSwap.map(([o]) => [o, o.material]);
     for (const [o, m, tint] of outdoorSwap) { if (tint) tint(m, THEMES[currentTheme ?? DEFAULT_THEME]); o.material = m; }
     const hidden = [];
+    const lights = [];
     let room = null;
     let outdoor = null;
     try {
@@ -181,10 +185,14 @@ export function createLighting(renderer, scene, {
       // 屋外用：家（壁・屋根・ビリヤードの部屋）を隠して、空・丘・海・遠景だけを撮る。
       // 環境マップなしで焼く（空の明るさと直接の光だけ。外の物の照り返しは小さいので見た目は変わらない）
       hidden.push(...outdoorHide().filter((o) => o && o.visible));
+      // 家の中の明かり（ビリヤードの台のランプ）は、消すだけにして数は変えない。数が変わると、シェーダーが作り直しになる
+      for (const o of hidden) o.traverseVisible((light) => { if (light.isLight) lights.push({ light, parent: light.parent, intensity: light.intensity }); });
+      for (const { light } of lights) { scene.attach(light); light.intensity = 0; }
       for (const o of hidden) o.visible = false;
       outdoor = bakeClean(null, 3000, OUTDOOR_PROBE);
     } finally {
       for (const o of hidden) o.visible = true;
+      for (const { light, parent, intensity } of lights) { parent.attach(light); light.intensity = intensity; }
       for (const [o, m] of swapped) o.material = m;
     }
     if (room) { envTarget?.dispose(); envTarget = room; }
@@ -206,12 +214,79 @@ export function createLighting(renderer, scene, {
     applyPlace();
   }
 
+  // --- ランプの明かりの用意 -------------------------------------------------
+  // ランプが灯ると光源の数が変わり、three.js はほとんどの素材のシェーダーを作り直す（約 300 個）。描くときに 1 つずつ
+  // 作ると、初めて昼から夕方へ切り替えたときに数十秒固まる。先に少しずつ頼んでおき（WebGL が裏で作る）、
+  // できてから切り替える。環境マップに焼くときは、トーンマッピングなしの、また別のシェーダーになる。
+  let warmed = false;    // 反対の明かりのシェーダーが、すべて頼んである
+  let queue = null;
+  const warmTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, colorSpace: THREE.LinearSRGBColorSpace });
+  const lampsOn = (key) => (THEMES[key] ?? THEMES[DEFAULT_THEME]).lampIntensity > 0.01;
+
+  /** シェーダーが別になる組み合わせごとに、見えている物を 1 つずつ */
+  function listMaterials() {
+    const found = new Map();
+    scene.traverseVisible((o) => {
+      if (!o.material || o.layers.mask === 0 || o.userData.shadowProxy) return;
+      for (const m of [].concat(o.material)) {
+        found.set(`${m.uuid}|${o.isSkinnedMesh}|${o.isInstancedMesh}|${Boolean(o.instanceColor)}|${o.receiveShadow}|${Object.keys(o.geometry?.attributes ?? {})}|${Object.keys(o.geometry?.morphAttributes ?? {})}`, o);
+      }
+    });
+    return [...found.values()];
+  }
+
+  /** 反対の明かり（画面用と、環境マップに焼く用）と、いまの明かり（焼く用。あとから読み込まれた物は、まだ焼いたことがない） */
+  function compileOne(object, camera, on, visible) {
+    const one = { traverse: (visit) => visit(object), traverseVisible: () => {} };
+    const target = renderer.getRenderTarget();
+    const { toneMapping } = renderer;
+    try {
+      for (const { light } of lamps) light.visible = on;
+      renderer.compile(one, camera, scene);
+      renderer.setRenderTarget(warmTarget);
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.compile(one, camera, scene);
+      lamps.forEach(({ light }, i) => { light.visible = visible[i]; });
+      renderer.compile(one, camera, scene);
+    } finally {
+      lamps.forEach(({ light }, i) => { light.visible = visible[i]; });
+      renderer.toneMapping = toneMapping;
+      renderer.setRenderTarget(target);
+    }
+  }
+  /**
+   * いまと反対の明かり（昼ならランプあり）のシェーダーを、budget ミリ秒ぶんだけ頼む。毎コマ呼ぶ。
+   * まだできていない物が waiting 個より多いあいだは、次を頼まない（たまると、描くのに要る物まで待たされて引っかかる）
+   */
+  function warm(camera, budget, waiting) {
+    if (warmed) return;
+    if (renderer.info.programs.reduce((n, p) => n + (p.isReady() ? 0 : 1), 0) > waiting) return;
+    queue ??= listMaterials();
+    const until = performance.now() + budget;
+    const on = !lampsOn(currentTheme);
+    const visible = lamps.map(({ light }) => light.visible);
+    try {
+      while (queue.length && performance.now() < until) compileOne(queue.pop(), camera, on, visible);
+    } catch (error) {
+      queue = [];   // 用意できなくても、切り替えるときに作られる
+      console.warn('[vrsample] シェーダーの用意', error);
+    }
+    if (!queue.length) warmed = true;
+  }
+
+  /** 時間帯 key へ、固まらずに切り替えられるか */
+  function canSwitch(key) {
+    if (lampsOn(key) === lampsOn(currentTheme)) return true;
+    return warmed && renderer.info.programs.every((p) => p.isReady());
+  }
+
   // --- テーマ適用 ---------------------------------------------------------
   let currentTheme = null;
   const sunDirection = new THREE.Vector3();
 
   function setTheme(key, { refresh = true } = {}) {
     const theme = THEMES[key] ?? THEMES[DEFAULT_THEME];
+    if (currentTheme && lampsOn(key) !== lampsOn(currentTheme)) warmed = true;   // 両方の明かりで描いた
     currentTheme = THEMES[key] ? key : DEFAULT_THEME;
 
     sunDirection.fromArray(theme.sunDirection).normalize();
@@ -282,6 +357,8 @@ export function createLighting(renderer, scene, {
     if (envTarget) envTarget.dispose();
     if (outdoorTarget) outdoorTarget.dispose();
     pmrem.dispose();
+    warmTarget.dispose();
+    blankTarget?.dispose();
   }
 
   /**
@@ -315,6 +392,8 @@ export function createLighting(renderer, scene, {
     windowLights,
     lamps,
     setTheme,
+    warm,
+    canSwitch,
     setShadowFocus,
     tickShadow,
     refreshEnvironment,

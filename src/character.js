@@ -4,6 +4,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createGirlModel } from './girlmodel.js';
 import { SOFA } from './furniture.js';
 import { FEELINGS } from './emotions.js';
+import { createHairWind } from './hairwind.js';
 
 /**
  * 部屋を歩きまわる VRM キャラクター。
@@ -616,6 +617,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   loader.register((parser) => new VRMLoaderPlugin(parser));
 
   let vrm = null;
+  /** 風になびく髪（hairwind.js）。前髪が毛束で分かれているモデルだけ */
+  let hairWind = null;
   /** 足もとの影を置く、足の骨（読み込み後） */
   let footNodes = [];
   // リムライト（輪郭の光）。空の色を、体の縁にだけ薄く足す。夕方と夜に、
@@ -799,6 +802,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
       cacheBones(vrm.humanoid);
       footNodes = ['leftFoot', 'rightFoot'].map((n) => vrm.humanoid?.getRawBoneNode(n) ?? null);
+      hairWind = createHairWind(vrm.scene);
       addRimLight(vrm.scene, rimUniform);
       curlFingers(vrm.humanoid);
       fixUnskinnedVertices(vrm);
@@ -3201,6 +3205,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     setAttend(value, { steady: keep = false } = {}) { attend = Boolean(value); steady = Boolean(keep); },
     /** 座ったまま上半身を動かす。twist：左へひねる角度、lean：前へかがむ角度、side：左へ傾ける角度（rad）、drop：両肩を落とす角度、tilt：首をかしげる角度（+ で左）、reach：置く手が届くまで前へかがむか、look：胸から見て眺める向き { yaw, pitch }（null でふだんどおり） */
     setTorso({ twist: t = 0, lean: l = 0, side: sd = 0, drop: dr = 0, tilt: tl = 0, reach = false, look = null } = {}) { twistWant = t; leanWant = l; sideWant = sd; dropWant = dr; tiltWant = tl; reachOn = reach; lookHold = look; },
+    /** 髪に当たる風 { gust, breeze, dir }（hairwind.js）。省くと止む */
+    setHairWind(wind) { hairWind?.set(wind); },
+    get hairWind() { return hairWind; },
     /** このあとすぐ、目を合わせる（届く所にいれば） */
     glance() { contactNext = Math.min(contactNext, elapsed); },
     /** にっこり笑う（seconds 秒、strength 0..1） */
@@ -3355,6 +3362,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     onPosed?.();
     // スプリングボーン（髪・服）、視線、表情をまとめて進める
     vrm.update(dt);
+    hairWind?.update(dt);
     trimAim(dt);
     // 足が地面に沈まないように（vrm.update で骨が決まったあとで測る）
     keepFeetAboveGround(dt);

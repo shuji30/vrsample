@@ -207,6 +207,7 @@ g = np.isfinite(X[..., 0]); q = X[g]; c = I[g][:, :3]; ax, y, z = np.abs(q[:, 0]
 lum = c.mean(1, keepdims=True); red = np.clip(((c[:, 0]-c[:, 1])-(base[0]-base[1]))/.04, 0, 1); nose = ss((1.6-np.hypot(ax/.017, (y-1.500)/.022))/.6)*ss((c.min(1)-.35)/.15); c = c+(base*(lum/base.mean())**.5*.98-c)*(nose*red*.95)[:, None]      # 鼻の赤みを取る（鼻の穴の陰は残す）
 old = ss((1.7-np.hypot((ax-.045)/.026, (y-1.492)/.026))/.7)*ss((c.min(1)-.40)/.15); c = c+(base-c)*(old*red*.6)[:, None]; b = np.exp(-(((ax-.043)/.019)**2+((y-1.498)/.011)**2))*C["blush"]; c = c*(1-b[:, None]*np.array([.0, .17, .15])); I[g] = np.c_[c, I[g][:, 3:]]
 u = 1.5188-SL*(ax-.0324); band = ss((ax-.016)/.008)*ss((.062-ax)/.008)*ss((u+.0005-y)/.002)*ss((y-1.499)/.006); c = c+(base*(.93+.07*c.mean(1, keepdims=True)/base.mean())*np.array([1, .975, .975])-c)*(band*.75)[:, None]; I[g] = np.c_[c, I[g][:, 3:]]      # 目の下に描き込まれた線を消す
+o = ss((ax-.0085)/.002)*ss((.0215-ax)/.002)*ss((y-1.4735)/.0015)*ss((1.4860-y)/.002)*ss((z-.136)/.002); f = (ax > .010) & (ax < .020) & (y > 1.484) & (y < 1.490) & (z > .14); md = np.median(c[f], 0); print("口角の上の染みを消す 画素", int((o > .1).sum()), "色", md.round(3)); c = c+(md-c)*o[:, None]; I[g] = np.c_[c, I[g][:, 3:]]
 store(i, I, "JPEG", ".jpg")
 i = J["textures"][J["materials"][sp["material"]]["normalTexture"]["index"]]["source"]; N = load(i, ".jpg"); assert N.shape == I.shape; N[g] = N[g]+(np.array([.5, .5, 1, 1])-N[g])*(band*.95)[:, None]; store(i, N, "JPEG", ".jpg")
 

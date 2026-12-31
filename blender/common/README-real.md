@@ -34,7 +34,8 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 3. `python -I blender/girl-street/scripts/body_street.py <元.vrm> <出力.vrm> [頭身 [肩を寄せる量]]`：肩幅、頭の大きさ（既定は `7.5`・`.026`）
 4. `python -I blender/girl-street/scripts/eye_street.py <元.vrm> <出力.vrm> [倍率 [まぶた [内へ寄せる量 [目尻を下げる角度 [頬の量]]]]]`：目の大きさ・開き・間隔・目尻の角度・頬（既定は `.95`・`.09`・`.0038`・`-3`・`0`。角度はマイナスで目尻が上がる）
 5. `blender -b --factory-startup -P blender/girl-street/scripts/cute_street.py -- <元.vrm> <出力.vrm>`：かわいい系の顔立ち（口・鼻・眉・黒目・唇と頬の色・頬骨と頬の下・前髪の長さとカール。値は先頭の `C`）
-6. `slim_vrm.py`：容量を減らす
+6. `python -I blender/girl-street/scripts/form_street.py <元.vrm> <出力.vrm>`：目・鼻・口の形、あご、こめかみ、耳の位置、上下のまつ毛（値は先頭の `C`）
+7. `slim_vrm.py`：容量を減らす
 
 `street` だけの設定：`brow`（眉の位置・幅・色）、`specks=True`（口のまわりとあごの下に焼き付いた暗い点を消す）。`iron` の `None` は、そこを張り直さない指定。
 ## 水着の子の目元（`swim` の設定）

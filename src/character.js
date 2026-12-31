@@ -999,7 +999,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const wt = m.geometry.attributes.skinWeight;
       const l = m.skeleton.bones.indexOf(left);
       const r = m.skeleton.bones.indexOf(right);
-      const hems = m.skeleton.bones.map((b) => /^hem(Front|Back)$/.test(b?.name ?? ''));   // 前後の布の骨は、左右の腿に半分ずつとして数える
+      const hems = m.skeleton.bones.map((b) => /^hem(Front$|Back$|Sway_)/.test(b?.name ?? ''));   // 前後の布の骨は、左右の腿に半分ずつとして数える
       if (!idx || !wt || l < 0 || r < 0) return;
       for (let i = 0; i < idx.count; i++) {
         let a = 0;
@@ -2508,7 +2508,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const idx = m.geometry.attributes.skinIndex;
       const wt = m.geometry.attributes.skinWeight;
       if (!idx || !wt) return;
-      const lap = m.skeleton.bones.map((b) => /hips|upperleg|upper_leg|skirt|^hem(front|back)$/i.test(b?.name ?? ''));
+      const lap = m.skeleton.bones.map((b) => /hips|upperleg|upper_leg|skirt|^hem(front$|back$|sway_)/i.test(b?.name ?? ''));
       const picked = new Set();      // 複数の材質の部品は、同じ頂点を共有していることがある
       for (let i = 0; i < idx.count; i++) {
         let w = 0;
@@ -3013,8 +3013,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // いることがほとんど）。揺れを止めると、モデルが作られたときの「垂れた」
     // 形に落ち着く。腿にわずかに食い込むが、めくれるよりはずっとよい。
     if (sitAmount > 0.5 || settleSprings > 0) {
+      // 頭につながる毛束（hairLock_）は、座っていても揺らし続ける。止めると、顔を回したとき髪が 1 枚の板のように回って胸へ入る
+      if (settleSprings > 0) vrm.springBoneManager?.reset?.();
+      else for (const joint of vrm.springBoneManager?.joints ?? []) if (!/^hairLock_/.test(joint.bone.name)) joint.reset();
       if (settleSprings > 0) settleSprings--;
-      vrm.springBoneManager?.reset?.();
       if (sitAmount > 0.5) drapeSkirt();
     }
   }

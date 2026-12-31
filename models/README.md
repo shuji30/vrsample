@@ -1,15 +1,14 @@
 # models/
 
 キャラクター（VRM）を置く場所です。どのモデルを読むかは `src/girlchoice.js` が決めます
-（既定はニットコーデ。開始画面の「女の子」で選べる）。モデルが無ければ**キャラクターだけ出ない**まま
+（既定はワンピースコーデ。開始画面の「女の子」で選べる）。モデルが無ければ**キャラクターだけ出ない**まま
 部屋はそのまま動きます。モデルが仕様を満たすかは `node scripts/vrm-audit.mjs models/*.vrm` で調べられます。
 
 ```
 models/character.vrm    このリポジトリのオーナーが自作した VRM 1.0 モデル（VRoid Studio。売り物に使えない利用条件なので、既定ではない）
 models/girl-swim.vrm    Blender で作った自前のモデル・水着コーデ（VRM 1.0）
 models/girl-street.vrm  Blender で作った自前のモデル・ストリートコーデ（VRM 1.0）
-models/girl-knit.vrm    Blender で作った自前のモデル・ニットコーデ（VRM 1.0。作り方は blender/girl-knit/。既定）
-models/girl-onepiece.vrm Blender で作った自前のモデル・ワンピースコーデ（VRM 1.0。作り方は blender/girl-onepiece/）
+models/girl-onepiece.vrm Blender で作った自前のモデル・ワンピースコーデ（VRM 1.0。作り方は blender/girl-onepiece/。既定）
 models/girl-onepiece2.vrm Blender で作った自前のモデル・ワンピースコーデ 2（VRM 1.0。白いレースのワンピース・昭和のアイドル風。作り方は blender/girl-onepiece2/）
 models/girl-dress.vrm   Blender で作った自前のモデル・ドレスコーデ（VRM 1.0。深い紫のミニドレスとレースの袖。作り方は blender/girl-dress/）
 models/girl-blouse.vrm  Blender で作った自前のモデル・ブラウスコーデ（VRM 1.0。白いレース柄のブラウスとグレーのミニ、おだんご。作り方は blender/girl-blouse/）

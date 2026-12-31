@@ -7,7 +7,6 @@
  * - ?vrm=…（好きな VRM のファイル）と ?girl=original（コードで作るモデル）は、この選択より先に効く（main.js）
  *
  * swim と street は、Blender で作った自前のモデル（VRM 1.0）。元データと作り方は vrgame2 の blender/girl/。
- * knit も Blender で作った自前のモデル。元データと作り方は、このリポジトリの blender/girl-knit/。
  * onepiece も Blender で作った自前のモデル。元データと作り方は、このリポジトリの blender/girl-onepiece/。
  * onepiece2 は onepiece を写して作った 5 人目（白いレースのワンピース・昭和のアイドル風）。元データと作り方は、このリポジトリの blender/girl-onepiece2/。
  * dress は onepiece を写して作った 6 人目（深い紫のロングドレスとレースの袖）。元データと作り方は、このリポジトリの blender/girl-dress/。
@@ -15,7 +14,6 @@
  */
 
 export const GIRL_MODELS = [
-  { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
   { id: 'onepiece', label: 'ワンピースコーデ', url: './models/girl-onepiece.vrm' },
   { id: 'onepiece2', label: 'ワンピースコーデ 2', url: './models/girl-onepiece2.vrm' },
   { id: 'dress', label: 'ドレスコーデ', url: './models/girl-dress.vrm' },
@@ -25,11 +23,11 @@ export const GIRL_MODELS = [
   { id: 'classic', label: 'もとの女の子（試作・売り物には使えない）', url: './models/character.vrm' },
 ];
 /**
- * 既定はニットコーデ（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。
- * 仕様（docs/girl-blender.md）の目標の服装そのもので、軽さ（三角形 4 万・6MB）も範囲に入る。
+ * 既定はワンピースコーデ（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。
+ * 前の既定のニットコーデ（knit）は没にして外した。knit を覚えているブラウザも、この既定になる。
  * もとの女の子（VRoid で作ったもの）は「個人・非営利のみ」なので、既定にしない
  */
-export const DEFAULT_GIRL_MODEL = 'knit';
+export const DEFAULT_GIRL_MODEL = 'onepiece';
 const KEY = 'vrsample.girlModel';
 
 const known = (id) => GIRL_MODELS.some((m) => m.id === id);

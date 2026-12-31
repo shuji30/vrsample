@@ -9,7 +9,7 @@ vrm_io.NC["MAT4"] = 16
 DK, LT = np.array([37., 25., 20.]), np.array([112., 76., 58.])      # 毛の色（暗い毛・明るい毛）
 BOTTOM = 1.120                                                     # 毛先の高さ
 INNER, OUTER = 34., 97.                                            # 頬に沿う髪の、いちばん前と後ろの向き（正面からの角度）。前を小さくするほど、顔が細く見える
-N_SIDE, N_BACK, N_TOP = 70, 120, 60                                # 帯の数（横は片側）
+N_SIDE, N_BACK, N_TOP, N_IN = 70, 120, 60, 44                      # 帯の数（横は片側）。N_IN は、横と後ろの髪の間から見える、内側の毛
 V = Vrm(sys.argv[1]); J = V.J; g_ = np.random.default_rng(8); U_ = g_.uniform; unit = lambda v: v/(np.linalg.norm(v, axis=-1, keepdims=True)+1e-12)
 sp = importlib.util.spec_from_file_location("k", HERE/"reshape_face_knit.py"); k = importlib.util.module_from_spec(sp); sp.loader.exec_module(k); assert not any(m["name"] == "LongHair" for m in J["materials"]), "すでに直してある"
 mesh, p = V.prims("X_HairBrows_M")[0]; A = p["attributes"]; P = V.get(A["POSITION"]).astype(float); T = V.get(p["indices"]).reshape(-1, 3).astype(int); JW, WW = V.get(A["JOINTS_0"]), V.get(A["WEIGHTS_0"]).astype(np.float32); ct = J["accessors"][A["JOINTS_0"]]["componentType"]
@@ -45,7 +45,7 @@ def look(Z, a, b, x, y): i = np.clip((x-a[0])/(a[1]-a[0]), 0, len(a)-1.001); j =
 HC = np.array([0, 1.545, .045]); EQ = HC[1]
 # 下地：前髪のほかは 5mm 内へ縮め、顔の横と肩から下は外す（残すと、新しい髪を突き抜けて黒いまだらになる）
 bang = ss((P[:, 2]-.085)/.02)*ss((.066-np.abs(P[:, 0]))/.008)*ss((1.628-P[:, 1])/.02); o = P-np.stack([0*P[:, 0], np.minimum(P[:, 1], HC[1]), 0*P[:, 0]+HC[2]], 1); P2 = P-unit(o)*.0055*(1-bang)[:, None]; A["POSITION"] = V.add(P2)
-c = P[T].mean(1); keep = (c[:, 1] > 1.43) & ~((c[:, 1] < 1.552) & (c[:, 2] > .035)); T = T[keep]; p["indices"] = V.add(T.ravel(), "SCALAR", 5125, 34963); print("残した下地の三角形", len(T))
+c = P[T].mean(1); keep = (c[:, 1] > 1.520) & ~((c[:, 1] < 1.552) & (c[:, 2] > .035)); T = T[keep]; p["indices"] = V.add(T.ravel(), "SCALAR", 5125, 34963); print("残した下地の三角形", len(T))
 th, ph = np.radians(np.linspace(0, 180, 31)), np.radians(np.linspace(4, 90, 15)); G = np.stack(np.meshgrid(th, ph, indexing="ij"), 2); D = np.stack([np.sin(G[..., 0])*np.sin(G[..., 1]), np.cos(G[..., 1]), np.cos(G[..., 0])*np.sin(G[..., 1])], 2).reshape(-1, 3)
 RS = soft(fill(cast(np.repeat(HC[None], len(D), 0), D, HT).reshape(31, 15)), 3)                                   # 頭の丸み（左右は同じとみなす）
 ry = np.linspace(1.42, EQ, 12); G = np.stack(np.meshgrid(th, ry, indexing="ij"), 2).reshape(-1, 2); RN = soft(fill(cast(np.stack([0*G[:, 0], G[:, 1], 0*G[:, 0]+HC[2]], 1), np.stack([np.sin(G[:, 0]), 0*G[:, 0], np.cos(G[:, 0])], 1), HT).reshape(31, 12)), 3)
@@ -85,9 +85,9 @@ for sg in (1, -1):
         u = np.clip((i+U_(0, 1))/N_SIDE, 0, 1); a = np.radians(INNER+(OUTER-INNER)*u); h = U_(.0008, .0060); c0, d0 = dome(a, np.radians(U_(1, 9)), np.pi/2, 9, h); e = c0[-1]; yb = BOTTOM+U_(-.004, .020)+.012*u; y = np.r_[np.linspace(EQ-.014, 1.44, 7), np.linspace(1.418, yb, 11)]
         r0 = np.hypot(e[0], e[2]-HC[2]); v_ = np.full(len(y), a), np.clip(y, 1.445, 1.56); m_ = .30+.70*ss(u/.45); r1 = look(RF, sa, sy, *v_)*(1-m_)+look(RV, sa, sy, *v_)*m_+.0052+.0028*(1-ss(u/.30))+h; w_ = ss((EQ-y)/.045); r_ = np.maximum(r0*(1-w_)+r1*w_, r1); x, z = r_*np.sin(a), HC[2]+r_*np.cos(a); q = ss((1.462-y)/.050); xc = (.036+.058*u)*(1+.06*ss((1.40-y)/.15)); x = x*(1-q)+xc*q; zc = look(ZF, gx, gy, x, y); zc = np.maximum(zc, look(ZF, gx, gy, x, np.minimum(y+.05, 1.45))-.012)+.0085+h; z = np.where(q > 0, z*(1-q)+np.maximum(zc, z*(1-q)+zc*q)*q, z)
         c = np.concatenate([c0, np.stack([x, y, z], 1)]); c = smooth(c, 3); nor = unit(rnd(c)*(1-.45*ss((1.46-c[:, 1:2])/.08))+np.array([.10, 0, 1.])*.45*ss((1.46-c[:, 1:2])/.08)); card(c*[sg, 1, 1], nor*[sg, 1, 1], U_(.011, .017)*wide(len(c)), int(U_(4, 6)) if i % 7 == 0 else int(U_(0, 4)))
-for i in range(N_BACK):                                                        # 後ろ
-    a = np.radians(90+180*((i*.618034) % 1)); sg = 1 if a <= np.pi else -1; a = a if a <= np.pi else 2*np.pi-a; h = U_(.0006, .0065); c0, _ = dome(a, np.radians(U_(1, 9)), np.pi/2, 9, h); yb = BOTTOM+U_(-.006, .018); y = np.r_[np.linspace(EQ-.016, 1.44, 6), np.linspace(1.415, yb, 9)]; r = look(RN, th, ry, np.full(len(y), a), np.clip(y, 1.42, EQ))+h; x, z = r*np.sin(a), HC[2]+r*np.cos(a)
-    q = ss((1.475-y)/.055); xc = .098*np.sin(a)**.8*(1-.10*ss((1.40-y)/.2)); x = x*(1-q)+xc*q; zc = np.minimum(look(ZB, gx, gy, x, y), look(ZB, gx, gy, x, np.minimum(y+.05, 1.45))+.006)-.0075-h; z = z*(1-q)+np.minimum(zc, z)*q; c = smooth(np.concatenate([c0, np.stack([x, y, z], 1)]), 3)
+for i in range(N_BACK+N_IN):                                                        # 後ろ
+    a = np.radians(90+180*((i*.618034) % 1)); sg = 1 if a <= np.pi else -1; a = a if a <= np.pi else 2*np.pi-a; h = U_(.0006, .0065); inn = i >= N_BACK; a, sg, h = (np.radians(84+42*((i*.618034) % 1)), 1 if i % 2 else -1, U_(-.0045, -.0005)) if inn else (a, sg, h); c0, _ = dome(a, np.radians(U_(1, 9)), np.pi/2, 9, h); yb = BOTTOM+U_(-.006, .018); y = np.r_[np.linspace(EQ-.016, 1.44, 6), np.linspace(1.415, yb, 9)]; r = look(RN, th, ry, np.full(len(y), a), np.clip(y, 1.42, EQ))+h; x, z = r*np.sin(a), HC[2]+r*np.cos(a)
+    q = ss((1.475-y)/.055); xc = (.080 if inn else .098)*np.sin(a)**.8*(1-.10*ss((1.40-y)/.2)); x = x*(1-q)+xc*q; zc = np.minimum(look(ZB, gx, gy, x, y), look(ZB, gx, gy, x, np.minimum(y+.05, 1.45))+.006)-.0075-h; z = z*(1-q)+np.minimum(zc, z)*q; c = smooth(np.concatenate([c0, np.stack([x, y, z], 1)]), 3)
     nor = unit(rnd(c)*(1-.5*ss((1.46-c[:, 1:2])/.08))+np.array([0, 0, -1.])*.5*ss((1.46-c[:, 1:2])/.08)); card(c*[sg, 1, 1], nor*[sg, 1, 1], U_(.015, .024)*wide(len(c)), int(U_(4, 6)) if i % 8 == 0 else int(U_(0, 4)))
 for i in range(N_TOP):                                                         # 頭頂から前髪へ
     a = np.radians(-60+120*(i+U_(0, 1))/N_TOP); sg = np.sign(a) or 1; a = abs(a); c, d = dome(a, np.radians(U_(1, 8)), np.radians(U_(56, 74)), 9, U_(.0008, .0024)); c[-3:] -= d[-3:]*np.array([.0005, .0012, .0024])[:, None]; card(c*[sg, 1, 1], rnd(c)*[sg, 1, 1], U_(.012, .018)*wide(9), int(U_(0, 5)))

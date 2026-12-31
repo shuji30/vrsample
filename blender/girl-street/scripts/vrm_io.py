@@ -19,3 +19,9 @@ class Vrm:
     def save(s, path):
         s.B.extend(b"\0"*(-len(s.B) % 4)); s.J["buffers"][0]["byteLength"] = len(s.B); js = json.dumps(s.J, ensure_ascii=False, separators=(",", ":")).encode(); js += b" "*(-len(js) % 4)
         open(path, "wb").write(struct.pack("<4sII", b"glTF", 2, 28+len(js)+len(s.B))+struct.pack("<II", len(js), 0x4E4F534A)+js+struct.pack("<II", len(s.B), 0x004E4942)+bytes(s.B))
+
+
+def facet(P, T, P0):      # 形から求めた面の向き（同じ場所の点はまとめる）
+    _, u = np.unique(np.rint(P0*1e5), axis=0, return_inverse=True); u = u.ravel(); f = np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]]); n = np.zeros((u.max()+1, 3))
+    for j in range(3): np.add.at(n, u[T[:, j]], f)
+    return (n/np.maximum(np.linalg.norm(n, axis=1), 1e-15)[:, None])[u]

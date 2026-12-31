@@ -252,6 +252,8 @@ export const LINES = {
   ferrisReady: ['まえ、すわるね', 'むかいあわせだね、えへへ'],
   ferrisUp: ['あがってきたね', 'ゆっくりだね'],
   ferrisSea: ['みて、うみがみえるよ！', 'しまもみえるね！'],
+  ferrisAsk: ['どうしたの？'],
+  ferrisWhat: ['なあに？'],
   ferrisTop: ['てっぺんだよ！', 'たかーい！'],
   ferrisDown: ['もうおりちゃうね', 'あっというまだったね'],
   ferrisEnd: ['ついたね、たのしかった！', 'またのろうね'],
@@ -495,7 +497,7 @@ function saveEngine(value) {
  * ファイルは圧縮したまま持っておき、鳴らすときに decode する（全部 decode しておくと、
  * 450 本 × 1.5 秒で 100MB を超える）
  */
-function createClips(url, onLoad) {
+function createClips(url, tone, onLoad) {
   let manifest = null;
   let base = '';
   let context = null;
@@ -583,6 +585,7 @@ function createClips(url, onLoad) {
           if (my !== token) return;
           const source = context.createBufferSource();
           source.buffer = audio;
+          source.playbackRate.value = tone;
           source.connect(panner);
           const start = context.currentTime + 0.03;
           source.start(start);
@@ -601,15 +604,15 @@ function createClips(url, onLoad) {
       try { current?.source?.stop(); } catch { /* 止まっている */ }
       current = null;
     },
-    /** いま鳴っている台詞の、始まりからの時間（秒）。まだ鳴っていなければ負、鳴っていなければ null */
+    /** いま鳴っている台詞の、始まりからの時間（秒。口の表と同じ、倍率 1 での時間）。まだ鳴っていなければ負、鳴っていなければ null */
     get elapsed() {
       if (!current || !context) return null;
-      return context.currentTime - current.start;
+      return (context.currentTime - current.start) * tone;
     },
     /** 鳴らしている（鳴らす準備をしている）台詞。鳴り終わったら null */
     get playing() {
       if (!current || !context) return null;
-      return context.currentTime - current.start > current.entry.d + 0.2 ? null : current.entry;
+      return (context.currentTime - current.start) * tone > current.entry.d + 0.2 ? null : current.entry;
     },
     /** 聞く人（カメラ）と、声の出る所（女の子の頭）を合わせる */
     place(listenerPos, forward, up, source) {
@@ -690,9 +693,10 @@ function saveVoice(name) {
  * @param {THREE.Scene} options.scene
  * @param {THREE.Camera} options.camera
  * @param {boolean} [options.muted] 声を出さない（吹き出しと口だけ）
+ * @param {number} [options.tone] 声の高さと速さの倍率（女の子ごと。src/girlchoice.js の GIRL_VOICES）
  * @param {string|null} [options.clips] VOICEVOX の声の manifest.json（null で使わない。?voice=tts でも使わない）
  */
-export function createVoice({ character, scene, camera, muted = false, onLine = null, clips: clipsUrl = CLIPS_URL }) {
+export function createVoice({ character, scene, camera, muted = false, onLine = null, clips: clipsUrl = CLIPS_URL, tone = 1 }) {
   const body = character.body;
   const synth = !muted && typeof window !== 'undefined' ? window.speechSynthesis ?? null : null;
   const bubble = createBubble();
@@ -701,7 +705,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
   /** いまの声：'voicevox'（前もって作った声）/ 'tts'（ブラウザの音声合成） */
   let engineKind = 'tts';
   const clips = !muted && !forceTts && clipsUrl && typeof fetch !== 'undefined'
-    ? createClips(clipsUrl, () => {
+    ? createClips(clipsUrl, tone, () => {
       if (clips.ready && readEngine() !== 'tts') engineKind = 'voicevox';
       notify();
     })
@@ -794,7 +798,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
         clipMorae = entry.m;
         clipDuration = entry.d;
         speaking = true;
-        showFor = entry.d + 1.4;
+        showFor = entry.d / tone + 1.4;
         bubble.draw(text);
         bubble.sprite.visible = true;
         return;
@@ -826,7 +830,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
         // 声ごとの高さと速さに、台詞の気分をのせる。はずんだ台詞（！）は少し高く速く、
         // しょんぼりした台詞（…）は少し低くゆっくり
         const mood = /…|ごめん|あーん|まけた|おとしちゃった/.test(text) ? -1 : /！/.test(text) ? 1 : 0;
-        u.pitch = clampNumber(tuning.pitch + mood * 0.06, 0.5, 2);
+        u.pitch = clampNumber((tuning.pitch + mood * 0.06) * tone, 0.5, 2);
         u.rate = clampNumber(tuning.rate + mood * 0.04, 0.5, 2);
         u.volume = 1;
         synth.speak(u);

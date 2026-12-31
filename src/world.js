@@ -26,6 +26,7 @@ import { createLighting } from './lighting.js';
 import { createCharacter } from './character.js';
 import { createCatchGame } from './catchball.js';
 import { createVoice } from './voice.js';
+import { girlVoice } from './girlchoice.js';
 import { feelingFor, moodFor } from './emotions.js';
 import { createRacketPhysics, createRacket, createTennisBall, createBallBasket, NET, hitsNet, surfaceBounce, addMagnus, spinBounce } from './tennis.js';
 import { createTennisGame, HER_RACKET_SPOT } from './tennisgame.js';
@@ -215,7 +216,7 @@ export function createWorld(renderer, scene, {
   character.watch(furniture.ball);
   // 女の子の声（音声合成 + 口の動き + 吹き出し）。?voice=off で声だけ切る
   const voice = camera ? createVoice({
-    character, scene, camera, muted: !voiceOn,
+    character, scene, camera, muted: !voiceOn, ...girlVoice(),
     // セリフに合う気持ちを顔に出す（emotions.js）
     onLine: (kind, line) => { const f = feelingFor(kind, line); if (f) character.body.emote(f.name, f.seconds); },
   }) : null;
@@ -472,7 +473,7 @@ export function createWorld(renderer, scene, {
   const ferris = createFerrisWheel();
   scene.add(ferris.group);
   let ferrisRidden = false;
-  const ferrisGame = camera ? createFerrisGame({ character, ferris, voice }) : null;
+  const ferrisGame = camera ? createFerrisGame({ character, ferris, voice, camera }) : null;
   if (ferrisGame) {
     ferrisGame.onFinish = () => {
       character.watch(furniture.ball);

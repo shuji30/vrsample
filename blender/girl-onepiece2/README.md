@@ -120,7 +120,7 @@
 
 ## 完成したモデルの後処理（2026-12-31）
 
-いまの `models/girl-onepiece2.vrm` は、控え `export/girl-onepiece2-before-fix.vrm` に、次の 7 つを順に掛けたもの。モデルを作り直したら、控えも新しくして流し直す。
+2026-12-31 の `models/girl-onepiece2.vrm` は、控え `export/girl-onepiece2-before-fix.vrm` に、次の順に掛けたもの（いまのモデルは、途中の `girl-onepiece2-before-light.vrm` から下の「顔の仕上げ」「化粧と聖子ちゃんカット」へ進む）。モデルを作り直したら、控えも新しくして流し直す。
 
 ```
 python -I blender/girl-onepiece2/scripts/fix_vrm.py blender/girl-onepiece2/export/girl-onepiece2-before-fix.vrm fixed.vrm
@@ -139,3 +139,34 @@ python -I blender/common/slim_vrm.py simp.vrm models/girl-onepiece2.vrm
 - `close_mouth.py`：無表情のとき、唇のあいだが開かないように閉じる。
 - `light_merge.py` → `light_simplify.mjs`：素材をまとめ、面を減らす（三角形 17.6 万 → 7.4 万、素材 22 → 5、18.1MB → 10.6MB）。形や顔を直すときは、軽くする前の控え `export/girl-onepiece2-before-light.vrm` に掛けてから、最後の 3 つを流し直す。軽くした後のモデルには `close_mouth.py` を掛けられない。
 - `add_tongue.py`：舌・口の内張り・上の歯の高さ（下の `SHOW`）。
+
+## 顔の仕上げ（2027-01-01）
+
+20 歳の大人の女性として整える。顔の長さ・目・鼻・口の大きさ・頬は変えない。軽くする前の控えに 1 回だけ掛け、軽量化はこのあとに行う。
+
+```
+python -I blender/girl-onepiece2/scripts/adult_face.py blender/girl-onepiece2/export/girl-onepiece2-before-light.vrm adult.vrm
+```
+
+- つり目をやわらげる（`droop`）、口角を少し上げる（`smile`）、頬とあごの横をならす（`even`）、唇のふちをぼかす（`lip`・`fade`）。
+- 鼻すじは、形ではなく面の向きだけをならす（`bone`）。表情の面の向きは、ならす前の値との差で書く。
+- 笑顔だけ、口を横に広げて口角を上げ、開きは控えめにする（`grin`。値は `K["grin"]`＝広げる・口角を上げる・下唇を上げる・上唇を下げる、m）。
+- 「怒り」「悲しみ」で眉間に出ていた折れ目を、動きをなだらかにして消す（`glide`）。
+
+## 化粧と聖子ちゃんカット（2027-01-01）
+
+上の `adult.vrm` に、続けて次を順に掛ける。最後にできる `girl-onepiece2-seiko-light.vrm` を写したものが、いまの `models/girl-onepiece2.vrm`（入れ替える前の控えは `export/girl-onepiece2-game-before-seiko.vrm`）。
+
+```
+blender -b --factory-startup -P blender/girl-onepiece2/scripts/adult_idol.py -- adult.vrm idol.vrm
+python -I blender/common/hair_sway.py idol.vrm sway.vrm X_Hair X_Body,X_Dress 1.475 1.375 bob
+python -I blender/common/slim_vrm.py sway.vrm blender/girl-onepiece2/export/girl-onepiece2-seiko.vrm
+blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-onepiece2/export/girl-onepiece2-seiko.vrm merged.vrm
+node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=6500 parts=2840 face=12000 face-normal=1.5 hair=25000
+python -I blender/common/slim_vrm.py simp.vrm blender/girl-onepiece2/export/girl-onepiece2-seiko-light.vrm
+```
+
+- `adult_idol.py`：化粧と髪。前髪は厚め、横は後ろへ流し、後ろは真ん中から左右へ分けて外へはねさせる。形の値は `H`。髪はすべて頭の骨に付けて書き出す。
+- `hair_sway.py` の `bob`：短い髪用の揺れ。毛束の骨を 6 本足し、頬・あご・後頭部にも当たりを付ける。`bob` を付けないほかの子の結果は変わらない（花柄ワンピースとドレスコーデで、変更前と出力が一致）。
+- 軽くした後：三角形 7.4 万、素材 5、11.4MB。
+- ゴンドラの風で前髪がめくれる動き（`src/hairwind.js`）は、この子には掛からない。

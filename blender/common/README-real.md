@@ -1,4 +1,4 @@
-# 女の子の実写寄り仕上げ（ワンピース・ワンピース 2・水着・ストリート）
+# 女の子の実写寄り仕上げ（花柄ワンピース・白ワンピース・水着・ストリート）
 
 書き出し済みの VRM を直接読み、肌・目・髪・顔・肩幅を直して書き出す。`.blend` は使わない（変えない）。
 
@@ -6,7 +6,7 @@
 blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # onepiece2 / swim / street も同じ
 ```
 
-- 元：`blender/girl-<名前>/export/girl-<名前>-before-real.vrm`（仕上げ前の控え。git に入らないので消さない。水着の控えは、ワンピース 2 人の顔の手本にも使う）
+- 元：`blender/girl-<名前>/export/girl-<名前>-before-real.vrm`（仕上げ前の控え。git に入らないので消さない。水着の控えは、花柄ワンピースと白ワンピースの 2 人の顔の手本にも使う）
 - 出力：`blender/girl-<名前>/export/real/girl-<名前>-real.vrm`。確かめてから `models/girl-<名前>.vrm` に写す
 - 元に戻す：控えを `models/girl-<名前>.vrm` に写す
 - 注意：Blender から書き出し直した VRM に仕上げをかけるときは、控えも新しいものに替える
@@ -51,7 +51,7 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 - 下まぶたの縁の形は、`flat_corner` の中の `y1`・`z1` の表（目の中心からの mm）で決まる。
 - 二重を画像に描くと、まばたきで画素が引きのばされて、ひきつれて見える。そのため帯にしてある。
 
-## ワンピース 2（白）の耳・髪・眉（`onepiece2` の設定）
+## 白ワンピースの耳・髪・眉（`onepiece2` の設定）
 
 | 設定 | 意味 |
 | --- | --- |
@@ -66,7 +66,7 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 
 ## 怒り・悲しみの表情（`add_moods.py`）
 
-完成した VRM に `angry`・`sad` の動きだけを足す。ワンピース・水着・ストリートは `real_vrm.py` の最後に自動で入る。ニットは、書き出したあとに手で流す：
+完成した VRM に `angry`・`sad` の動きだけを足す。花柄ワンピース・水着・ストリートは `real_vrm.py` の最後に自動で入る。ニットは、書き出したあとに手で流す：
 
 ```
 blender -b --factory-startup -P blender/common/add_moods.py -- knit <元.vrm> <出力.vrm>
@@ -78,7 +78,7 @@ blender -b --factory-startup -P blender/common/add_moods.py -- knit <元.vrm> <�
 
 ## 口を閉じる（`close_mouth.py`）
 
-無表情のとき、唇のあいだが 0.5〜0.8mm 開いていて、奥の暗い所や歯が線になって見えた。ドレス・ワンピース・ワンピース 2・水着・ストリートに掛けてある（ブラウスとニットは、もともと閉じている）。
+無表情のとき、唇のあいだが 0.5〜0.8mm 開いていて、奥の暗い所や歯が線になって見えた。ドレス・花柄ワンピース・白ワンピース・水着・ストリートに掛けてある（ブラウスとニットは、もともと閉じている）。
 モデルを作り直したら、最後（軽くする前）に掛け直す。
 
 ```

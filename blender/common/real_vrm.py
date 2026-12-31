@@ -1,6 +1,6 @@
 # 女の子の VRM を実写寄りにする（肌の色むら・凹凸・つや、虹彩の筋、髪の毛の筋と細い毛束）。
 #   いまの VRM をそのまま読み、画像と材質を差し替えて別の名前で書き出す。体・表情・骨・服の形は変えない。
-#   形を変えるのは：後頭部（slim）・前髪をすく（wisp）・顔（face。ワンピースの 2 人だけ。real_face.py）・ワンピース 2 の髪（bob）
+#   形を変えるのは：後頭部（slim）・前髪をすく（wisp）・顔（face。ワンピースの 2 人だけ。real_face.py）・白ワンピースの髪（bob）
 #   使い方：blender -b -P blender/common/real_vrm.py -- onepiece
 #   元：blender/girl-<名前>/export/girl-<名前>-before-real.vrm（無ければ models/ から写して作る）
 #   出力：blender/girl-<名前>/export/real/girl-<名前>-real.vrm（よければ models/girl-<名前>.vrm に写す）
@@ -234,7 +234,7 @@ for nm in CFG["hair"]:
         k = (j == sw) & (w > 0); mv = (w*k).sum(1)*(1-SWING); w[k] *= SWING; ih = np.where((j == hd).any(1) & ((w*(j == hd)).sum(1) > 0), np.argmax((j == hd)*(w+1e-6), 1), np.argmin(w, 1)); row = np.arange(len(j)); j[row, ih] = hd; w[row, ih] += mv
         w /= w.sum(1, keepdims=True); A["JOINTS_0"], A["WEIGHTS_0"] = add_acc(j, A["JOINTS_0"]), add_acc(w, A["WEIGHTS_0"])
 
-# ── 髪の作り直し（ワンピース 2）：頭の形から測って、丸い内巻きのボブと、眉の下で切りそろえた前髪を 1 枚の面で作る ──
+# ── 髪の作り直し（白ワンピース）：頭の形から測って、丸い内巻きのボブと、眉の下で切りそろえた前髪を 1 枚の面で作る ──
 if CFG.get("bob"):
     nm = CFG["bob"]["mat"]; hd, sw = joints(nm); mesh, pr = prims(nm)[0]; A0 = pr["attributes"]
     SKN = np.concatenate([acc(p["attributes"]["POSITION"]) for q in CFG["skin"] for _, p in prims(q)]); Hd = SKN[SKN[:, 1] > EC[1]-.03]
@@ -325,7 +325,7 @@ for nm, k in CFG["hair"].items():
     set_mat(nm, add_tex(nm+"_real", np.dstack((srgb(np.clip(L, 0, 1)), C[..., 3])), jpg=False), add_tex(nm+"_n", nn), add_tex(nm+"_r", np.repeat(np.clip((.70 if CFG.get("bob") else .54)-.05*h+.10*(fine-.5), .40, .82)[::2, ::2, None], 3, 2)))
     print(nm, s0, "->", W, "fixed px", int((odd & op).sum()), "base", np.round(base, 3))
 
-# ── 4) 殻の髪（ワンピース・水着）に、細い毛束を重ねる ──
+# ── 4) 殻の髪（花柄ワンピース・水着）に、細い毛束を重ねる ──
 S = CFG.get("strands")
 if S:
     W = H = 1024; P, M, Nn, VI = raster([S["mat"]], W, H, True); mesh, pr = prims(S["mat"])[0]; A = pr["attributes"]; rnd = np.random.default_rng(11)
@@ -419,5 +419,5 @@ dst = os.path.join(OUT, "girl-%s-real.vrm" % NAME)
 with open(dst, "wb") as f: f.write(struct.pack("<4sII", b"glTF", 2, 28+len(js)+len(out))+struct.pack("<II", len(js), 0x4E4F534A)+js+struct.pack("<II", len(out), 0x004E4942)+out)
 shutil.rmtree(TMP); print("wrote", dst, round(os.path.getsize(dst)/1e6, 1), "MB")
 
-# 怒り・悲しみの動きを足す（ワンピース 2 は元のモデルに入っている）
+# 怒り・悲しみの動きを足す（白ワンピースは元のモデルに入っている）
 if NAME != "onepiece2": sys.path.insert(0, os.path.join(ROOT, "blender", "common")); sys.dont_write_bytecode = True; from add_moods import add_moods; add_moods(NAME, dst, dst)

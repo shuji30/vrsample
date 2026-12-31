@@ -20,7 +20,7 @@ SW = 64                                      # 色見本の大きさ
 
 src, dst = sys.argv[sys.argv.index("--")+1:][:2]
 J, B, size = load(src); M = J["materials"]; mid = {m["name"]: i for i, m in enumerate(M)}; tmp = tempfile.mkdtemp()
-HAIR = next(m for m in HAIR_NAMES if m in mid); ROOTS = [m for m in ROOTS if m in mid]; SHEER = [m for m in SHEER if m in mid]; BLEND = ROOTS+["X_Brows_M", "LidCrease"]
+HAIR = next(m for m in HAIR_NAMES if m in mid); ROOTS = [m for m in ROOTS if m in mid]; SHEER = [m for m in SHEER if m in mid]; BLEND = ROOTS+[m for m in ("X_Brows_M", "LidCrease") if m in mid]
 pbr = lambda m: M[mid[m]].get("pbrMetallicRoughness", {})
 rough = lambda m: pbr(m).get("roughnessFactor", 1)
 srgb = lambda c: np.where(np.asarray(c) <= .0031308, np.asarray(c)*12.92, 1.055*np.maximum(np.asarray(c), 1e-9)**(1/2.4)-.055)
@@ -123,11 +123,16 @@ for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("m
 pics = sorted(((m, tile(m)) for m in SOLID if tex_of(m, "baseColorTexture") is not None), key=lambda x: -x[1].shape[0]); plain = [m for m in SOLID if tex_of(m, "baseColorTexture") is None]
 bigw, big = (pics[0][1].shape[1], pics[0][1].shape[0]) if pics else (-2*PAD, -(-len(plain)//4)*(SW+2*PAD)-2*PAD)      # 画像のある服が無ければ、色見本だけを並べる
 side = max([p[1].shape[1] for p in pics[1:]]+[4*(SW+2*PAD)-2*PAD]); W, H = bigw+side+4*PAD, big+2*PAD; W += -W % 8; H += -H % 8
+grid = PAD+sum(p[1].shape[0]+2*PAD for p in pics[1:])+-(-len(plain)//4)*(SW+2*PAD)-PAD > H      # 右に縦 1 列で収まらない（画像のある服が多い）子は、ますに並べ、最後のますに色見本を置く
+if grid:
+    cell = max(max(p[1].shape[:2]) for p in pics[1:])+2*PAD; cell += -cell % 8; nr = max(1, round((big+2*PAD)/cell)); H = max(big+2*PAD, nr*cell); H += -H % 8; x0 = bigw+2*PAD; W = x0+-(-len(pics)//nr)*cell; W += -W % 8; assert -(-len(plain)//4)*(SW+2*PAD) <= cell >= 4*(SW+2*PAD)
+    slot = lambda i: (x0+i//nr*cell+PAD, i%nr*cell+PAD)
 at = np.ones((H, W, 4), np.float32); mr = np.ones((H//8, W//8, 4), np.float32); mr[..., 2] = 0; x, y = PAD, PAD; spots = []
 for i, (m, a) in enumerate(pics):
-    spots.append((m, a, *((PAD, PAD) if i == 0 else (bigw+3*PAD, y)))); y += a.shape[0]+2*PAD if i else 0
+    spots.append((m, a, *((PAD, PAD) if i == 0 else slot(i-1) if grid else (bigw+3*PAD, y)))); y += a.shape[0]+2*PAD if i else 0
+sx, sy = slot(len(pics)-1) if grid else (bigw+3*PAD, y)
 for i, m in enumerate(plain):
-    c = np.ones((SW, SW, 4), np.float32); f = pbr(m).get("baseColorFactor", [1, 1, 1, 1]); c[..., :3] = srgb(f[:3]); spots.append((m, c, bigw+3*PAD+(i % 4)*(SW+2*PAD), y+(i//4)*(SW+2*PAD)))
+    c = np.ones((SW, SW, 4), np.float32); f = pbr(m).get("baseColorFactor", [1, 1, 1, 1]); c[..., :3] = srgb(f[:3]); spots.append((m, c, sx+(i % 4)*(SW+2*PAD), sy+(i//4)*(SW+2*PAD)))
 for m, a, x, y in spots:
     h, w = a.shape[:2]; assert y+h+PAD <= H and x+w+PAD <= W, "並べきれない"; put(at, a, x, y); mr[(y-PAD)//8:(y+h+PAD)//8, (x-PAD)//8:(x+w+PAD)//8, 1:3] = rough(m), pbr(m).get("metallicFactor", 1); place[m] = rect(x, y, w, h, W, H)
 out["outfit"] = save(at, "outfit", "jpg"); out["outfit_r"] = save(mr, "outfit_r", "png")

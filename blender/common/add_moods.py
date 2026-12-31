@@ -1,6 +1,6 @@
 # 完成した VRM に、怒り（exp-angry）と悲しみ（exp-sad）の動きを足す。形・画像・ほかの表情は変えない。
 #   使い方：blender -b --factory-startup -P blender/common/add_moods.py -- <名前> <元.vrm> <出力.vrm>
-#   名前：knit / onepiece / swim / street（ワンピース 2 は、元の .blend に入っている）
+#   名前：knit / onepiece / swim / street（白ワンピースは、元の .blend に入っている）
 #   すでに入っている VRM に流すと、古い動きを外して作り直す（何度流してもよい）
 import sys, json, struct
 import numpy as np

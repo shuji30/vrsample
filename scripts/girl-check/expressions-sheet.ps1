@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$src, [string]$out = "$PSScriptRoot\..\..\do
 Add-Type -AssemblyName System.Drawing
 $out = (Resolve-Path $out).Path
 $girls = @(
-  @('girl-onepiece','onepiece','ワンピース（黒い花柄）'), @('girl-onepiece2','onepiece2','ワンピース2（白）'), @('girl-swim','swim','水着'),
+  @('girl-onepiece','onepiece','花柄ワンピース'), @('girl-onepiece2','onepiece2','白ワンピース'), @('girl-swim','swim','水着'),
   @('girl-street','street','ストリート'), @('girl-dress','dress','ドレス（深い紫）'), @('girl-blouse','blouse','ブラウスコーデ'))
 $faces = @(@('neutral','無表情'),@('happy','うれしい'),@('angry','怒り'),@('sad','悲しい'),@('relaxed','くつろぎ'),@('surprised','驚き'),@('blink','両目を閉じる'),@('blinkLeft','左目を閉じる'),@('blinkRight','右目を閉じる'),
   @('aa','口「あ」'),@('ih','口「い」'),@('ou','口「う」'),@('ee','口「え」'),@('oh','口「お」'),@('lookUp','上を見る'),@('lookDown','下を見る'),@('lookLeft','左を見る'),@('lookRight','右を見る'))

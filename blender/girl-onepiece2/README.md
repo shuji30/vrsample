@@ -1,4 +1,4 @@
-# 5 人目の女の子・ワンピース 2（Blender）
+# 5 人目の女の子・白ワンピース（Blender）
 
 `girl-onepiece2.blend` は、5 人目の女の子の元データです。4 人目の `blender/girl-onepiece/girl-onepiece.blend` を 2026-11-27 に写して作り、
 服・髪・体のサイズを変えました。顔立ち（手で直したシェイプキー）は 4 人目のままです。
@@ -120,16 +120,22 @@
 
 ## 完成したモデルの後処理（2026-12-31）
 
-いまの `models/girl-onepiece2.vrm` は、控え `export/girl-onepiece2-before-fix.vrm` に、次の 4 つを順に掛けたもの。モデルを作り直したら、控えも新しくして流し直す。
+いまの `models/girl-onepiece2.vrm` は、控え `export/girl-onepiece2-before-fix.vrm` に、次の 7 つを順に掛けたもの。モデルを作り直したら、控えも新しくして流し直す。
 
 ```
 python -I blender/girl-onepiece2/scripts/fix_vrm.py blender/girl-onepiece2/export/girl-onepiece2-before-fix.vrm fixed.vrm
 python -I blender/common/add_tongue.py fixed.vrm tongue.vrm
 python -I blender/common/slim_vrm.py tongue.vrm slim.vrm
-python -I blender/common/fix_eye_weights.py slim.vrm models/girl-onepiece2.vrm
+python -I blender/common/fix_eye_weights.py slim.vrm eyes.vrm
+python -I blender/common/close_mouth.py eyes.vrm blender/girl-onepiece2/export/girl-onepiece2-before-light.vrm
+blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-onepiece2/export/girl-onepiece2-before-light.vrm merged.vrm
+node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=6500 parts=2840 face=12000 face-normal=1.5
+python -I blender/common/slim_vrm.py simp.vrm models/girl-onepiece2.vrm
 ```
 
 - `fix_vrm.py`：歯を頭の骨だけに付ける（左右の目の骨にも付いていて、目線が動くと歯が口から突き出し、白い四角に見えた）、袖口をフリルの内側まで広げて重ねる、襟元と肩で服から出ていた肌を沈める、口を開けたときに上唇の上と口の横へ出ていたしわをのばす（広さは `REACH`）。
 - `slim_vrm.py`：見た目を変えずに容量を減らす（34.5MB → 18.1MB）。
 - `fix_eye_weights.py`：下まつ毛が目線といっしょに動かないよう、頭の骨へ移す。
+- `close_mouth.py`：無表情のとき、唇のあいだが開かないように閉じる。
+- `light_merge.py` → `light_simplify.mjs`：素材をまとめ、面を減らす（三角形 17.6 万 → 7.4 万、素材 22 → 5、18.1MB → 10.6MB）。形や顔を直すときは、軽くする前の控え `export/girl-onepiece2-before-light.vrm` に掛けてから、最後の 3 つを流し直す。軽くした後のモデルには `close_mouth.py` を掛けられない。
 - `add_tongue.py`：舌・口の内張り・上の歯の高さ（下の `SHOW`）。

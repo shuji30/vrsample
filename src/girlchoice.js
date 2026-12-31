@@ -15,8 +15,8 @@
  */
 
 export const GIRL_MODELS = [
-  { id: 'onepiece', label: 'ワンピースコーデ', url: './models/girl-onepiece.vrm' },
-  { id: 'onepiece2', label: 'ワンピースコーデ 2', url: './models/girl-onepiece2.vrm' },
+  { id: 'onepiece', label: '花柄ワンピース', url: './models/girl-onepiece.vrm' },
+  { id: 'onepiece2', label: '白ワンピース', url: './models/girl-onepiece2.vrm' },
   { id: 'dress', label: 'ドレスコーデ', url: './models/girl-dress.vrm' },
   { id: 'blouse', label: 'ブラウスコーデ', url: './models/girl-blouse.vrm' },
   { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
@@ -24,8 +24,8 @@ export const GIRL_MODELS = [
   { id: 'street', label: 'ストリートコーデ', url: './models/girl-street.vrm' },
 ];
 /**
- * 既定はワンピースコーデ（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。
- * ニットコーデ（knit）は前の既定。一度外したが、顔と髪を作り直して選べるように戻した（2026-12-31）。既定はワンピースコーデのまま。
+ * 既定は花柄ワンピース（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。
+ * ニットコーデ（knit）は前の既定。一度外したが、顔と髪を作り直して選べるように戻した（2026-12-31）。既定は花柄ワンピースのまま。
  * もとの女の子（VRoid で作ったもの。id は classic）は、選べないようにした（2026-12-31）。覚えていた人には既定の子が出る
  */
 export const DEFAULT_GIRL_MODEL = 'onepiece';

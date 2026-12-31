@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import { MeshoptSimplifier as S } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 /** 部分ごとの三角形の数 */
-const KEEP = { face: 10000, lips: 1824, hand: 4500, foot: 3500, body: 4800, eye: 1120, parts: 2816, blend: 800, outfit: 6300, hair: 25000, root: 1100 };
+const KEEP = { face: 10000, lips: 1824, hand: 4500, foot: 3500, body: 4800, eye: 1120, parts: 2816, blend: 800, outfit: 6300, hair: 25000, root: 1100, stocking: 3500, skirt: 3500, lace: 4500 };
+/** 素材の名前で見分ける部分（light_merge.py が、まとめる前の名前と三角形の数を残している）。ほかは骨と画像の場所で見分ける */
+const BY_NAME = { X_Lips: 'lips', X_Stocking: 'stocking', X_GreySatin: 'skirt', X_BlouseLace: 'lace' };
 const [src, dst, ...rest] = process.argv.slice(2);
 for (const a of rest) {
   const [k, v] = a.split('=');
@@ -17,6 +19,8 @@ const MORPHS = ['exp-aa', 'exp-ou', 'exp-happy', 'exp-surprised', 'exp-blink', '
 
 /** 陰影の重み。小さいと、小鼻の横・口角や、後頭部の髪の陰影が乱れる */
 const NORMAL = { face: 0.5, hair: 0.3 };
+/** 画像のずれの重み。小さいと、ほくろが伸びたり、髪の模様が変わったりする */
+const UV = { face: 2, hair: 0.3 };
 await S.ready;
 S.useExperimentalFeatures = true;
 const raw = fs.readFileSync(src);
@@ -77,18 +81,18 @@ for (const mesh of J.meshes) {
       if (mat === 'X_Outfit') return mesh.name === 'X_Body' ? 'parts' : 'outfit';
       return 'hair';
     };
-    // 唇は間引かない（下の歯がのぞく）。どの三角形が唇かは、light_merge.py が残した並びで分かる
-    const lips = new Set();
+    // 唇は間引かない（下の歯がのぞく）
+    const named = [];
     let from = 0;
     for (const [name, k] of p.extras?.parts ?? []) {
-      if (name === 'X_Lips') for (let t = from; t < from + k; t++) lips.add(t);
+      if (BY_NAME[name]) named.push([from, from + k, BY_NAME[name]]);
       from += k;
     }
     delete p.extras;
     const sets = {};
     for (let t = 0; t < I.length; t += 3) {
       const q = [part(I[t]), part(I[t + 1]), part(I[t + 2])];
-      const k = lips.has(t / 3) ? 'lips' : q[0] === q[1] || q[0] === q[2] ? q[0] : q[1];
+      const k = named.find(([a, b]) => t / 3 >= a && t / 3 < b)?.[2] ?? (q[0] === q[1] || q[0] === q[2] ? q[0] : q[1]);
       (sets[k] ??= []).push(I[t], I[t + 1], I[t + 2]);
     }
     // 部分の境目（同じ位置の頂点を、別の部分も使っている所）は動かさない
@@ -135,7 +139,7 @@ for (const mesh of J.meshes) {
         lk[i] = lock[v];
       });
       const size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-      const uv = k === 'hair' ? 0.3 : 0.05;
+      const uv = UV[k] ?? 0.05;
       const nw = NORMAL[k] ?? 0.02;
       const weights = [nw, nw, nw, uv, uv, ...D.flatMap(() => Array(3).fill(1 / size))];
       const [res, err] = S.simplifyWithAttributes(new Uint32Array(idx.map((v) => now.get(v))), pos, 3, att, stride, weights, lk, want, 1, []);

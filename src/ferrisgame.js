@@ -103,7 +103,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
   /**
    * 乗っているあいだの姿勢。ゆっくり行き来する。
    *   lap    ：手を膝の上にそろえる
-   *   seat   ：手のひらを広げて、両手を体の両わきのシートにつき、体を支える
+   *   seat   ：手のひらを広げて、両手を肩の真下のシートにつく。背すじは伸ばしたまま（straight：届かないぶんは、かがまずに肩を落とす）
    *   window ：体を戸のほうへ向け、上半身をひねって、背中の窓から海を眺める。向かいのプレイヤーからは、後頭部とうなじが見える
    *   ask    ：腰ごと前へ寄って、正面から深く前かがみになり、顔を見つめながら「どうしたの？」
    *   what   ：両手をシートについて身を乗り出し、首をかしげてのぞき込むように「なあに？」
@@ -111,13 +111,13 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
    */
   const POSES = {
     lap: { yaw: 0, hold: [7, 4], left: { f: 0.24, l: 0.075, y: 0.13, ahead: 1, in: 0.25 }, right: { f: 0.25, l: -0.075, y: 0.13, ahead: 1, in: 0.25 } },
-    seat: { yaw: 0, lean: 0.2, drop: 0.5, sink: 0.028, hold: [9, 6], left: { f: 0.15, l: 0.19, y: 0, in: -0.25, aside: 0.2 }, right: { f: 0.15, l: -0.19, y: 0, in: -0.25, aside: 0.2 } },
+    seat: { yaw: 0, straight: true, sink: 0.036, hold: [9, 6], left: { f: 0.13, l: 0.19, y: 0, in: -0.15, aside: 0.2 }, right: { f: 0.13, l: -0.19, y: 0, in: -0.15, aside: 0.2 } },
     // 左手は窓の下の手すり（ferriswheel.js の rail）に、右手は腿の上に。上腕を下ろし、前腕を手すりに沿わせる：
     // 肘は後ろの下（pole）。体をひねっているので、決まりの向き（体の横）では前へ曲がってしまう
     window: { yaw: 0.7, twist: 0.65, look: { yaw: 0.8, pitch: -0.1 }, hold: [11, 6], left: { x: 0.3, z: -0.25, y: 0.215, dir: [0.85, -0.36, -0.38], pole: [-0.7, -1, 0.2] }, right: { f: 0.25, l: -0.05, y: 0.13, ahead: 1, in: 0 } },
     // slide：腰ごと前へずれる長さ（m）
     ask: { yaw: -0.4, lean: 0.56, slide: 0.1, say: 'ferrisAsk', hold: [4.5, 1.5], left: { f: 0.29, l: 0.08, y: 0.13, ahead: 1, in: 0.15 }, right: { f: 0.29, l: -0.08, y: 0.13, ahead: 1, in: 0.15 } },
-    what: { yaw: -0.25, lean: 0.44, tilt: -0.2, drop: 0.5, sink: 0.028, slide: 0.03, say: 'ferrisWhat', hold: [4, 1.5], left: { f: 0.13, l: 0.2, y: 0, in: -0.1, aside: 0.2 }, right: { f: 0.13, l: -0.2, y: 0, in: -0.1, aside: 0.2 } },
+    what: { yaw: -0.25, lean: 0.44, tilt: -0.2, sink: 0.028, slide: 0.03, say: 'ferrisWhat', hold: [4, 1.5], left: { f: 0.13, l: 0.2, y: 0, in: -0.1, aside: 0.2 }, right: { f: 0.13, l: -0.2, y: 0, in: -0.1, aside: 0.2 } },
   };
   const MOVE = 1.9;             // 次の姿勢へ移る秒数
   /** かがんだときも、顔と顔のあいだをこれだけは空ける（m）。プレイヤーが身を乗り出していたら、そのぶん浅くかがむ */
@@ -197,9 +197,8 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
       const d = Math.hypot(eye.x - seat.x, eye.z - seat.z) - 0.08;      // 背すじを伸ばしたときの、顔と顔の間（顔は腰の少し前）
       near = THREE.MathUtils.clamp((d - ASK_GAP) / 0.25, 0, 1);
     }
-    const dropOf = (p) => (p.say && !body.wearsSkirt ? 0 : p.drop);
     const leanOf = (p) => (p.lean ?? 0) * (p.lean > 0 ? near : 1);
-    body.setTorso({ twist: mix(A.twist, B.twist), lean: mix(leanOf(A), leanOf(B)), side: mix(A.side, B.side), drop: mix(dropOf(A), dropOf(B)), tilt: mix(A.tilt, B.tilt), reach: k > 0.9, look: B.look && k > 0.15 ? B.look : null });
+    body.setTorso({ twist: mix(A.twist, B.twist), lean: mix(leanOf(A), leanOf(B)), side: mix(A.side, B.side), tilt: mix(A.tilt, B.tilt), reach: k > 0.9 && (B.straight ? 'shoulders' : true), look: B.look && k > 0.15 ? B.look : null });
     ferris.girlSeat(seat);
     const slide = mix(A.slide, B.slide) * near;
     body.position.x += Math.sin(yaw) * slide;

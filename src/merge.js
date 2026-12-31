@@ -127,21 +127,139 @@ export function mergeStatic(root, { deep = false, cell = 40, skip = () => false 
   return result;
 }
 
+// --- 影だけをまとめる -------------------------------------------------------
+// 影の地図には色も質感も要らないので、素材が違う部品も 1 つの形にできる（止めてある GT3 だけで、影に 117 回描いていた）。
+// 影の形は、もとの部品と同じ三角形をそのまま使うので変わらない。画面のほうは、もとの部品がこれまでどおり描く。
+const SHADOWS_OFF = new URLSearchParams(globalThis.location?.search ?? '').get('merge') === 'off';
+/** 画面には描かない描画範囲（始まりが終わりより後ろだと、three.js は描画命令を出さない） */
+const HIDDEN = 1e9;
+const shadowMaterials = new Map();
+function shadowMaterial(side) {
+  if (!shadowMaterials.has(side)) shadowMaterials.set(side, new THREE.MeshBasicMaterial({ side, colorWrite: false, depthWrite: false }));
+  return shadowMaterials.get(side);
+}
+const shadowGeometries = new Map();   // 同じ GLB の写し（GT3 2 台・カート 2 台）は、影の形も共有する
+
+function castsPlainShadow(o) {
+  const m = o.material;
+  return o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.castShadow && o.layers.mask !== 0 && !o.userData.shadowProxy
+    && m && !Array.isArray(m) && m.visible && !(m.alphaTest > 0) && !m.alphaToCoverage && !(m.displacementMap && m.displacementScale) && !m.wireframe
+    && !o.customDepthMaterial && !o.geometry.morphAttributes.position && Boolean(o.geometry.attributes.position);
+}
+
+/**
+ * root の下の部品の影を、cell m 四方ごとに 1 つにまとめる。部品どうしの位置が変わらない枝にだけ使う
+ * （root ごと動くのはよい）。動く部品・隠したり出したりする部品は skip で外す。
+ * key を渡すと、同じ key の 2 つめからは、作った形を使い回す
+ */
+export function mergeShadows(root, { cell = Infinity, skip = () => false, key = null } = {}) {
+  const result = { before: 0, after: 0 };
+  if (!root || SHADOWS_OFF) return result;
+  root.updateWorldMatrix(true, true);
+  const inverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const at = new THREE.Vector3();
+  const buckets = new Map();
+  const visit = (o) => {
+    if (o !== root && (!o.visible || o.userData.mover || skip(o))) return;
+    if (castsPlainShadow(o)) {
+      const relative = new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld);
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      at.copy(o.geometry.boundingSphere.center).applyMatrix4(relative);
+      const side = o.material.shadowSide ?? o.material.side;
+      const name = `${o.material.shadowSide === null ? '' : 's'}${side}|${Number.isFinite(cell) ? `${Math.floor(at.x / cell)},${Math.floor(at.z / cell)}` : ''}`;
+      if (!buckets.has(name)) buckets.set(name, { side: o.material.side, own: o.material.shadowSide === null, items: [] });
+      buckets.get(name).items.push({ o, relative });
+    }
+    for (const child of o.children) visit(child);
+  };
+  visit(root);
+  for (const [name, { side, own, items }] of buckets) {
+    if (!own || items.length < 2) continue;
+    const id = key && `${key}|${name}|${items.length}`;
+    let geometry = id ? shadowGeometries.get(id) : null;
+    if (!geometry) {
+      let vertices = 0;
+      let corners = 0;
+      for (const { o } of items) { const g = o.geometry; vertices += g.attributes.position.count; corners += g.index ? g.index.count : g.attributes.position.count; }
+      const position = new Float32Array(vertices * 3);
+      const index = new Uint32Array(corners);
+      let v = 0;
+      let n = 0;
+      for (const { o, relative } of items) {
+        const a = o.geometry.attributes.position;
+        const ix = o.geometry.index;
+        for (let i = 0; i < a.count; i++) at.fromBufferAttribute(a, i).applyMatrix4(relative).toArray(position, (v + i) * 3);
+        const count = ix ? ix.count : a.count;
+        const flip = relative.determinant() < 0;   // 裏返した部品は、面の向きを戻す
+        for (let i = 0; i < count; i++) {
+          const j = flip && i % 3 ? i + (i % 3 === 1 ? 1 : -1) : i;
+          index[n + i] = v + (ix ? ix.getX(j) : j);
+        }
+        v += a.count;
+        n += count;
+      }
+      geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+      geometry.setIndex(new THREE.BufferAttribute(index, 1));
+      geometry.computeBoundingSphere();
+      geometry.setDrawRange(HIDDEN, 0);
+      if (id) shadowGeometries.set(id, geometry);
+    }
+    const mesh = new THREE.Mesh(geometry, shadowMaterial(side));
+    mesh.name = 'shadowProxy';
+    mesh.userData.shadowProxy = true;
+    mesh.castShadow = true;
+    mesh.raycast = () => {};
+    mesh.onBeforeShadow = () => geometry.setDrawRange(0, Infinity);
+    mesh.onAfterShadow = () => geometry.setDrawRange(HIDDEN, 0);
+    root.add(mesh);
+    for (const { o, relative } of items) {
+      o.castShadow = false;
+      merged.push({ mesh: o, body: root, relative, shadow: true });
+    }
+    result.before += items.length;
+    result.after += 1;
+  }
+  return result;
+}
+
+/**
+ * 動く部分のある物の影を、同じ親の部品どうしだけまとめる（動く Group はそのまま動く）。
+ * 名前や userData の付いた部品は、ほかのコードが動かすことがあるので除く（mergeStatic と同じ決まり）
+ */
+export function mergeShadowsByParent(root) {
+  const result = { before: 0, after: 0 };
+  if (!root) return result;
+  const parents = [];
+  const visit = (o) => {
+    if (o !== root && (!o.visible || o.userData.mover)) return;
+    if (o.children.length > 1) parents.push(o);
+    for (const child of o.children) visit(child);
+  };
+  visit(root);
+  for (const parent of parents) {
+    const r = mergeShadows(parent, { skip: (o) => o.parent !== parent || o.children.length > 0 || (o.name && o.name !== 'merged') || Object.keys(o.userData).length > 0 });
+    result.before += r.before;
+    result.after += r.after;
+  }
+  return result;
+}
+
 /** 検証用。まとめた部品のうち、あとから動いた・隠れた・色が変わったもの（あれば、まとめてはいけなかった） */
 export function checkMerged() {
   const bad = new Map();
   const now = new THREE.Matrix4();
-  for (const { mesh, body, relative, material, color } of merged) {
+  for (const { mesh, body, relative, material, color, shadow } of merged) {
     mesh.updateWorldMatrix(true, false);
     now.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
     let why = '';
     if (now.elements.some((v, i) => Math.abs(v - relative.elements[i]) > 1e-3)) why = '動いた';
     for (let p = mesh; p && p !== body; p = p.parent) if (!p.visible || !p.parent) why = '隠れた';
-    if (material.color.getHex() !== color || mesh.material !== material || (material.emissive && material.emissive.getHex() !== 0)) why = '色が変わった';
+    if (shadow) { if (mesh.castShadow) why = '影が二重'; } else if (material.color.getHex() !== color || mesh.material !== material || (material.emissive && material.emissive.getHex() !== 0)) why = '色が変わった';
     if (!why) continue;
     const path = [];
     for (let p = mesh; p; p = p.parent) if (p.name) path.unshift(p.name);
-    const label = `${path.join('/')} ${mesh.geometry.type} ${why}`;
+    const label = `${path.join('/')} ${mesh.geometry.type} ${shadow ? '影 ' : ''}${why}`;
     bad.set(label, (bad.get(label) ?? 0) + 1);
   }
   return { total: merged.length, bad: Object.fromEntries(bad) };

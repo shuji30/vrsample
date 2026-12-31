@@ -26,7 +26,7 @@ const ROUTE = [
   new THREE.Vector2(FERRIS.x + 3.0, FERRIS.z - 0.4),
 ];
 
-export function createFerrisGame({ character, ferris, voice = null }) {
+export function createFerrisGame({ character, ferris, voice = null, camera = null }) {
   const body = character.body;
   let state = 'off';
   let path = [];
@@ -100,20 +100,127 @@ export function createFerrisGame({ character, ferris, voice = null }) {
     out.y = body.seatRootY(out.y);
     return out;
   }
-  /** 手は膝の上（スカートの前）にそろえる（drive 中は座ったときの腕が効かないので、ここで置く） */
-  function handsOnLap() {
-    ferris.girlSeat(seat);
-    const yaw = ferris.girlYaw();
+  /**
+   * 乗っているあいだの姿勢。ゆっくり行き来する。
+   *   lap    ：手を膝の上にそろえる
+   *   seat   ：手のひらを広げて、両手を体の両わきのシートにつき、体を支える
+   *   window ：体を戸のほうへ向け、上半身をひねって、背中の窓から海を眺める。向かいのプレイヤーからは、後頭部とうなじが見える
+   *   ask    ：腰ごと前へ寄って、正面から深く前かがみになり、顔を見つめながら「どうしたの？」
+   *   what   ：両手をシートについて身を乗り出し、首をかしげてのぞき込むように「なあに？」
+   * 点は座面の上の、座っている所から。f は前、l は左（どちらも体の向きから見て）、x・z はゴンドラから見た向き
+   */
+  const POSES = {
+    lap: { yaw: 0, hold: [7, 4], left: { f: 0.24, l: 0.075, y: 0.13, ahead: 1, in: 0.25 }, right: { f: 0.25, l: -0.075, y: 0.13, ahead: 1, in: 0.25 } },
+    seat: { yaw: 0, lean: 0.2, drop: 0.5, sink: 0.028, hold: [9, 6], left: { f: 0.15, l: 0.19, y: 0, in: -0.25, aside: 0.2 }, right: { f: 0.15, l: -0.19, y: 0, in: -0.25, aside: 0.2 } },
+    // 左手は窓の下の手すり（ferriswheel.js の rail）に、右手は腿の上に。上腕を下ろし、前腕を手すりに沿わせる：
+    // 肘は後ろの下（pole）。体をひねっているので、決まりの向き（体の横）では前へ曲がってしまう
+    window: { yaw: 0.7, twist: 0.65, look: { yaw: 0.8, pitch: -0.1 }, hold: [11, 6], left: { x: 0.3, z: -0.25, y: 0.215, dir: [0.85, -0.36, -0.38], pole: [-0.7, -1, 0.2] }, right: { f: 0.25, l: -0.05, y: 0.13, ahead: 1, in: 0 } },
+    // slide：腰ごと前へずれる長さ（m）
+    ask: { yaw: -0.4, lean: 0.56, slide: 0.1, say: 'ferrisAsk', hold: [4.5, 1.5], left: { f: 0.29, l: 0.08, y: 0.13, ahead: 1, in: 0.15 }, right: { f: 0.29, l: -0.08, y: 0.13, ahead: 1, in: 0.15 } },
+    what: { yaw: -0.25, lean: 0.44, tilt: -0.2, drop: 0.5, sink: 0.028, slide: 0.03, say: 'ferrisWhat', hold: [4, 1.5], left: { f: 0.13, l: 0.2, y: 0, in: -0.1, aside: 0.2 }, right: { f: 0.13, l: -0.2, y: 0, in: -0.1, aside: 0.2 } },
+  };
+  const MOVE = 1.9;             // 次の姿勢へ移る秒数
+  /** かがんだときも、顔と顔のあいだをこれだけは空ける（m）。プレイヤーが身を乗り出していたら、そのぶん浅くかがむ */
+  const ASK_GAP = 0.6;
+  let pose = 'lap';
+  let poseFrom = 'lap';
+  let poseMix = 1;
+  let poseLeft = 5;
+  let near = 1;                 // 近寄ってよい度合い（プレイヤーが身を乗り出していれば小さい）
+  let askIn = 25;               // 次に「どうしたの？」をしてよくなるまで
+  let asked = false;
+  const eye = new THREE.Vector3();
+  const fingers = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+  const point = new THREE.Vector3();
+  const aim = new THREE.Vector3();
+  const pole = new THREE.Vector3();
+  const pole2 = new THREE.Vector3();
+  const smooth = (k) => k * k * (3 - 2 * k);
+
+  function setPose(next) {
+    if (next === pose) return;
+    poseFrom = pose;
+    pose = next;
+    poseMix = 0;
+    poseLeft = MOVE + POSES[next].hold[0] + Math.random() * POSES[next].hold[1];
+    if (POSES[next].say) { asked = false; askIn = 40 + Math.random() * 25; }
+  }
+  const askPose = () => (Math.random() < 0.5 ? 'ask' : 'what');
+  function nextPose() {
+    if (pose === 'window') return askIn <= 0 ? askPose() : Math.random() < 0.6 ? 'seat' : 'lap';
+    if (POSES[pose].say) return 'seat';
+    // 膝・シートのあとは、たいてい窓の外を見る
+    if (Math.random() < 0.65) return 'window';
+    return pose === 'lap' ? 'seat' : askIn <= 0 ? askPose() : 'lap';
+  }
+  /** 姿勢 p の、片手の置き場所と指の向き */
+  function handOf(p, side, yaw, out, dir) {
+    const h = POSES[p][side];
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    const lx = Math.cos(yaw);
-    const lz = -Math.sin(yaw);
-    left.set(seat.x + fx * 0.24 + lx * 0.06, seat.y + 0.13, seat.z + fz * 0.24 + lz * 0.06);
-    right.set(seat.x + fx * 0.25 - lx * 0.06, seat.y + 0.14, seat.z + fz * 0.25 - lz * 0.06);
-    body.reachHands({ left: { target: left, amount: 1, lap: true }, right: { target: right, amount: 1, lap: true } });
-    body.setGrip(0.3);
+    // スカートでない子の前かがみは、両手で膝を押さえる
+    if (POSES[p].say && !body.wearsSkirt && body.knee(side, out)) {
+      out.y += 0.06;
+      out.x -= fx * 0.015;
+      out.z -= fz * 0.015;
+      dir.set(fx, 0, fz);
+      return;
+    }
+    if (h.dir) {
+      out.set(seat.x + h.x, seat.y + h.y, seat.z + h.z);
+      dir.set(...h.dir).normalize();
+      return;
+    }
+    // スカートの布が無い子は、腰のポーチや腿の付け根を避けて、少し膝のほうへ置く
+    const f = h.f + (POSES[p].slide ?? 0) * near + (h.ahead && !body.wearsSkirt ? 0.03 : 0);
+    out.set(seat.x + fx * f + fz * h.l, seat.y + h.y, seat.z + fz * f - fx * h.l);
+    const inward = h.in * (side === 'left' ? -1 : 1);
+    dir.set(fx + fz * inward, 0, fz - fx * inward).normalize();
   }
-
+  /** 左の肘を向ける先。決めていない姿勢では、体の外・下・少し後ろ（character.js の決まりと同じ） */
+  function poleOf(h, yaw, out) {
+    if (h.pole) return out.set(...h.pole);
+    return out.set(Math.cos(yaw) * 0.55 - Math.sin(yaw) * 0.25, -1, -Math.sin(yaw) * 0.55 - Math.cos(yaw) * 0.25);
+  }
+  function applyPose(dt) {
+    poseMix = Math.min(1, poseMix + dt / MOVE);
+    const k = smooth(poseMix);
+    const A = POSES[poseFrom];
+    const B = POSES[pose];
+    const mix = (a = 0, b = 0) => a + (b - a) * k;
+    const yaw = ferris.girlYaw() + mix(A.yaw, B.yaw);
+    body.setYaw(yaw);
+    // 前かがみは、プレイヤーとの間を見て加減する（VR では、相手の頭が動く）
+    near = 1;
+    if (camera) {
+      camera.getWorldPosition(eye);
+      const d = Math.hypot(eye.x - seat.x, eye.z - seat.z) - 0.08;      // 背すじを伸ばしたときの、顔と顔の間（顔は腰の少し前）
+      near = THREE.MathUtils.clamp((d - ASK_GAP) / 0.25, 0, 1);
+    }
+    const dropOf = (p) => (p.say && !body.wearsSkirt ? 0 : p.drop);
+    const leanOf = (p) => (p.lean ?? 0) * (p.lean > 0 ? near : 1);
+    body.setTorso({ twist: mix(A.twist, B.twist), lean: mix(leanOf(A), leanOf(B)), side: mix(A.side, B.side), drop: mix(dropOf(A), dropOf(B)), tilt: mix(A.tilt, B.tilt), reach: k > 0.9, look: B.look && k > 0.15 ? B.look : null });
+    ferris.girlSeat(seat);
+    const slide = mix(A.slide, B.slide) * near;
+    body.position.x += Math.sin(yaw) * slide;
+    body.position.z += Math.cos(yaw) * slide;
+    // 手をついて体を支えるときは、クッションが沈むぶん腰を下げる
+    if (body.wearsSkirt || !B.say) body.position.y -= mix(A.sink, B.sink);
+    // スカートでない子の「なあに？」も、両手は膝
+    const onKnees = Boolean(B.say) && !body.wearsSkirt;
+    const spec = {};
+    for (const [side, out] of [['left', left], ['right', right]]) {
+      handOf(poseFrom, side, yaw, point, aim);
+      handOf(pose, side, yaw, out, fingers[side]);
+      out.lerpVectors(point, out, k);
+      fingers[side].lerpVectors(aim, fingers[side], k).normalize();
+      if (poseMix < 1) out.y += Math.sin(Math.PI * k) * 0.06;            // 腿や腰をまたぐので、少し持ち上げて動かす
+      spec[side] = { target: out, amount: 1, lap: true, flat: fingers[side], ahead: mix(A[side].ahead, B[side].ahead), aside: onKnees ? 0 : B[side].aside ?? 0 };
+      if (A[side].pole || B[side].pole) spec[side].pole = poleOf(A[side], yaw, pole).lerp(poleOf(B[side], yaw, pole2), k);
+    }
+    body.reachHands(spec);
+    body.setGrip(0);
+  }
   function sayOnce(key, when) {
     if (!when || said[key]) return;
     said[key] = true;
@@ -142,23 +249,28 @@ export function createFerrisGame({ character, ferris, voice = null }) {
         seatPoint(seat);
         body.position.lerpVectors(from, seat, e);
         body.turnTowards(k < 0.4 ? Math.PI * 1.5 : ferris.girlYaw(), dt);
-        if (k > 0.6) body.setYaw(ferris.girlYaw());
         body.setSeat(e, 'upright', { skirt: true });
         body.setFootFloor(ferris.girlFloorY());
-        if (k > 0.6) handsOnLap();
+        if (k > 0.6) applyPose(dt);
         if (k >= 1) { state = 'ride'; ferris.girlSeated = true; voice?.say('ferrisReady'); }
         break;
       }
       case 'ride': {
         seatPoint(seat);
         body.position.copy(seat);
-        body.setYaw(ferris.girlYaw());
         body.setSeat(1, 'upright', { skirt: true });
         body.setFootFloor(ferris.girlFloorY());
-        handsOnLap();
+        // 回っているあいだ、姿勢を変えていく。乗り場では、手を膝に戻して前を向く
+        askIn -= dt;
+        poseLeft -= dt;
+        if (ferris.phase !== 'riding') { if (poseMix >= 1) setPose('lap'); } else if (poseLeft < 0 && poseMix >= 1) setPose(nextPose());
+        applyPose(dt);
+        if (POSES[pose].say && !asked && poseMix > 0.75) { asked = true; voice?.say(POSES[pose].say); }
         const p = ferris.progress;
         // 乗っているあいだはほとんど窓の外を見て、ときどき（20 秒ほどに 1 回）向かいのプレイヤーと目を合わせる
         lookFor -= dt;
+        // 海を眺め終わったら、こちらを見る
+        if (pose !== 'window' && poseFrom === 'window' && poseMix < 0.5) lookFor = Math.min(lookFor, 0);
         if (lookFor < -4.5) lookFor = 15 + Math.random() * 10;
         const outside = lookFor > 0;
         if (!outside && !glanced) body.glance();
@@ -172,7 +284,9 @@ export function createFerrisGame({ character, ferris, voice = null }) {
           ferris.eye(gaze.position);
         }
         character.watch(gaze);
-        body.setAttend(false);
+        // 「どうしたの？」のあいだは、顔を見つめる
+        const gazing = Boolean(POSES[pose].say) && poseMix > 0.2;
+        body.setAttend(gazing, { steady: gazing });
         if (ferris.phase === 'riding') {
           sayOnce('ferrisUp', p > 0.08);
           sayOnce('ferrisSea', p > 0.3);
@@ -183,7 +297,7 @@ export function createFerrisGame({ character, ferris, voice = null }) {
         }
         if (ferris.phase === 'arrived') sayOnce('ferrisEnd', true);
         // プレイヤーが降りたら（乗り場に着いていれば）降りる
-        if (!playerRiding) { state = 'getOut'; timer = 0; from.copy(body.position); ferris.girlBoard(board); }
+        if (!playerRiding) { body.setTorso(); state = 'getOut'; timer = 0; from.copy(body.position); ferris.girlBoard(board); }
         break;
       }
       case 'getOut': {
@@ -218,6 +332,11 @@ export function createFerrisGame({ character, ferris, voice = null }) {
   }
 
   function finish() {
+    body.setTorso();
+    pose = poseFrom = 'lap';
+    poseMix = 1;
+    poseLeft = 5;
+    askIn = 25;
     body.reachHands(null);
     body.setGrip(0);
     body.setFootFloor(null);
@@ -231,6 +350,9 @@ export function createFerrisGame({ character, ferris, voice = null }) {
 
   return {
     update,
+    /** 検証用：姿勢を選ぶ（lap / seat / window / ask / what） */
+    setPose,
+    get pose() { return pose; },
     start,
     stop,
     dropAtStation,

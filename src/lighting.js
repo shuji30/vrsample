@@ -148,6 +148,9 @@ export function createLighting(renderer, scene, {
   function bakeClean(from, far, position) {
     for (const environmentMap of from ? [from, null] : [null]) {
       scene.environment = environmentMap;
+      // 影も、いまの光で描き直してから焼く。前の時間帯の影のままだと、ランプの光が照り返しに入らず、昼から夜へ
+      // 切り替えたときだけ部屋が暗くなっていた（夕方を通ると明るい、というように、切り替える順で変わった）
+      renderer.shadowMap.needsUpdate = true;
       const target = pmrem.fromScene(scene, 0, 0.1, far, { size: ENV_SIZE, position });
       if (envIsClean(target)) return target;
       target.dispose();

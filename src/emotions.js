@@ -71,7 +71,7 @@ const BY_KIND = {
   golfInvite: ['ureshii'], golfMyTurn: ['kiai'], golfPlayerIn: ['ureshii', 'wink'], golfPlayerAce: ['odoroki'], golfGirlIn: ['ooyorokobi'], golfGirlAce: ['ooyorokobi'], golfClose: ['zannen'], golfWin: ['tokui', 'ooyorokobi'], golfLose: ['kuyashii'], golfDraw: ['nikoniko'],
   // 乗り物
   coasterInvite: ['ureshii'], coasterReady: ['dokidoki'], coasterLift: ['dokidoki', 'kowai'], coasterTop: ['kowai'], coasterDrop: ['zekkyou'], coasterLoop: ['kyaa'], coasterFun: ['kyaa', 'ooyorokobi'], coasterEnd: ['ureshii'],
-  ferrisInvite: ['ureshii'], ferrisReady: ['tere'], ferrisUp: ['uttori'], ferrisSea: ['odoroki', 'uttori'], ferrisTop: ['odoroki'], ferrisDown: ['zannen'], ferrisEnd: ['nikoniko'], ferrisFun: ['uttori', 'nikoniko'],
+  ferrisInvite: ['ureshii'], ferrisReady: ['tere'], ferrisUp: ['uttori'], ferrisSea: ['odoroki', 'uttori'], ferrisTop: ['odoroki'], ferrisDown: ['zannen'], ferrisEnd: ['nikoniko'], ferrisAsk: ['nikoniko'], ferrisWhat: ['nikoniko'], ferrisFun: ['uttori', 'nikoniko'],
   carouselInvite: ['ureshii'], carouselReady: ['nikoniko'], carouselStart: ['ooyorokobi'], carouselFun: ['ureshii', 'uttori'],
   burankoInvite: ['ureshii'], burankoSync: ['ureshii'], burankoHigh: ['ooyorokobi'], burankoPump: ['punpun', 'nikoniko'], seesawInvite: ['ureshii'], seesawUp: ['ooyorokobi'], seesawHigh: ['ooyorokobi'], seesawKick: ['punpun'],
   cruiseInvite: ['ureshii'], cruiseLighthouse: ['odoroki'], cruiseIsland: ['odoroki'], cruiseFun: ['uttori', 'nikoniko'], cruiseBack: ['zannen'], cruiseEnd: ['ureshii'], cruiseTurn: ['kyaa'], cruiseDolphin: ['odoroki'], cruiseDolphinJump: ['odoroki'], cruiseBump: ['itai'], flyingFish: ['odoroki'],

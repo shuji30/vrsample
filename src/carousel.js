@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic, mergeShadows } from './merge.js';
 import { addBulbGlow, addLightPool } from './nightglow.js';
 import { createHorseModel, poseHorse } from './horse.js';
 import { audioContext, bus } from './mixer.js';
@@ -161,6 +162,8 @@ export function createCarousel() {
   // 紅白の縞の屋根：12 枚の三角を交互の色で
   const roofH = 1.3;
   const segs = 12;
+  // 乗って見上げたときに空が透けないよう、裏からも見える面にする（影は表だけのときと同じ形で落とす）
+  const roofMats = [cream, red].map((m) => Object.assign(m.clone(), { side: THREE.DoubleSide, shadowSide: THREE.BackSide }));
   for (let i = 0; i < segs; i++) {
     const a0 = (i / segs) * Math.PI * 2;
     const a1 = ((i + 1) / segs) * Math.PI * 2;
@@ -172,7 +175,7 @@ export function createCarousel() {
       Math.cos(a0) * r, 0, Math.sin(a0) * r,
     ], 3));
     geo.computeVertexNormals();
-    const tri = shade(new THREE.Mesh(geo, i % 2 ? red : cream));
+    const tri = shade(new THREE.Mesh(geo, roofMats[i % 2]));
     tri.position.y = roofY;
     rotor.add(tri);
   }
@@ -325,10 +328,22 @@ export function createCarousel() {
   }
 
   pose(0);
+  /** 描画命令を減らすため、いつも同じ形の部分をまとめる（world.js から。木馬は、首と尾だけが動く。脚は駆ける形で止まっている） */
+  function mergeParts() {
+    const bobs = new Set(horses.map((h) => h.bob));
+    mergeStatic(rotor, { deep: true, cell: Infinity, skip: (o) => bobs.has(o) });
+    mergeShadows(rotor, { skip: (o) => bobs.has(o) });
+    for (const { model } of horses) {
+      const loose = [model.neck, model.tail];
+      mergeStatic(model.pivot, { deep: true, cell: Infinity, skip: (o) => loose.includes(o) });
+      mergeStatic(model.neck, { deep: true, cell: Infinity });
+    }
+  }
   const tmp = new THREE.Vector3();
   const eyeOffset = new THREE.Vector3(0, 0.3 + 1.52 * 0.62 + 0.78, -HORSE_BACK - 0.05);
   return {
     group,
+    mergeParts,
     /** 夜の濃さ（0..1）。電球を灯し、光ぼけと光だまりを出す */
     setNight(level) {
       if (level === night) return;

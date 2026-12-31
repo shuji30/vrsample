@@ -1948,7 +1948,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   /**
    * side：片側へ傾ける（+ で左）。
    * reach のあいだ、置く手が目標の高さまで届いていなければ、届くまで少しずつ前へかがむ（reachMore）。
-   * reach が 'shoulders' なら、背すじは伸ばしたまま、届くまで両肩を落とす（drop）
+   * reach が 'shoulders' なら、背すじは伸ばしたまま、両肩を少しだけ落とす（drop）。まだ足りなければ、手のひらの付け根を浮かせて、
+   * 指のほうで支える（palmLift）。肩だけで届かせると、24 度も下がって、なで肩に見えた
    */
   let sideWant = 0;
   let side = 0;
@@ -1956,7 +1957,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let tilt = 0;
   let dropWant = 0;
   let drop = 0;
-  const DROP_MAX = 0.42;
+  const DROP_MAX = 0.09;
+  const PALM_LIFT_MAX = 0.5;
+  let palmLiftWant = 0;
+  let palmLift = 0;       // 指先を下へ向ける量（傾きの正接）
   let reachOn = false;
   let reachMore = 0;
   const _reachP = new THREE.Vector3();
@@ -1972,11 +1976,19 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         if (hands[sd].lap && (hands[sd].aside || lapOf[sd].down)) short = Math.max(short, rawHand(sd).getWorldPosition(_reachP).y - reachGoal[sd]);
       }
       if (byShoulders) {
-        if (short > 0.002) dropWant = Math.min(DROP_MAX, dropWant + Math.min(0.3, short * 8) * dt);
+        if (short > 0.002) {
+          const more = Math.min(0.3, short * 8) * dt;
+          if (dropWant < DROP_MAX) dropWant = Math.min(DROP_MAX, dropWant + more);
+          else palmLiftWant = Math.min(PALM_LIFT_MAX, palmLiftWant + more);
+        }
       } else if (short > 0.006 && Math.abs(lean - leanWant) < 0.04) reachMore = Math.min(reachOn ? 0.3 : 0.2, reachMore + Math.min(0.2, short * 6) * dt);
     }
     if (byShoulders || !(hands.active && (reachOn || onKnees))) reachMore = Math.max(0, reachMore - dt * 0.12);
-    if (!byShoulders) dropWant = Math.max(0, dropWant - dt * 0.2);
+    if (!byShoulders) {
+      dropWant = Math.max(0, dropWant - dt * 0.2);
+      palmLiftWant = Math.max(0, palmLiftWant - dt * 0.4);
+    }
+    palmLift += (palmLiftWant - palmLift) * Math.min(1, dt * 2.4);
     side += (sideWant - side) * Math.min(1, dt * 2.4);
     drop += (dropWant - drop) * Math.min(1, dt * 2.4);
     if (Math.abs(side) > 1e-4) {
@@ -3004,7 +3016,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const wrist = rawHand(side).getWorldPosition(_lapP).y;      // 皮膚と同じ、前のコマで描いた骨
       let low = 0;
       for (const [m, i, press] of handSkin[side]) low = Math.max(low, wrist - m.getVertexPosition(i, _lapE).applyMatrix4(m.matrixWorld).y - press);
-      restWant[side] = clamp(low + 0.002, 0.015, 0.08);
+      restWant[side] = clamp(low + 0.002, 0.015, 0.12);
     }
     restHeight[side] += (restWant[side] - restHeight[side]) * Math.min(1, dt * 5);
     return restHeight[side];
@@ -3031,7 +3043,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 腿の傾き・台につくときの反りは、姿勢が変わる瞬間に手が飛ばないよう、なめらかに混ぜる
       benchK[side] = clamp(benchK[side] + (hands[side].aside ? 1 : -1) * step * 1.6, 0, 1);
       const onBench = smoothstep(0, 1, benchK[side]);
-      lapFingers[side].y += lapOf[side].slope * (1 - onBench) + PALM_PITCH * onBench;
+      lapFingers[side].y += lapOf[side].slope * (1 - onBench) + (PALM_PITCH - palmLift) * onBench;
       lapFingers[side].normalize();
       // target は手のひらの中心
       if (onBench > 0) hands[side].target.y += onBench * (wristAboveBench(side, step) + 0.07 * lapFingers[side].y);
@@ -3210,7 +3222,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     /** ボールを見ていないときは、相手（camera）の顔を見る */
     /** 相手の顔を見る。steady なら見つめ続ける（キャッチボール）。でなければ、ときどき目を合わせる */
     setAttend(value, { steady: keep = false } = {}) { attend = Boolean(value); steady = Boolean(keep); },
-    /** 座ったまま上半身を動かす。twist：左へひねる角度、lean：前へかがむ角度、side：左へ傾ける角度（rad）、tilt：首をかしげる角度（+ で左）、reach：置く手が届くまで前へかがむか（'shoulders' なら、かがまずに肩を落とす）、look：胸から見て眺める向き { yaw, pitch }（null でふだんどおり） */
+    /** 座ったまま上半身を動かす。twist：左へひねる角度、lean：前へかがむ角度、side：左へ傾ける角度（rad）、tilt：首をかしげる角度（+ で左）、reach：置く手が届くまで前へかがむか（'shoulders' なら、かがまずに、肩を少し落として手のひらの付け根を浮かせる）、look：胸から見て眺める向き { yaw, pitch }（null でふだんどおり） */
     setTorso({ twist: t = 0, lean: l = 0, side: sd = 0, tilt: tl = 0, reach = false, look = null } = {}) { twistWant = t; leanWant = l; sideWant = sd; tiltWant = tl; reachOn = reach; lookHold = look; },
     /** 髪に当たる風 { gust, breeze, dir }（hairwind.js）。省くと止む */
     setHairWind(wind) { hairWind?.set(wind); },

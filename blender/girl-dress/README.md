@@ -18,8 +18,17 @@
    python -I blender/common/add_tongue.py smooth.vrm tongue.vrm
    python -I blender/girl-dress/scripts/pack_vrm.py tongue.vrm packed.vrm "Girl (dress)" .012 .007 .10 .07 .06 7.5
    python -I blender/girl-dress/scripts/skirt_bones.py packed.vrm blender/girl-dress/export/girl-dress-before-hairsway.vrm
-   python -I blender/common/hair_sway.py blender/girl-dress/export/girl-dress-before-hairsway.vrm models/girl-dress.vrm X_Hair X_Body,X_Dress,X_Bodice,X_Wrap 1.44 1.13
+   python -I blender/common/hair_sway.py blender/girl-dress/export/girl-dress-before-hairsway.vrm hairsway.vrm X_Hair X_Body,X_Dress,X_Bodice,X_Wrap 1.44 1.13
+   python -I blender/common/close_mouth.py hairsway.vrm blender/girl-dress/export/girl-dress-before-light.vrm      # 無表情のとき、唇のあいだが 0.7mm 開いていたのを閉じる
    ```
+5. 素材をまとめ、三角形を減らして `models/` へ置く（19MB → 10.4MB、三角形 18.4 万 → 7.2 万、素材 21 → 6）。レースの袖は、透ける見た目を保つため、まとめずに残す。
+   ```
+   blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-dress/export/girl-dress-before-light.vrm merged.vrm
+   node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=4500 face=12000 face-normal=1.5      # face-normal が小さいと、目頭と鼻の横の陰影が乱れる
+   python -I blender/common/slim_vrm.py simp.vrm models/girl-dress.vrm
+   ```
+
+`models/girl-dress.vrm` は軽くした後の物なので、直接は直さない。直すときは控え（`export/girl-dress-before-light.vrm`。`export/` はコミットに入らない）に掛けてから、手順 5 をやり直す。
 
 髪は服の面に沿わせて置くので、服を変えたら頭も流し直す。
 
@@ -49,4 +58,4 @@
 
 ## 残っている課題
 
-三角形が約 18.5 万、19.7MB で、検査の目安（5 万・15MB）を超えている。
+三角形は 7.2 万・素材は 6 で、目安（5 万・5）を少し超えている。これより減らすと髪と顔が崩れるので、手前で止めた。軽くした後の見え方は、VR では未確認。

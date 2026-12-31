@@ -6,19 +6,20 @@ import fs from 'node:fs';
 import { MeshoptSimplifier as S } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 /** 部分ごとの三角形の数 */
-const KEEP = { face: 10000, lips: 1824, hand: 4500, foot: 3500, body: 4800, eye: 1120, parts: 2816, blend: 800, outfit: 6300, hair: 25000, root: 1100, stocking: 3500, skirt: 3500, lace: 4500 };
+const KEEP = { face: 10000, lips: 1824, hand: 4500, foot: 3500, body: 4800, eye: 1120, parts: 2816, blend: 800, outfit: 6300, hair: 25000, root: 1100, stocking: 3500, skirt: 3500, lace: 4500, satin: 7000, shorts: 900, sleeve: 2600 };
 /** 素材の名前で見分ける部分（light_merge.py が、まとめる前の名前と三角形の数を残している）。ほかは骨と画像の場所で見分ける */
-const BY_NAME = { X_Lips: 'lips', X_Stocking: 'stocking', X_GreySatin: 'skirt', X_BlouseLace: 'lace' };
+const BY_NAME = { X_Lips: 'lips', X_Stocking: 'stocking', X_GreySatin: 'skirt', X_BlouseLace: 'lace', X_Satin: 'satin', X_ShortsPurple: 'shorts', X_Lace: 'sleeve' };
+/** 陰影の重み。小さいと、小鼻の横・口角や、後頭部の髪の陰影が乱れる。face-normal=1.5 のように変えられる */
+const NORMAL = { face: 0.5, hair: 0.3 };
 const [src, dst, ...rest] = process.argv.slice(2);
 for (const a of rest) {
   const [k, v] = a.split('=');
+  if (k === 'face-normal') { NORMAL.face = Number(v); continue; }
   if (!(k in KEEP)) throw new Error(`知らない部分 ${k}`);
   KEEP[k] = Number(v);
 }
 const MORPHS = ['exp-aa', 'exp-ou', 'exp-happy', 'exp-surprised', 'exp-blink', 'exp-angry', 'exp-sad'];
 
-/** 陰影の重み。小さいと、小鼻の横・口角や、後頭部の髪の陰影が乱れる */
-const NORMAL = { face: 0.5, hair: 0.3 };
 /** 画像のずれの重み。小さいと、ほくろが伸びたり、髪の模様が変わったりする */
 const UV = { face: 2, hair: 0.3 };
 await S.ready;

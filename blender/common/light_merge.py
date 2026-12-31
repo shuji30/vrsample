@@ -4,6 +4,7 @@
 #   ・画像を縮めずに 1 枚に並べ直す。色だけの素材は、小さな色見本にする
 #   ・表情のある物は X_Body に、動かない服と小物は X_Outfit に、髪は X_Hair にまとめる
 #   ・素材は 5 つ：X_Skin（肌・顔・唇）、X_Eye、X_Outfit（服・靴・口の中・まつ毛）、X_Hair_M、X_Blend（眉・二重の線・生え際）
+#     透けるレースの袖がある子は、X_Lace を足して 6 つ（細かい柄を何度もくり返して貼るので、並べずに元の画像のまま使う。描く回数は、まとめても同じ）
 import sys, os, json, struct, tempfile
 import numpy as np, bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -13,12 +14,13 @@ SKIN = ["X_Skin", "X_Face", "X_Lips"]        # 前の 2 つは画像を持つ。
 EYE = "X_Eye"
 HAIR_NAMES = ["X_Hair_M", "X_HairSheet"]     # 髪の素材の名前は子によって違う。書き出すときは X_Hair_M にそろえる
 ROOTS = ["HairRoot", "X_HairBase"]           # 髪の生え際・地（半透明）
+SHEER = ["X_Lace"]                           # 透ける布。まとめずに残す
 PAD = 32                                     # 並べた画像のあいだの余白（縮小表示でにじまないように、縁の色で埋める）
 SW = 64                                      # 色見本の大きさ
 
 src, dst = sys.argv[sys.argv.index("--")+1:][:2]
 J, B, size = load(src); M = J["materials"]; mid = {m["name"]: i for i, m in enumerate(M)}; tmp = tempfile.mkdtemp()
-HAIR = next(m for m in HAIR_NAMES if m in mid); ROOTS = [m for m in ROOTS if m in mid]; BLEND = ROOTS+["X_Brows_M", "LidCrease"]
+HAIR = next(m for m in HAIR_NAMES if m in mid); ROOTS = [m for m in ROOTS if m in mid]; SHEER = [m for m in SHEER if m in mid]; BLEND = ROOTS+["X_Brows_M", "LidCrease"]
 pbr = lambda m: M[mid[m]].get("pbrMetallicRoughness", {})
 rough = lambda m: pbr(m).get("roughnessFactor", 1)
 srgb = lambda c: np.where(np.asarray(c) <= .0031308, np.asarray(c)*12.92, 1.055*np.maximum(np.asarray(c), 1e-9)**(1/2.4)-.055)
@@ -49,7 +51,7 @@ def tex_of(m, key):
 
 
 used = {M[p["material"]]["name"] for m in J["meshes"] for p in m["primitives"]}
-SOLID = [m for m in mid if m in used and m not in SKIN+BLEND+[EYE, HAIR]]
+SOLID = [m for m in mid if m in used and m not in SKIN+BLEND+SHEER+[EYE, HAIR]]
 place = {}                                   # 素材 → UV の (x0, y0, 幅, 高さ)。並べた画像の 0〜1
 rect = lambda x, y, w, h, W, H: (x/W, y/H, w/W, h/H)
 
@@ -95,10 +97,10 @@ def sample(a, x, y):
 
 
 # --- 肌：体と顔を横に並べる（色・凹凸・つや） ---
-# 唇だけの色の画像がある子は、唇の所を切り出して体の下に置く（顔の画像へ写すと、唇の縁がぎざぎざになり、合わせ目に白い線が出る）
+# 唇だけの色（画像か、色の値）がある子は、唇の所を切り出して体の下に置く（顔の画像へ写すと、唇の縁がぎざぎざになり、合わせ目に白い線が出る）
 src_of = lambda m: J["textures"][tex_of(m, "baseColorTexture")]["source"]
 LIP = None
-if tex_of("X_Lips", "baseColorTexture") is not None and src_of("X_Lips") != src_of("X_Face"):
+if tex_of("X_Lips", "baseColorTexture") is None or src_of("X_Lips") != src_of("X_Face"):
     u = np.concatenate([tris(p)[0] for p in prims("X_Lips")]); LIP = np.concatenate([np.floor(u.min(0)*256)-1, np.ceil(u.max(0)*256)+1])/256      # 1/256 きざみ：大きさの違う画像でも、同じ場所に置ける
 out = {}
 for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("metallicRoughnessTexture", "skin_r")):
@@ -109,6 +111,7 @@ for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("m
         for x, y in lips(s) if LIP is None else (): at[y+PAD, x+s+3*PAD, 1] = rough("X_Lips")
     if LIP is not None:
         Y, X = np.mgrid[ly:round(LIP[3]*s), lx:round(LIP[2]*s)]; c = sample(image(tex_of("X_Lips", key)) if tex_of("X_Lips", key) is not None else b, (X.ravel()+.5)/s, (Y.ravel()+.5)/s).reshape(*X.shape, 4)
+        if key == "baseColorTexture" and tex_of("X_Lips", key) is None: c[..., :3] = srgb(pbr("X_Lips")["baseColorFactor"][:3])
         if key == "metallicRoughnessTexture": c[..., 1] = rough("X_Lips")
         put(at, c, PAD, s+3*PAD)
     out[name] = save(at, name, "jpg"); r0, r1 = rect(PAD, PAD, s, s, W, H), rect(s+3*PAD, PAD, s, s, W, H)
@@ -118,14 +121,15 @@ for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("m
 
 # --- 服と小物：画像のある物を並べ、残りは色見本 ---
 pics = sorted(((m, tile(m)) for m in SOLID if tex_of(m, "baseColorTexture") is not None), key=lambda x: -x[1].shape[0]); plain = [m for m in SOLID if tex_of(m, "baseColorTexture") is None]
-bigw = pics[0][1].shape[1]; big = pics[0][1].shape[0]; side = max([p[1].shape[1] for p in pics[1:]]+[4*(SW+2*PAD)-2*PAD]); W, H = bigw+side+4*PAD, big+2*PAD; W += -W % 8; H += -H % 8
+bigw, big = (pics[0][1].shape[1], pics[0][1].shape[0]) if pics else (-2*PAD, -(-len(plain)//4)*(SW+2*PAD)-2*PAD)      # 画像のある服が無ければ、色見本だけを並べる
+side = max([p[1].shape[1] for p in pics[1:]]+[4*(SW+2*PAD)-2*PAD]); W, H = bigw+side+4*PAD, big+2*PAD; W += -W % 8; H += -H % 8
 at = np.ones((H, W, 4), np.float32); mr = np.ones((H//8, W//8, 4), np.float32); mr[..., 2] = 0; x, y = PAD, PAD; spots = []
 for i, (m, a) in enumerate(pics):
     spots.append((m, a, *((PAD, PAD) if i == 0 else (bigw+3*PAD, y)))); y += a.shape[0]+2*PAD if i else 0
 for i, m in enumerate(plain):
     c = np.ones((SW, SW, 4), np.float32); f = pbr(m).get("baseColorFactor", [1, 1, 1, 1]); c[..., :3] = srgb(f[:3]); spots.append((m, c, bigw+3*PAD+(i % 4)*(SW+2*PAD), y+(i//4)*(SW+2*PAD)))
 for m, a, x, y in spots:
-    h, w = a.shape[:2]; assert y+h+PAD <= H and x+w+PAD <= W, "並べきれない"; put(at, a, x, y); mr[(y-PAD)//8:(y+h+PAD)//8, (x-PAD)//8:(x+w+PAD)//8, 1] = rough(m); place[m] = rect(x, y, w, h, W, H)
+    h, w = a.shape[:2]; assert y+h+PAD <= H and x+w+PAD <= W, "並べきれない"; put(at, a, x, y); mr[(y-PAD)//8:(y+h+PAD)//8, (x-PAD)//8:(x+w+PAD)//8, 1:3] = rough(m), pbr(m).get("metallicFactor", 1); place[m] = rect(x, y, w, h, W, H)
 out["outfit"] = save(at, "outfit", "jpg"); out["outfit_r"] = save(mr, "outfit_r", "png")
 
 # --- 半透明の物：縦に並べる。横にくり返す画像は、くり返しぶん並べて 1 枚にする ---
@@ -165,7 +169,7 @@ for ni, n in enumerate(J["nodes"]):
         a = p["attributes"]; name = M[p["material"]]["name"]; I = read(J, B, p["indices"]).reshape(-1, 3).astype(np.int64); P = read(J, B, a["POSITION"])
         T = P[I]; I = I[np.linalg.norm(np.cross(T[:, 1]-T[:, 0], T[:, 2]-T[:, 0]), axis=1) > 1e-13]      # つぶれた三角形は捨てる
         if not len(I): print("描かれていない物を捨てる", name); continue
-        mat = "X_Skin" if name in SKIN else name if name in (EYE, HAIR) else "X_Blend" if name in BLEND else "X_Outfit"; tn_ = p.get("targets") and tn
+        mat = "X_Skin" if name in SKIN else name if name in [EYE, HAIR]+SHEER else "X_Blend" if name in BLEND else "X_Outfit"; tn_ = p.get("targets") and tn
         mesh = "X_Hair" if name in [HAIR]+ROOTS else "X_Body" if tn_ else "X_Outfit"
         uv = read(J, B, a["TEXCOORD_0"]).astype(np.float64) if "TEXCOORD_0" in a else np.full((len(P), 2), .5)
         if name in SOLID and tex_of(name, "baseColorTexture") is None: uv[:] = .5
@@ -203,9 +207,10 @@ def old(name):
 scale = [M[mid[m]]["normalTexture"].get("scale", 1) for m in SKIN[:2]]; assert scale[0] == scale[1], scale
 mats = {"X_Skin": {"name": "X_Skin", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": T["skin"]}, "metallicRoughnessTexture": {"index": T["skin_r"]}, "metallicFactor": 0, "roughnessFactor": 1}, "normalTexture": {"index": T["skin_n"], "scale": scale[0]}},
         EYE: old(EYE),
-        "X_Outfit": {"name": "X_Outfit", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": T["outfit"]}, "metallicRoughnessTexture": {"index": T["outfit_r"]}, "metallicFactor": 0, "roughnessFactor": 1}},
+        "X_Outfit": {"name": "X_Outfit", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": T["outfit"]}, "metallicRoughnessTexture": {"index": T["outfit_r"]}, "metallicFactor": 1 if mr[..., 2].max() > 0 else 0, "roughnessFactor": 1}},
         HAIR: {**old(HAIR), "name": "X_Hair_M"},
-        "X_Blend": {"name": "X_Blend", "doubleSided": True, "alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": T["blend"]}, "metallicFactor": 0, "roughnessFactor": .8}}}
+        "X_Blend": {"name": "X_Blend", "doubleSided": True, "alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": T["blend"]}, "metallicFactor": 0, "roughnessFactor": .8}},
+        **{m: old(m) for m in SHEER}}
 order = list(mats); meshes = {}
 for (mesh, mat), gs in sorted(group.items(), key=lambda x: order.index(x[0][1])):
     off = np.cumsum([0]+[len(g["P"]) for g in gs]); cat = lambda k: np.concatenate([g[k] for g in gs]); n = off[-1]

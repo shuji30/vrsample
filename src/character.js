@@ -587,6 +587,8 @@ function addRimLight(root, uniform) {
           .replace('#include <opaque_fragment>', `{
             float rimF = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
             rimF = rimF * rimF * rimF;
+            // 裏から見えている面（顔の横の、髪の内側など）は縁ではない。光らせると、髪が白く抜けて見える
+            if ( ! gl_FrontFacing ) rimF *= 0.2;
             // 黒い布でも縁が見えるよう、素の色に下駄をはかせる
             outgoingLight += uGirlRim * rimF * ( 0.35 + 0.65 * diffuseColor.rgb );
           }

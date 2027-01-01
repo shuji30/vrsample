@@ -1014,7 +1014,7 @@ TURBO KART VR と同じものをそのまま使えます（`ws://127.0.0.1:18765
 
 女の子の見た目は、説明画面（I キー）の「女の子の見た目」で 7 つから選べます（`src/girlchoice.js`）。
 `models/girl-swim.vrm`（水着コーデ）と `models/girl-street.vrm`（ストリートコーデ）は、Blender で作った自前の
-モデルです（VRM 1.0・水着 8MB・ストリート 11MB ほど。元データと作り方は vrgame2 の `blender/girl/`。実写寄りの仕上げは `blender/common/real_vrm.py`）。
+モデルです（VRM 1.0・水着 6MB・ストリート 10MB ほど。元データと作り方は vrgame2 の `blender/girl/`。実写寄りの仕上げは `blender/common/real_vrm.py`）。
 `models/girl-onepiece.vrm`（花柄ワンピース。既定。黒地に花柄のジャカードのワンピース、薄い前髪のゆるふわセミロングボブ）も
 Blender で作った自前のモデルです（VRM 1.0・10MB ほど。元データと作り方は `blender/girl-onepiece/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。
 `models/girl-onepiece2.vrm`（白ワンピース。白いレースのワンピース、頭頂からふくらみ、横が後ろへ流れる 80 年代風のレイヤーの髪）は、花柄ワンピースを写して作った 5 人目です（VRM 1.0・11MB ほど。元データと作り方は `blender/girl-onepiece2/`、実写寄りの仕上げは `blender/common/real_vrm.py`）。

@@ -46,6 +46,7 @@
 | 鼻・唇の形 | `mouth()`。口紅の色は `makeup()` |
 | 骨格（肩幅・なで肩・腕・ウエスト・脚の細さ） | `pack_vrm.py` の `SHOULDER`・`DROP`・`ARM`・`WAIST`・`LEG`。Blender は要らず、4 の手順だけ流し直す |
 | 歩くときのスカート | `skirt_bones.py` の `TOP`・`BOTTOM`・`OWN`。骨を回すのは `src/character.js` の `followHem()` |
+| スカートの裾の揺れ | `blender/common/skirt_sway.py`（値は `blender/common/README-real.md`。足す前の控えは `export/girl-dress-before-skirtsway.vrm`） |
 | 座る・馬に乗るときの裾 | `src/character.js` の `HEM_DROP`（下ろす量）、`HEM_SLIDE`（膝のほうへ送る量） |
 | 胸元の髪の揺れ | `blender/common/hair_sway.py` の `STIFF`・`DRAG`・`GRAV`（長い髪の値は `if LONG:` の中）。胸の骨に付けると、顔を回しても髪が服に貼りつく |
 | 頭の大きさ | `pack_vrm.py` に渡す最後の数字（頭身） |

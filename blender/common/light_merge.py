@@ -12,14 +12,16 @@ from slim_vrm import load, read
 
 SKIN = ["X_Skin", "X_Face", "X_Lips"]        # 前の 2 つは画像を持つ。唇は顔と同じ貼り方で、つや（子によっては色の画像も）だけ違う
 EYE = "X_Eye"
-HAIR_NAMES = ["X_Hair_M", "X_HairSheet"]     # 髪の素材の名前は子によって違う。書き出すときは X_Hair_M にそろえる
+HAIR_NAMES = ["X_Hair_M", "X_HairSheet", "HairStrand", "X_HairWavy_M"]     # 髪の素材の名前は子によって違う。書き出すときは X_Hair_M にそろえる
 ROOTS = ["HairRoot", "X_HairBase"]           # 髪の生え際・地（半透明）
-SHEER = ["X_Lace"]                           # 透ける布。まとめずに残す
+SHEER = ["X_Lace", "X_HairPony_M"]           # 透ける布と、何度もくり返して貼る髪の土台。まとめずに残す
 PAD = 32                                     # 並べた画像のあいだの余白（縮小表示でにじまないように、縁の色で埋める）
 SW = 64                                      # 色見本の大きさ
 
 src, dst = sys.argv[sys.argv.index("--")+1:][:2]
-J, B, size = load(src); M = J["materials"]; mid = {m["name"]: i for i, m in enumerate(M)}; tmp = tempfile.mkdtemp()
+J, B, size = load(src); M = J["materials"]
+for m in M: m["name"] = {"X_Lip": "X_Lips"}.get(m["name"], m["name"])
+mid = {m["name"]: i for i, m in enumerate(M)}; tmp = tempfile.mkdtemp()
 HAIR = next(m for m in HAIR_NAMES if m in mid); ROOTS = [m for m in ROOTS if m in mid]; SHEER = [m for m in SHEER if m in mid]; BLEND = ROOTS+[m for m in ("X_Brows_M", "LidCrease") if m in mid]
 pbr = lambda m: M[mid[m]].get("pbrMetallicRoughness", {})
 rough = lambda m: pbr(m).get("roughnessFactor", 1)
@@ -100,10 +102,17 @@ def sample(a, x, y):
 # 唇だけの色（画像か、色の値）がある子は、唇の所を切り出して体の下に置く（顔の画像へ写すと、唇の縁がぎざぎざになり、合わせ目に白い線が出る）
 src_of = lambda m: J["textures"][tex_of(m, "baseColorTexture")]["source"]
 LIP = None
-if tex_of("X_Lips", "baseColorTexture") is None or src_of("X_Lips") != src_of("X_Face"):
+if "X_Face" in mid and (tex_of("X_Lips", "baseColorTexture") is None or src_of("X_Lips") != src_of("X_Face")):
     u = np.concatenate([tris(p)[0] for p in prims("X_Lips")]); LIP = np.concatenate([np.floor(u.min(0)*256)-1, np.ceil(u.max(0)*256)+1])/256      # 1/256 きざみ：大きさの違う画像でも、同じ場所に置ける
 out = {}
-for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("metallicRoughnessTexture", "skin_r")):
+ONE = "X_Face" not in mid                    # 体と顔が 1 枚の画像の子（水着・ストリート）：その下に、唇だけの絵を 1/4 の大きさで置く
+for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("metallicRoughnessTexture", "skin_r")) if ONE else ():
+    a = image(tex_of("X_Skin", key)); s = a.shape[0]; assert a.shape == (s, s, 4); P0, PAD = PAD, PAD*s//2048; n = s//4; W, H = s+2*PAD, s+n+4*PAD; Y, X = np.mgrid[:n, :n]; c = np.ones((n, n, 4), np.float32)
+    if key == "baseColorTexture": c = sample(image(tex_of("X_Lips", key)), (X.ravel()+.5)/n, (Y.ravel()+.5)/n).reshape(n, n, 4)
+    elif key == "normalTexture": c[..., :2] = .5
+    else: c[..., 1] = rough("X_Lips")
+    at = np.ones((H, W, 4), np.float32); put(at, a, PAD, PAD); put(at, c, PAD, s+3*PAD); out[name] = save(at, name, "jpg"); place["X_Skin"], place["X_Lips"] = rect(PAD, PAD, s, s, W, H), rect(PAD, s+3*PAD, n, n, W, H); PAD = P0
+for key, name in (("baseColorTexture", "skin"), ("normalTexture", "skin_n"), ("metallicRoughnessTexture", "skin_r")) if not ONE else ():
     a, b = (image(tex_of(m, key)) for m in SKIN[:2]); s = a.shape[0]; assert a.shape == b.shape == (s, s, 4); q = PAD*s//2048 or 1; P0, PAD = PAD, q
     W, H = 2*s+4*PAD, s+2*PAD; lx, ly = (0, 0) if LIP is None else (round(LIP[0]*s), round(LIP[1]*s)); H += 0 if LIP is None else round(LIP[3]*s)-ly+2*PAD
     at = np.ones((H, W, 4), np.float32); put(at, a, PAD, PAD); put(at, b, s+3*PAD, PAD)
@@ -131,8 +140,8 @@ at = np.ones((H, W, 4), np.float32); mr = np.ones((H//8, W//8, 4), np.float32); 
 for i, (m, a) in enumerate(pics):
     spots.append((m, a, *((PAD, PAD) if i == 0 else slot(i-1) if grid else (bigw+3*PAD, y)))); y += a.shape[0]+2*PAD if i else 0
 sx, sy = slot(len(pics)-1) if grid else (bigw+3*PAD, y)
-for i, m in enumerate(plain):
-    c = np.ones((SW, SW, 4), np.float32); f = pbr(m).get("baseColorFactor", [1, 1, 1, 1]); c[..., :3] = srgb(f[:3]); spots.append((m, c, sx+(i % 4)*(SW+2*PAD), sy+(i//4)*(SW+2*PAD)))
+for i, m in enumerate(plain):                # 起毛のつや（sheen）は、まとめると消える。そのぶん色を少し明るくする
+    c = np.ones((SW, SW, 4), np.float32); f = pbr(m).get("baseColorFactor", [1, 1, 1, 1]); c[..., :3] = srgb(np.array(f[:3])+(.03 if ONE and "KHR_materials_sheen" in M[mid[m]].get("extensions", {}) else 0)); spots.append((m, c, sx+(i % 4)*(SW+2*PAD), sy+(i//4)*(SW+2*PAD)))
 for m, a, x, y in spots:
     h, w = a.shape[:2]; assert y+h+PAD <= H and x+w+PAD <= W, "並べきれない"; put(at, a, x, y); mr[(y-PAD)//8:(y+h+PAD)//8, (x-PAD)//8:(x+w+PAD)//8, 1:3] = rough(m), pbr(m).get("metallicFactor", 1); place[m] = rect(x, y, w, h, W, H)
 out["outfit"] = save(at, "outfit", "jpg"); out["outfit_r"] = save(mr, "outfit_r", "png")
@@ -158,9 +167,9 @@ for k in J["skins"]:
 
 def weld(g):
     """まったく同じ頂点を 1 つにする（ばらばらのままだと、2 段目で間引けない）。どの三角形も使わない頂点も捨てる"""
-    n = len(g["P"]); k = np.concatenate([np.round(g["P"]*1e6), np.round(g["N"]*200), np.round(g["U"]*2e5), g["J"], np.round(g["W"]*1e4)]+[np.round(a*1e6) for a, _ in g["T"].values()], 1).astype(np.int64)
+    n = len(g["P"]); k = np.concatenate([np.round(g["P"]*1e6), np.round(g["N"]*200), np.round(g["U"]*2e5), g["J"], np.round(g["W"]*1e4)]+([np.round(g["C"]*500)] if "C" in g else [])+[np.round(a*1e6) for a, _ in g["T"].values()], 1).astype(np.int64)
     use = np.unique(g["I"]); _, first, inv = np.unique(k[use], axis=0, return_index=True, return_inverse=True); to = np.zeros(n, np.int64); to[use] = inv.ravel(); s = use[first]
-    for q in "PNUJW": g[q] = g[q][s]
+    for q in "PNUJWC": g.update({q: g[q][s]} if q in g else {})
     g["T"] = {q: (a[s], b[s]) for q, (a, b) in g["T"].items()}; g["I"] = to[g["I"]]; print("頂点", g["name"], n, "->", len(s))
 
 
@@ -175,7 +184,7 @@ for ni, n in enumerate(J["nodes"]):
         T = P[I]; I = I[np.linalg.norm(np.cross(T[:, 1]-T[:, 0], T[:, 2]-T[:, 0]), axis=1) > 1e-13]      # つぶれた三角形は捨てる
         if not len(I): print("描かれていない物を捨てる", name); continue
         mat = "X_Skin" if name in SKIN else name if name in [EYE, HAIR]+SHEER else "X_Blend" if name in BLEND else "X_Outfit"; tn_ = p.get("targets") and tn
-        mesh = "X_Hair" if name in [HAIR]+ROOTS else "X_Body" if tn_ else "X_Outfit"
+        mesh = "X_Hair" if name in [HAIR, "X_HairPony_M"]+ROOTS else "X_Body" if tn_ else "X_Outfit"
         uv = read(J, B, a["TEXCOORD_0"]).astype(np.float64) if "TEXCOORD_0" in a else np.full((len(P), 2), .5)
         if name in SOLID and tex_of(name, "baseColorTexture") is None: uv[:] = .5
         pick = np.arange(len(P))
@@ -184,6 +193,7 @@ for ni, n in enumerate(J["nodes"]):
         w = read(J, B, a["WEIGHTS_0"]).astype(np.float64); w = w/w.sum(1, keepdims=True)
         g = {"P": P, "N": read(J, B, a["NORMAL"]), "U": uv.astype(np.float32), "J": remap[n["skin"]][read(J, B, a["JOINTS_0"]).astype(int)], "W": w.astype(np.float32), "I": I, "T": {}, "name": name}
         for t, k in zip(p.get("targets", []), tn or []): g["T"][k] = (read(J, B, t["POSITION"]), read(J, B, t["NORMAL"]) if "NORMAL" in t else np.zeros_like(P))
+        if "COLOR_0" in a and mat in [HAIR, "X_HairPony_M"]: g["C"] = read(J, B, a["COLOR_0"]).astype(np.float32)[pick]      # 毛束ごとの明るさ
         for k in "PNJW": g[k] = g[k][pick]
         g["T"] = {k: (a[pick], b[pick]) for k, (a, b) in g["T"].items()}; weld(g)
         group.setdefault((mesh, mat), []).append(g); node_of.setdefault(mesh, []).append(ni)
@@ -209,18 +219,22 @@ def old(name):
         for k, v in d.items():
             if k.endswith("Texture"): v["index"] = keep(v["index"])
     return m
-scale = [M[mid[m]]["normalTexture"].get("scale", 1) for m in SKIN[:2]]; assert scale[0] == scale[1], scale
+scale = [M[mid[m]]["normalTexture"].get("scale", 1) for m in SKIN[:1 if ONE else 2]]; assert scale[0] == scale[-1], scale
 mats = {"X_Skin": {"name": "X_Skin", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": T["skin"]}, "metallicRoughnessTexture": {"index": T["skin_r"]}, "metallicFactor": 0, "roughnessFactor": 1}, "normalTexture": {"index": T["skin_n"], "scale": scale[0]}},
         EYE: old(EYE),
         "X_Outfit": {"name": "X_Outfit", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": T["outfit"]}, "metallicRoughnessTexture": {"index": T["outfit_r"]}, "metallicFactor": 1 if mr[..., 2].max() > 0 else 0, "roughnessFactor": 1}},
         HAIR: {**old(HAIR), "name": "X_Hair_M"},
         "X_Blend": {"name": "X_Blend", "doubleSided": True, "alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorTexture": {"index": T["blend"]}, "metallicFactor": 0, "roughnessFactor": .8}},
         **{m: old(m) for m in SHEER}}
+if "extensions" in M[mid["X_Skin"]]: mats["X_Skin"]["extensions"] = M[mid["X_Skin"]]["extensions"]
+if ONE:                                      # 髪の反射を弱める。強いままだと、斜めから見た内側の髪に空の白が乗る
+    for m in [HAIR]+SHEER: mats[m].setdefault("extensions", {}).setdefault("KHR_materials_specular", {"specularFactor": .3})
 order = list(mats); meshes = {}
 for (mesh, mat), gs in sorted(group.items(), key=lambda x: order.index(x[0][1])):
     off = np.cumsum([0]+[len(g["P"]) for g in gs]); cat = lambda k: np.concatenate([g[k] for g in gs]); n = off[-1]
     p = {"attributes": {"POSITION": add(cat("P").astype(np.float32), "VEC3", 5126, box=True), "NORMAL": add(cat("N").astype(np.float32), "VEC3", 5126), "TEXCOORD_0": add(cat("U"), "VEC2", 5126), "JOINTS_0": add(cat("J"), "VEC4", 5123), "WEIGHTS_0": add(cat("W"), "VEC4", 5126)},
-         "indices": add(np.concatenate([g["I"]+o for g, o in zip(gs, off)]).astype(np.uint32).ravel(), "SCALAR", 5125, 34963), "material": order.index(mat), "extras": {"parts": [[g["name"], len(g["I"])] for g in gs]}}      # 2 段目（light_simplify.mjs）が唇を見分ける
+         "indices": add(np.concatenate([g["I"]+o for g, o in zip(gs, off)]).astype(np.uint32).ravel(), "SCALAR", 5125, 34963), "material": order.index(mat), "extras": {"one": ONE, "parts": [[g["name"], len(g["I"])] for g in gs]}}      # 2 段目（light_simplify.mjs）が唇を見分ける
+    if all("C" in g for g in gs): p["attributes"]["COLOR_0"] = add(cat("C"), f"VEC{gs[0]['C'].shape[1]}", 5126)
     if mesh == "X_Body":
         p["targets"] = []
         for k in names:

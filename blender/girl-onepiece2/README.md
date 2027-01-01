@@ -155,7 +155,7 @@ python -I blender/girl-onepiece2/scripts/adult_face.py blender/girl-onepiece2/ex
 
 ## 化粧と聖子ちゃんカット（2027-01-01）
 
-上の `adult.vrm` に、続けて次を順に掛ける。最後にできる `girl-onepiece2-seiko-light.vrm` を写したものが、いまの `models/girl-onepiece2.vrm`（入れ替える前の控えは `export/girl-onepiece2-game-before-seiko.vrm`）。
+上の `adult.vrm` に、続けて次を順に掛ける。最後にできる `girl-onepiece2-seiko-light.vrm` を 2027-01-01 に `models/girl-onepiece2.vrm` へ写した。そのあとスカートの揺れを足したので、いまのモデルは `girl-onepiece2-seiko.vrm` に `skirt_sway.py` を掛けてから軽くしたもの（値は `blender/common/README-real.md`。足す前の控えは `export/girl-onepiece2-before-skirtsway.vrm`）。聖子ちゃんカットに入れ替える前の控えは `export/girl-onepiece2-game-before-seiko.vrm`。
 
 ```
 blender -b --factory-startup -P blender/girl-onepiece2/scripts/adult_idol.py -- adult.vrm idol.vrm

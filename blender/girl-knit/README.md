@@ -143,3 +143,18 @@ python -I blender/common/slim_vrm.py <途中2.vrm> <出力.vrm>
 - `open_`：口を開けるとあごの横に段ができていた。形ではなく、表情の動く量のほうをならす
 - `uncrease()`：肌の絵に描かれた二重の線は、目を閉じると引き伸ばされてぎざぎざの筋になる。閉じた位置で決まる濃淡で塗り直し、二重は重ねた帯（80 点）だけで表す。帯は閉じた形をなめらかな弧に置き直し、目尻の覆い（155 点）は閉じたとき肌の下へ収める
 - 直す前の控え：`export/girl-knit-before-lidjaw.vrm`
+
+### 首の長さと軽量化（2027-01-01）
+
+首が長く見えたので 4cm 短くし（`shorten_neck.py` の 18 と 22。mm）、そのあと軽くした。元は控え `export/girl-knit-before-neck.vrm`。
+
+```
+python -I blender/common/shorten_neck.py blender/girl-knit/export/girl-knit-before-neck.vrm neck.vrm 18 22
+blender -b --factory-startup -P blender/common/light_unpack.py -- neck.vrm m.vrm a_eyelash=2048x1024 a_hair=2048x512 a_hair_n=2048x512
+node blender/common/light_simplify.mjs m.vrm s.vrm face=12000 face-normal=1.5 hair=25000 eye=4000 body=5350 knitwear=11500 skin-border=1
+python -I blender/common/slim_vrm.py s.vrm <出力.vrm>
+```
+
+- 三角形 9.9 万 → 8.0 万、17.1 → 13.6MB。素材は 10 のままで、描画の時間はほとんど変わらない。
+- `knitwear` をこれより減らすと、襟が角ばる。`skin-border=1` を外すと、襟の上に小さな欠けが出る。
+- 夕方・夜の顔は、室内と庭で読み取れることを確かめた（`?safe` で月を背にしたときだけ暗い）。VR では未確認。

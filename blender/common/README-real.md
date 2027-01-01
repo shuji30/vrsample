@@ -88,3 +88,28 @@ python -I blender/common/close_mouth.py <元.vrm> <出力.vrm>
 
 上下の唇の合わせ目を半分ずつ寄せる。話す・笑う・驚くの口は、寄せたぶんを足し戻すので、開き方は変わらない。
 掛ける前のモデルは `blender/girl-<名前>/export/girl-<名前>-before-shut.vrm`（コミットに入らない）。
+
+## スカートの揺れ（`skirt_sway.py`）と軽量化（2027-01-01）
+
+形や表情を直すときは、軽くする前の控えに掛けてから、揺れ → まとめる → 間引く → 容量を減らす、の順でやり直す。`<控え>` などは `blender/girl-<名前>/export/` の中（コミットに入らない）。
+
+```
+python -I blender/common/skirt_sway.py <控え> sway.vrm <下の表の値>          # 揺れのある子だけ
+blender -b --factory-startup -P blender/common/light_merge.py -- sway.vrm m.vrm
+node blender/common/light_simplify.mjs m.vrm s.vrm <下の表の値>
+python -I blender/common/slim_vrm.py s.vrm <出力.vrm>
+```
+
+| 子 | 控え | `skirt_sway.py` の値 | `light_simplify.mjs` の値 |
+| --- | --- | --- | --- |
+| ストリート | `girl-street-before-light.vrm` | 掛けない | `outfit=11000 parts=4500 face-normal=1.5 hair=30000` |
+| 水着 | `girl-swim-before-light.vrm` | `X_Skirt .92 .78 .28 - - legs` | `outfit=11000 face-normal=1.5 body=4500` |
+| ドレス | `girl-dress-before-light.vrm` | `X_Skirt .98` | `outfit=4500 face=12000 face-normal=1.5` |
+| 白ワンピース | `girl-onepiece2-seiko.vrm` | `X_Skirt 1.0 .80 .28 X_Belt X_Bow` | `outfit=6500 parts=2840 face=12000 face-normal=1.5 hair=25000` |
+
+ニットは肌や髪の材質が細かく分かれていて、まとめると見た目が変わるので、`light_merge.py` の代わりに `light_unpack.py` を使う（`blender/girl-knit/README.md`）。
+
+- `legs`：短いスカート用。左右の腿の骨の先に揺れる骨を足す。裾を 1 つの骨で動かす方式だと、座ったとき布が腿に沈むため。座り姿は元のまま。
+- ストリートとブラウスは、服が脚に密着していて、揺らすと腿にめり込むので掛けない。ニットは元から揺れる骨が 6 本ある。
+- 揺れる骨の名前は `hemSway_*`。`src/character.js` がこの名前で布と見分ける。
+- `skin-border=1`（`light_simplify.mjs`）：服の下で切ってある肌の切り口を動かさない。襟の近くで切ってある子は、付けないと襟の上に欠けが見える。

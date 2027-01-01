@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { lightFoliage } from './foliage.js';
 import { roundedBox, postCap } from './shapes.js';
-import { playMaterials, dressPlay, footing, sandPatch } from './playground.js';
+import { playMaterials, dressPlay, dressModel, footing, sandPatch } from './playground.js';
+import { dressCraft } from './craftmodel.js';
 import { GARAGE, F40_PARK } from './roaddata.js';
 import { ROOM } from './room.js';
 import { createKartCourse } from './karttrack.js';
@@ -779,7 +780,19 @@ function createSlide(tex) {
     group.add(lip);
   }
 
-  return dressPlay(group);
+  dressPlay(group);
+  // 見た目を models/slide.glb（blender/craft/build_slide.py）に入れ替える。読めないときは、上の簡単な形のまま。
+  // mover：公園のほかの物とまとめると、入れ替えたときに隠せない（merge.js）
+  group.userData.mover = true;
+  dressCraft('./models/slide.glb', {
+    shell: [group],
+    parts: { Body: group },
+    make(part) {
+      dressModel(tex, part('Body'), { PaintRed: 0xc4402c, PaintBlue: 0x2f74b8, PaintYellow: 0xdca52a, PaintGreen: 0x3f8455, Steel: 'steel', Concrete: 'concrete' });
+      return null;
+    },
+  });
+  return group;
 }
 
 // --- 小物 -----------------------------------------------------------------

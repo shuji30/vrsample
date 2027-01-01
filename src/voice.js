@@ -774,8 +774,21 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
   let speaking = false;
   let showFor = 0;
   let clock = 0;
+  let spokeAt = -Infinity;    // 最後にしゃべっていた時刻
+  let lineAt = -Infinity;     // いまの台詞を言い始めた時刻
+  /** 言い終わってから、次の台詞までにおく間（秒） */
+  const BREATH = 0.6;
+  /**
+   * しゃべっている最中か、言い終わったばかり。ブラウザの音声合成は、口の動き（見積もり）より声が長いことがあるので、
+   * 実際に鳴っているかも見る（鳴り終わりを知らせない端末があるので、言い始めから 12 秒まで）
+   */
+  function busy() {
+    if (speaking || (engineKind !== 'voicevox' && synth?.speaking && clock - lineAt < 12)) spokeAt = clock;
+    return clock - spokeAt < BREATH;
+  }
   const lastSaid = {};        // 場面ごとに最後にしゃべった時刻
   const lastLine = {};        // 場面ごとに最後の台詞（続けて同じのを選ばない）
+  const usedLines = {};       // 場面ごとに、もう言った台詞（全部言い終わるまで、同じのを選ばない）
   let prevState = '';
   let greetNear = false;
 
@@ -839,7 +852,8 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
    * spoken は声で読むときの数（ポケバイの秒を整数に丸める、釣りの魚は名前だけ、など）。
    * 省けば n と同じ
    * @param {keyof typeof LINES} kind
-   * @param {{ n?: number|string, spoken?: number|string, chance?: number }} [options]
+   * @param {{ n?: number|string, spoken?: number|string, chance?: number, skip?: Set<string> }} [options]
+   *   skip は、もう言った台詞の控え（呼ぶ側が持つ）。入っている台詞は選ばず、言った台詞を足す。残りが無ければ言わない
    */
   function say(kind, opts) {
     // 声は遊びに要らないので、声の中の例外（端末の音声合成・音の再生など）は外へ出さない。
@@ -859,15 +873,26 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     let r = Math.random() * weight.reduce((a, b) => a + b, 0);
     return choices.find((_, i) => (r -= weight[i]) <= 0) ?? choices[choices.length - 1];
   }
-  function sayLine(kind, { n, spoken, chance = 1 } = {}) {
+  function sayLine(kind, { n, spoken, chance = 1, skip = null } = {}) {
     const lines = linesFor(kind);
     if (!lines || Math.random() > chance) return false;
     const wait = COOLDOWN[kind] ?? COOLDOWN.default;
     if (clock - (lastSaid[kind] ?? -Infinity) < wait) return false;
     // ほかの台詞をしゃべっている最中は、大事でない台詞は割り込まない
-    if (speaking && (kind === 'greet' || kind === 'herCatch')) return false;
-    const choices = lines.length > 1 ? lines.filter((l) => l !== lastLine[kind]) : lines;
+    // （chance を 1 より小さくしている台詞は、言わなくてもよいもの。前の台詞を途中で切っていた）
+    if ((chance < 1 || kind === 'greet' || kind === 'herCatch' || kind.startsWith('corgi')) && busy()) return false;
+    const open = skip ? lines.filter((l) => !skip.has(l)) : lines;
+    if (!open.length) return false;
+    const used = usedLines[kind] ??= new Set();
+    let choices = open.filter((l) => !used.has(l));
+    if (!choices.length) {
+      used.clear();
+      choices = open.length > 1 ? open.filter((l) => l !== lastLine[kind]) : open;
+    }
+    lineAt = clock;
     const line = pickBySpirit(choices);
+    used.add(line);
+    skip?.add(line);
     lastLine[kind] = line;
     lastSaid[kind] = clock;
     onLine?.(kind, line);
@@ -911,6 +936,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
 
   function update(dt) {
     clock += dt;
+    if (speaking) spokeAt = clock;
 
     // VOICEVOX の声：声の出る所を女の子の頭に、聞く所をカメラに
     if (clips?.playing) {
@@ -981,6 +1007,8 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     speak,
     update,
     get speaking() { return speaking; },
+    /** しゃべっている最中か、言い終わったばかり（次の台詞は、これが false になるのを待つと、途中で切らない） */
+    get busy() { return busy(); },
     /**
      * 次の声に替えて、ひとこと言う（PC の V キー）。選んだ声は覚えておき、次に開いたときも使う。
      * 替えた声の名前を返す（声が 1 つも無ければ null）

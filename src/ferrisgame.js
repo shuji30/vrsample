@@ -35,6 +35,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
   let timer = 0;
   let onFinish = null;
   let said = {};
+  let chatted = new Set();      // この 1 周で、もう言った雑談（同じことを二度言わない）
   let chatIn = 14;
   const driver = { get state() { return `ferris:${state}`; } };
   const seat = new THREE.Vector3();
@@ -50,6 +51,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     state = 'waitStand';
     unwanted = 0;
     said = {};
+    chatted = new Set();
     askIn = 35;
     ferris.girlComing = true;
   }
@@ -152,7 +154,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
   /** 「どうしたの？」「なあに？」は、1 周にそれぞれ 1 回まで（何度も聞かれると、しつこい）。両方言ったら null */
   const askPose = () => {
     const left = ['ask', 'what'].filter((p) => !said[p]);
-    return left.length && askIn <= 0 ? left[Math.floor(Math.random() * left.length)] : null;
+    return left.length && askIn <= 0 && !voice?.busy ? left[Math.floor(Math.random() * left.length)] : null;
   };
   function nextPose() {
     if (pose === 'window') return askPose() ?? (Math.random() < 0.6 ? 'seat' : 'lap');
@@ -258,7 +260,8 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     body.setHairWind({ gust: gustLeft > 0 ? gustPower * up : 0, breeze: 0.4 + 0.6 * up, dir: -Math.cos(body.yaw ?? ferris.girlYaw()) });
   }
   function sayOnce(key, when) {
-    if (!when || said[key]) return;
+    // 前の台詞の途中なら、言い終わるのを待ってから言う（said を付けないので、次のフレームでまた試す）
+    if (!when || said[key] || voice?.busy) return;
     said[key] = true;
     voice?.say(key);
   }
@@ -288,7 +291,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
         body.setSeat(e, 'upright', { skirt: true });
         body.setFootFloor(ferris.girlFloorY());
         if (k > 0.6) applyPose(dt);
-        if (k >= 1) { state = 'ride'; ferris.girlSeated = true; voice?.say('ferrisReady'); }
+        if (k >= 1) { state = 'ride'; ferris.girlSeated = true; }
         break;
       }
       case 'ride': {
@@ -302,7 +305,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
         if (ferris.phase !== 'riding') { if (poseMix >= 1) setPose('lap'); } else if (poseLeft < 0 && poseMix >= 1) setPose(nextPose());
         applyPose(dt);
         applyWind(dt);
-        if (POSES[pose].say && !asked && poseMix > 0.75) { asked = true; voice?.say(POSES[pose].say); }
+        if (POSES[pose].say && !asked && poseMix > 0.75 && !voice?.busy) { asked = true; voice?.say(POSES[pose].say); }
         const p = ferris.progress;
         // 乗っているあいだはほとんど窓の外を見て、ときどき（20 秒ほどに 1 回）向かいのプレイヤーと目を合わせる
         lookFor -= dt;
@@ -324,13 +327,14 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
         // 「どうしたの？」のあいだは、顔を見つめる
         const gazing = Boolean(POSES[pose].say) && poseMix > 0.2;
         body.setAttend(gazing, { steady: gazing });
+        sayOnce('ferrisReady', ferris.phase !== 'arrived');
         if (ferris.phase === 'riding') {
           sayOnce('ferrisUp', p > 0.08);
           sayOnce('ferrisSea', p > 0.3);
           sayOnce('ferrisTop', p > 0.47);
           sayOnce('ferrisDown', p > 0.75);
           chatIn -= dt;
-          if (chatIn < 0 && p > 0.12 && p < 0.9) { voice?.say('ferrisFun', { chance: 0.6 }); chatIn = 22 + Math.random() * 10; }
+          if (chatIn < 0 && !voice?.busy && p > 0.12 && p < 0.9) { voice?.say('ferrisFun', { chance: 0.6, skip: chatted }); chatIn = 22 + Math.random() * 10; }
         }
         if (ferris.phase === 'arrived') sayOnce('ferrisEnd', true);
         // プレイヤーが降りたら（乗り場に着いていれば）降りる
@@ -338,6 +342,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
         break;
       }
       case 'getOut': {
+        sayOnce('ferrisEnd', true);          // 着いてすぐ降りたときも、別れぎわのひとことを言う
         timer += dt;
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);

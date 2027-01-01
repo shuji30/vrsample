@@ -114,6 +114,8 @@ function createHidPad(device) {
   const name = `${device.productName || 'HID'} (HID Vendor: ${device.vendorId.toString(16).padStart(4, '0')} Product: ${device.productId.toString(16).padStart(4, '0')})`;
   const pad = {
     id: name, index: -1, connected: true, mapping: '', hid: true, seen: false,
+    /** 最後に入力の報告が届いた時刻（ms）と、X 軸（ハンドル）の番号 */
+    lastAt: -1e9, xAxis: layout.findIndex((a) => a.page === 0x01 && a.id === 0x30),
     axes: layout.map(() => 0),
     buttons: buttonBits.map(() => ({ pressed: false, touched: false, value: 0 })),
   };
@@ -139,6 +141,7 @@ function createHidPad(device) {
       pad.buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 };
     });
     pad.seen = true;
+    pad.lastAt = performance.now();
   });
   return pad;
 }
@@ -157,12 +160,30 @@ export function createWheelInput({ bridge = null } = {}) {
     const list = typeof navigator !== 'undefined' && navigator.getGamepads
       ? [...navigator.getGamepads()].filter((p) => p && p.connected && p.axes.length > 0 && !VR_CONTROLLER.test(p.id)) : [];
     // デバイスブリッジ（ffb-bridge）経由の機器も並べる（Gamepad API の 4 台の枠に入らない機器も読める）
-    return list.concat(hidPads.filter((p) => p.seen && p.axes.length > 0), bridge?.pads?.() ?? []);
+    return list.concat(hidPads.filter((p) => p.seen && p.device?.opened && p.axes.length > 0), bridge?.pads?.() ?? []);
   }
+
+  const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  /** 終わらないことがある操作に、待つ時間の上限を付ける */
+  const within = (promise, ms) => Promise.race([promise, pause(ms).then(() => { throw new Error('時間切れ'); })]);
+  /** 機器を開く。閉じた直後は、まだ前の口が残っていて開けないことがあるので、間をあけて何度か試す */
+  async function openDevice(device) {
+    for (const wait of [0, 120, 350, 800]) {
+      if (wait) await pause(wait);
+      if (device.opened) return;
+      try { await within(device.open(), 1500); return; } catch { /* もう一度 */ }
+    }
+    if (!device.opened) throw new Error('機器を開けません');
+  }
+  /** HID の開け閉めは、1 つずつ順番に（同時に走ると、閉じている途中の機器を「抜けた」と見て一覧から外してしまう） */
+  let hidChain = Promise.resolve();
+  const inTurn = (fn) => { const next = hidChain.then(fn, fn); hidChain = next.catch(() => {}); return next; };
 
   async function openHid(device) {
     if (hidPads.some((p) => p.device === device)) return;
-    if (!device.opened) await device.open();
+    if (!device.opened) await openDevice(device);
+    // 開くのを待つあいだに、ほかから同じ機器が登録されていたら、重ねない
+    if (hidPads.some((p) => p.device === device)) return;
     const pad = createHidPad(device);
     pad.device = device;
     // 同じ機器の、軸もボタンも無い口（インターフェース）は並べない
@@ -178,7 +199,7 @@ export function createWheelInput({ bridge = null } = {}) {
       // ばらばらで、ジョイスティックとして名のらないものもある）
       const picked = await navigator.hid.requestDevice({ filters: [] });
       for (const d of picked) {
-        await openHid(d);
+        await inTurn(() => openHid(d));
         try {
           const saved = JSON.parse(localStorage.getItem(HID_STORE) ?? '[]');
           const key = `${d.vendorId}:${d.productId}`;
@@ -191,12 +212,22 @@ export function createWheelInput({ bridge = null } = {}) {
   }
   /**
    * 前に許可した HID の機器を、ボタンなしでつなぎ直す（ページを開いたとき・乗り物に乗ったとき・抜き差ししたとき）。
-   * 切れた（閉じた）口は一覧から外してから開き直す
+   * 切れた（閉じた）口は、機器がまだあれば開き直し、無ければ一覧から外す
    */
-  async function reopenHid() {
+  let reopening = null;
+  function reopenHid() {
+    reopening ??= inTurn(reopenNow).finally(() => { reopening = null; });
+    return reopening;
+  }
+  async function reopenNow() {
     if (!hidSupported) return;
-    for (let i = hidPads.length - 1; i >= 0; i--) if (!hidPads[i].device?.opened) hidPads.splice(i, 1);
     try {
+      const present = hidPads.some((p) => !p.device?.opened) ? await navigator.hid.getDevices() : [];
+      for (const pad of hidPads.slice()) {
+        if (pad.device?.opened) continue;
+        if (!present.includes(pad.device)) hidPads.splice(hidPads.indexOf(pad), 1);
+        else await openDevice(pad.device).catch(() => {});   // 開けなければ、次のときにまた試す
+      }
       const saved = JSON.parse(localStorage.getItem(HID_STORE) ?? '[]');
       if (!saved.length) return;
       for (const d of await navigator.hid.getDevices()) {
@@ -207,30 +238,32 @@ export function createWheelInput({ bridge = null } = {}) {
   /**
    * つなぎ直す（車に乗ったとき・VR で H を押したとき）。HID でつないだ機器は、開いたままでも一度閉じてから
    * 開き直す（開いたままでも入力が届かなくなっていることがあり、reopenHid は開いていれば何もしないため）。
+   * ただし、いま入力が届いている機器は閉じない（force のときは閉じる）。乗るたびに閉じていると、開き直しに失敗したとき、
+   * 動いていたハンドルが効かなくなる（カートから GT3 へ乗り換えたときに起きていた）
    * Gamepad API のハンコンは、ブラウザの決まりでページからは開き直せないので、見えているかだけ返す
    * @returns {Promise<{ hid: number, devices: HIDDevice[], visible: boolean }>} 開き直した HID の数と機器、ハンドルの機器が見えているか
    */
-  async function reconnect() {
+  function reconnect({ force = false } = {}) { return inTurn(() => reconnectNow(force)); }
+  async function reconnectNow(force) {
     let hid = 0;
     const devices = [];
     for (const pad of hidPads.slice()) {
       const d = pad.device;
       if (!d) continue;
+      // 入力が届いている機器は、そのまま使う（FFB の側が閉じないように、devices には入れる）
+      if (!force && d.opened && performance.now() - pad.lastAt < 500) { hid++; devices.push(d); continue; }
       try {
-        if (d.opened) await d.close();
-        await d.open();
+        if (d.opened) await within(d.close(), 1500);
+        await openDevice(d);
         hid++;
         devices.push(d);
-      } catch {
-        // 開き直せなかった（抜かれたなど）。一覧から外し、あとで挿し直されたら connect で戻る
-        hidPads.splice(hidPads.indexOf(pad), 1);
-      }
+      } catch { /* 開き直せなかった（抜かれたなど）。下の reopenNow と、運転中の 2 秒ごとの refresh でまた試す */ }
     }
-    await reopenHid();
+    await reopenNow();
     // 押したままに見えていたボタンを忘れる（切れているあいだに離したボタンで、キーが押されたままにならないように）
     lastPressed.clear();
     const want = config.steer?.id;
-    return { hid, devices, visible: want ? Boolean(byId(want)) : pads().some(isSimDevice) };
+    return { hid, devices, visible: want ? Boolean(steerPad(config.steer)) : pads().some(isSimDevice) };
   }
   reopenHid();
   if (hidSupported) navigator.hid.addEventListener?.('connect', () => { reopenHid(); });
@@ -239,6 +272,49 @@ export function createWheelInput({ bridge = null } = {}) {
   // （そうしないと、パッドがハンドルに選ばれてしまう）
   const isSimDevice = (pad) => pad.mapping !== 'standard' && !looksLikeGamepad(pad);
   const byId = (id) => pads().find((p) => p.id === id) ?? null;
+
+  // --- ハンドルの機器が見えない・止まったとき ------------------------------------------
+  // 同じハンコンが、Gamepad API・HID・デバイスブリッジの 2 つ以上の道から見えていることがある。覚えた道の機器が
+  // 一覧から消えたり、値が止まったまま（ほかの道では動いている）になったりしたら、ほかの道の同じ機器で読む
+  const route = (p) => (p.bridge ? 'bridge' : p.hid ? 'hid' : 'gamepad');
+  const hardware = (id) => id.match(/Vendor: *([0-9a-f]{4}) Product: *([0-9a-f]{4})/i)?.slice(1).join(':').toLowerCase() ?? null;
+  const baseName = (id) => id.replace(/^SDL: */, '').replace(/ *\((?:HID |STANDARD GAMEPAD )?Vendor:.*$/i, '').trim().toLowerCase();
+  const sameHardware = (a, b) => {
+    const ha = hardware(a);
+    const hb = hardware(b);
+    return ha && hb ? ha === hb : baseName(a) !== '' && baseName(a) === baseName(b);
+  };
+  const motion = new Map();   // 道と機器ごとの { x（ハンドルの軸の値）, at（最後に動いた時刻）, agree（覚えた機器と同じ値で動いたか） }
+  function moved(pad, x) {
+    const key = `${route(pad)}#${pad.index}#${pad.id}`;
+    const now = performance.now();
+    let m = motion.get(key);
+    if (!m) motion.set(key, m = { x, at: now, agree: false });
+    else if (Math.abs(x - m.x) > 0.004) { m.x = x; m.at = now; }
+    return m;
+  }
+  const steerAxis = (pad) => (pad.hid ? pad.xAxis : 0);
+  /** ハンドルを読む機器と軸。{ pad, axis } か null */
+  function steerPad(role) {
+    if (!role) return null;
+    const list = pads();
+    const own = list.find((p) => p.id === role.id) ?? null;
+    // 軸の並びは道によって違うことがあるので、ハンドルがふつうの場所（X 軸）のときだけ代わりを探す
+    const plain = own ? role.axis === steerAxis(own) : role.axis === 0;
+    if (!plain) return own ? { pad: own, axis: role.axis } : null;
+    const main = own ? moved(own, own.axes[role.axis] ?? 0) : null;
+    let best = own ? { pad: own, axis: role.axis } : null;
+    for (const p of list) {
+      const axis = steerAxis(p);
+      if (p === own || axis < 0 || p.axes[axis] === undefined || !isSimDevice(p) || !sameHardware(p.id, role.id)) continue;
+      if (own && route(p) === route(own)) continue;
+      const m = moved(p, p.axes[axis]);
+      if (!own) { best ??= { pad: p, axis }; continue; }
+      if (Math.abs(m.x) > 0.02 && Math.abs(m.x - main.x) < 0.03 && Math.abs(m.at - main.at) < 100) m.agree = true;
+      if (m.agree && m.at - main.at > 400) { best = { pad: p, axis }; break; }
+    }
+    return best;
+  }
 
   /** 設定していない役割を、つながっている機器から推し量る */
   function guess() {
@@ -297,7 +373,8 @@ export function createWheelInput({ bridge = null } = {}) {
   let fullDegrees = FULL_DEGREES;   // いまの乗り物の値（kartdrive.js が入れる）
   function read() {
     const roles = guess();
-    const raw = axisValue(roles.steer);
+    const from = steerPad(roles.steer);
+    const raw = from ? from.pad.axes[from.axis] ?? null : null;
     if (raw !== null) {
       // 覚えた「左いっぱい」の値の符号で向きを決める。軸の -1..1 が全体の回転角
       const left = Math.sign((roles.steer.full ?? -1) - (roles.steer.rest ?? 0)) || -1;
@@ -309,8 +386,8 @@ export function createWheelInput({ bridge = null } = {}) {
         handbrake: pedalValue(roles.handbrake),
         kind: 'wheel',
         angle,
-        id: roles.steer.id,
-        pad: byId(roles.steer.id),
+        id: from.pad.id,
+        pad: from.pad,
       };
     }
     return readPad();
@@ -767,7 +844,7 @@ export function createWheelInput({ bridge = null } = {}) {
     reopenHid();
     const want = config.steer?.id;
     if (!want) return true;
-    return Boolean(byId(want));
+    return Boolean(steerPad(config.steer));
   }
   return {
     refresh,

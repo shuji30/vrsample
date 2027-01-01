@@ -543,6 +543,7 @@ export function createWorld(renderer, scene, {
   // 自分で操縦する。ぶつかる物：海の浅瀬・岩場・桟橋・島・灯台（seaBlocked）、高架の橋脚、ジェットスキー
   const cruiser = createCruiser({
     blocked: (x, z) => seaBlocked(x, z) || road.pierBlocked(x, z) || jetskiBlocks(x, z),
+    tex,
   });
   scene.add(cruiser.group);
   let cruiserRidden = false;

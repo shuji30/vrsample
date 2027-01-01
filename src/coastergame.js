@@ -76,6 +76,7 @@ export function createCoasterGame({ character, coaster, voice = null, scene, pla
     const via = here.y > 2 ? [] : VIA.map((p) => p.clone());
     path = [...lead, ...via, target];
     voice?.say('coasterInvite');
+    body.approach(path);
     state = 'toBoard';
   }
 

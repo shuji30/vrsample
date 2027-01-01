@@ -74,6 +74,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
       path = gardenPath(here, target);
     }
     voice?.say('kartInvite');
+    body.approach(path);
     state = 'toKart';
   }
 

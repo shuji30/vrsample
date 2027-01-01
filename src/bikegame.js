@@ -85,7 +85,7 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
     hud.id = 'bike-hud';
     hud.style.cssText = 'position:fixed;right:16px;top:14px;padding:6px;border-radius:10px;background:#15181d;'
       + 'box-shadow:0 2px 10px rgba(0,0,0,0.4);pointer-events:none;z-index:15;display:none';
-    timer.canvas.style.cssText = 'display:block;width:min(260px,38vw);height:auto;border-radius:5px';
+    timer.canvas.style.cssText = 'display:block;width:min(170px,28vw);height:auto;border-radius:5px';
     hud.appendChild(timer.canvas);
     document.body.appendChild(hud);
   }
@@ -114,6 +114,7 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
       path = gardenPath(here, VIA).concat([SPOT.clone()]);
     }
     voice?.say('bikeInvite');
+    body.approach(path);
     state = 'toSpot';
   }
 

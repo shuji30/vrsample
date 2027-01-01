@@ -11,14 +11,14 @@ import { girlName } from './girlname.js';
  *                女の子も自分の枠で待っていれば、1.2 秒でスタートの合図へ
  *   countdown … ゲートの 3 つの灯りが 1 秒ごとに赤く点き（ピッ）、3 秒で全部緑（ポーン）。
  *                そのあいだはどちらのカートも動かない（フライングは無し）
- *   race      … 3 周。周回と順位を数える。女の子は抜いた・抜かれた・最後の周でしゃべる
+ *   race      … 5 周。周回と順位を数える。女の子は抜いた・抜かれた・最後の周でしゃべる
  *   finish    … 2 台ともゴールしたら（女の子が先なら、プレイヤーを 25 秒まで待つ）、結果を
  *                6 秒出して idle へ。女の子は自分の枠へ戻って、次のレースを待つ
  *
  * 進み具合（progress）は「周」の単位で、スタートの線が 0。周を越えるたびに 1 増える。
  * コース上の位置 u（0..1）の変わりを、つなぎ目の飛びを直しながら足していく。
  *
- * 女の子のペース：性格（girlpersonality.js の GIRL_PERSONALITIES）で違う。ひとりで走って 3 周 32〜39 秒ほど。
+ * 女の子のペース：性格（girlpersonality.js の GIRL_PERSONALITIES）で違う。ひとりで走って 1 周 11〜13 秒ほど。
  * 追い上げ（ラバーバンド）：後ろにいるときだけ、腕前を上げ、3m より離れていれば最高速も
  * 最大 1 割上げる（強さは性格の chase）。前にいるときは遅くしない。
  *
@@ -26,7 +26,7 @@ import { girlName } from './girlname.js';
  * 小さな画面。ゲートの灯りはどちらでも見える。
  */
 
-export const RACE = { laps: 3, countdown: 3, gridZone: 8, results: 6, waitPlayer: 25 };
+export const RACE = { laps: 5, countdown: 3, gridZone: 8, results: 6, waitPlayer: 25 };
 
 const START_HOLD = 1.2;
 /** 女の子のふだんの腕前（kartai の skill）と、追い上げの強さ。世界を作るときに、性格のものを渡す */

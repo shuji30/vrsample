@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createGirlModel } from './girlmodel.js';
 import { SOFA } from './furniture.js';
+import { ROOM } from './room.js';
 import { FEELINGS } from './emotions.js';
 import { createHairWind } from './hairwind.js';
 import { createClothBoard } from './clothboard.js';
@@ -3851,6 +3852,70 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     return best;
   }
 
+  // --- 乗り物へ来るとき：遠くから全部は歩かない ------------------------------------
+  /** 乗り口までの、歩いて見せる道のり（m）と、これより長い道は縮める長さ */
+  const NEAR = 3.6;
+  const LONG = 6;
+  const JOG = 2.4;
+  let boardedAt = -Infinity;
+  let hurry = null;       // { path（遊びの側の道順の配列そのもの）, t, fresh（この場所へ移ってきたばかり） }
+  /** (x, z) に立つ人が、プレイヤーから見えるか（向きと、家の中・外だけで見積もる） */
+  function inSight(x, z) {
+    if (!camera || body.curtain) return false;
+    camera.getWorldPosition(_gazeAt);
+    const dx = x - _gazeAt.x;
+    const dz = z - _gazeAt.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 60 || Math.abs(_gazeAt.y - group.position.y) > 12) return false;
+    const inside = (px, pz) => px > ROOM.minX && px < ROOM.maxX && pz > ROOM.minZ && pz < ROOM.maxZ;
+    if (d > 6 && inside(x, z) !== inside(_gazeAt.x, _gazeAt.z)) return false;
+    camera.getWorldDirection(_headAt);
+    const f = Math.hypot(_headAt.x, _headAt.z);
+    return d < 1 || f < 0.2 || (dx * _headAt.x + dz * _headAt.z) / (d * f) > 0.5;    // 左右 60° まで
+  }
+  /** いまの所から path をたどって、終わりから left m の点。{ x, z, next（次に向かう点の番号） } */
+  function pointBefore(path, left) {
+    let sum = 0;
+    for (let i = path.length - 1; i >= 0; i--) {
+      const b = path[i];
+      const ax = i ? path[i - 1].x : group.position.x;
+      const az = i ? path[i - 1].y : group.position.z;
+      const d = Math.hypot(b.x - ax, b.y - az);
+      if (sum + d >= left) { const k = (left - sum) / d; return { x: b.x + (ax - b.x) * k, z: b.y + (az - b.y) * k, next: i }; }
+      sum += d;
+    }
+    return null;          // 残りが、もう left より短い
+  }
+  /**
+   * 道を縮める：本人も、現れる所も、プレイヤーから見えないときに、乗り口の近くへ移す。見えているあいだは小走りで来て、
+   * 3 秒たってもまだ遠ければ、なるべく離れた所へ移す。縮めたら true（道順の先頭には、もう着いた点を入れておく）
+   */
+  function shorten(dt) {
+    const { path } = hurry;
+    hurry.t += dt;
+    if (!pointBefore(path, LONG)) { hurry = null; return false; }
+    const late = hurry.t > 3;
+    if (!late && !hurry.fresh && inSight(group.position.x, group.position.z)) return false;
+    let at = null;
+    for (const left of [NEAR, 5, 7]) {
+      const p = pointBefore(path, left);
+      if (!p) break;
+      if (camera.getWorldPosition(_gazeAt) && Math.hypot(p.x - _gazeAt.x, p.z - _gazeAt.z) < 1.6) continue;    // プレイヤーに重ならない
+      if (!inSight(p.x, p.z)) { at = p; break; }
+      if (hurry.t > 1 || hurry.fresh) at = p;
+    }
+    if (!at) return false;
+    hurry = null;
+    group.position.x = at.x;
+    group.position.z = at.z;
+    const to = path[at.next];
+    yaw = Math.atan2(to.x - at.x, to.y - at.z);
+    group.rotation.y = yaw;
+    path.splice(0, at.next, new THREE.Vector2(at.x, at.z));
+    settleSprings = 2;     // 髪と服が、移った勢いで跳ねないように
+    return true;
+  }
+
   /**
    * 外から動かすための窓口。キャッチボールはこれ越しに体を動かす。
    * うろうろの状態機械は driver が入っているあいだ止まる。
@@ -3873,10 +3938,37 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     get sitting() { return ['sit', 'sitDown', 'turn', 'standUp', 'lieDown', 'nap', 'getUp'].includes(state); },
     get catchPoint() { return catchPoint; },
     /** 座っていたら（眠っていたら）早めに立たせる */
-    requestStand() { if (state === 'sit' || state === 'nap') stateUntil = Math.min(stateUntil, clock); },
+    requestStand() {
+      // 見えていなければ、起きて立ち上がるまでの 2〜7 秒を待たせず、ソファの前に立ったことにする
+      if (seated && !inSight(group.position.x, group.position.z)) {
+        group.position.set(seated.approach.x, 0, seated.approach.y);
+        sitAmount = lounge = napAmount = tuck = 0;
+        armCross = legCross = armCrossWant = legCrossWant = 0;
+        nodeIndex = seated.via;
+        seated = null;
+        nextSitAt = clock + 45 + Math.random() * 45;
+        queue.length = 0;
+        queue.push({ point: ROUTE[nodeIndex] });
+        settleSprings = 2;
+        decide();
+        return;
+      }
+      if (state === 'sit' || state === 'nap') stateUntil = Math.min(stateUntil, clock);
+    },
+    /** 画面を暗くしているあいだ true（world.js）。見えないので、位置を移してよい */
+    curtain: false,
+    /**
+     * 乗り物へ来る道順 path（THREE.Vector2 の配列。遊びの側が先頭から減らしていく、その配列）を渡す。遠ければ、
+     * プレイヤーから見えないときに乗り口の数歩手前へ移して、そこから歩かせる（待たせない）。
+     * fresh は、別の場所（丘の上など）から移してきたばかりのとき。見えていても、すぐ近くへ移してよい
+     */
+    approach(path, fresh = false) { hurry = { path, t: 0, fresh: fresh || clock - boardedAt < 0.3 }; return path; },
+    /** プレイヤーが乗り物に乗った（視点が座席へ移った）瞬間。このときなら、移しても目の前で消えたようには見えない */
+    playerBoarded() { boardedAt = clock; },
     /** 体を任せる。null で部屋のうろうろに戻す（node はそこから歩き出す節点） */
     drive(next, node = null) {
       driver = next;
+      hurry = null;
       kartSeat = 0;
       skirtOnLegs(false);
       // 握り・足の床は、体を任された遊びごとに入れ直す（前の遊びのものを持ち越さない）
@@ -3899,7 +3991,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       }
     },
     get driven() { return driver !== null; },
-    stepTowards(point, dt, speed) { return stepTowards(point, dt, speed); },
+    stepTowards(point, dt, speed) {
+      if (hurry && hurry.path[0] === point) {
+        if (shorten(dt)) return true;
+        if (hurry) return stepTowards(point, dt, Math.max(speed ?? 0, JOG));
+      }
+      return stepTowards(point, dt, speed);
+    },
     /**
      * 体の向き（faceYaw）を保ったまま point へ寄る。後ろへ下がるときは位相を
      * 逆に回すので、足は後ろ向きに運ばれる（座るときの下がり方と同じ）。

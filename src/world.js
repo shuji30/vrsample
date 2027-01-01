@@ -1349,6 +1349,7 @@ export function createWorld(renderer, scene, {
       fader.material.opacity = Math.min(1, fade * 1.5);
       fader.visible = fade > 0;
     }
+    character.body.curtain = fade > 0.9;   // 真っ暗なあいだに、女の子を乗り口の近くへ移してよい（character.js の approach）
     // サーキットにいるあいだは、女の子はレースだけ（庭の遊びは止めておく）
     if (gt3Race?.active) { gt3Race.update(dt); memory?.notePlay('gt3'); }
     else {
@@ -1780,6 +1781,7 @@ export function createWorld(renderer, scene, {
     kartRace,
     /** kartdrive.js から：プレイヤーがカートに乗った / 降りた */
     onKartEnter: (v) => {
+      character.body.playerBoarded();
       onRide = v.kind !== 'seat';
       if (v.kind === 'seat') { if (seatGame) seatGame.playerSeat = v; if (character.seats) seats.useBodySeats(character.seats); v.aimAtGirl?.(); return; }
       if (v === bike) { if (bikeGame) bikeGame.playerRiding = true; } else if (v === seesaw) { if (seesawGame) seesawGame.playerRiding = true; } else if (v === buranko) { if (burankoGame) burankoGame.playerRiding = true; } else if (v === fishing) { if (fishingGame) fishingGame.playerRiding = true; } else if (v === horse) { horseRidden = true; if (horseGame) horseGame.playerRiding = true; } else if (v === carousel) { carouselRidden = true; if (carouselGame) carouselGame.playerRiding = true; } else if (v === ferris) {

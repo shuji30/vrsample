@@ -61,9 +61,11 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
       const exit = body.exitRoute();
       path = exit.concat(gardenPath(exit[exit.length - 1], VIA), [target]);
     } else {
-      path = gardenPath(here, VIA).concat([target]);
+      // 中継点より奥（遊具の側）にいれば、まっすぐ。中継点まで戻ると、遠回りになる
+      path = here.x > VIA.x ? gardenPath(here, VIA).concat([target]) : [target];
     }
     voice?.say('seesawInvite');
+    body.approach(path);
     state = 'toSeat';
   }
 

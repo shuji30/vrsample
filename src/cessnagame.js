@@ -28,6 +28,7 @@ const inWalkable = (x, z) => WALKABLE.some((r) => x > r.minX && x < r.maxX && z 
 
 export function createCessnaGame({ character, cessna, voice = null, scene = null, playerHead = null }) {
   const body = character.body;
+  let route = [];           // 右のドアまでの道順（body.approach が縮める）
   let state = 'off';        // off / waitStand / idle / toPlane / getIn / ride / getOut
   let playerHere = false;
   let playerRiding = false;
@@ -71,9 +72,8 @@ export function createCessnaGame({ character, cessna, voice = null, scene = null
     voice?.say('airfieldArrive');
   }
 
-  function stepTo(x, z, dt, speed) {
-    goal.set(x, z);
-    const ok = body.stepTowards(goal, dt, speed);
+  function stepTo(x, z, dt, speed, point = null) {
+    const ok = body.stepTowards(point ?? goal.set(x, z), dt, speed);
     // 飛行場の歩ける所の外へは出ない
     if (!inWalkable(body.position.x, body.position.z)) {
       const r = WALKABLE.reduce((best, w) => {
@@ -170,6 +170,8 @@ export function createCessnaGame({ character, cessna, voice = null, scene = null
         if (playerRiding) {
           state = 'toPlane';
           voice?.say('cessnaInvite');
+          cessna.girlDoor(door);
+          route = body.approach([new THREE.Vector2(door.x, door.z)], true);
           break;
         }
         if (playerHead) playerHead(tmp);
@@ -184,7 +186,8 @@ export function createCessnaGame({ character, cessna, voice = null, scene = null
         if (!playerRiding) { state = 'idle'; break; }
         cessna.girlDoor(door);
         const far = Math.hypot(door.x - body.position.x, door.z - body.position.z) > 6;
-        if (stepTo(door.x, door.z, dt, far ? RUN : WALK)) {
+        if (route.length && stepTo(door.x, door.z, dt, far ? RUN : WALK, route[0])) route.shift();
+        if (!route.length) {
           state = 'getIn';
           timer = 0;
           from.copy(body.position);

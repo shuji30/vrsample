@@ -65,7 +65,8 @@ export function createJetskiGame({ character, jetski, beach = null, voice = null
     body.setBend(0);
     body.setSeat(0, 'upright');
     // 丘の上にいたら（砂浜の遊びをしていなかったら）、階段の下から来る
-    if (body.position.y > SEA_LEVEL + 8 && beach) {
+    const fromHill = body.position.y > SEA_LEVEL + 8 && Boolean(beach);
+    if (fromHill) {
       beach.bottomPoint(tmp);
       body.position.set(tmp.x - 0.9, beachGround(tmp.x - 0.9, tmp.z + 0.6), tmp.z + 0.6);
     }
@@ -80,6 +81,7 @@ export function createJetskiGame({ character, jetski, beach = null, voice = null
     pathBest = Infinity;
     pathStuck = 0;
     voice?.say('jetInvite');
+    body.approach(path, fromHill);
     state = 'toSki';
   }
 

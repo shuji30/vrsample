@@ -1,4 +1,4 @@
-// vrsample の GT3（自作の架空車）をアセットコルサの車 mod にする。依存なし（Node と Chrome だけ）
+// vrsample の GTカー（自作の架空車）をアセットコルサの車 mod にする。依存なし（Node と Chrome だけ）
 //   node ac/car/build.mjs [--src vrsample のフォルダー]
 // 出力：out/content/cars/vr_gt3/ と、確認用の絵 check/*.jpg。vrsample もゲームのフォルダーも書き換えない
 import { createServer } from 'node:http';
@@ -171,7 +171,7 @@ const corner = [C.mass * FRONT / 2, C.mass * (1 - FRONT) / 2]; const rod = corne
 function physics() {
   // 目・ミラー・車載カメラ・dash_cam はモデルの座標（地面から）。重心からではない（ほかの車 80 台のハンドルの位置で確認）
   write('car.ini', ini({
-    HEADER: { VERSION: 1 }, INFO: { SCREEN_NAME: 'Futari no Kyujitsu GT3' },
+    HEADER: { VERSION: 1 }, INFO: { SCREEN_NAME: 'Futari no Kyujitsu GT Car' },
     BASIC: { GRAPHICS_OFFSET: f3(OFF), GRAPHICS_PITCH_ROTATION: 0, TOTALMASS: C.mass, INERTIA: `1.70,1.10,${Math.sqrt((12 * C.inertia) / C.mass - 1.7 ** 2).toFixed(3)}` },
     GRAPHICS: { DRIVEREYES: f3(EYE), ONBOARD_EXPOSURE: 20, OUTBOARD_EXPOSURE: 30, ON_BOARD_PITCH_ANGLE: -3, BUMPER_CAMERA_POS: f3(phys([0, 0.62, 2.45])), BONNET_CAMERA_POS: f3(phys([0, 1.12, 0.75])), MIRROR_POSITION: f3([0, 1.3, 0.5]), VIRTUAL_MIRROR_ENABLED: 1, SHAKE_MUL: 1, USE_ANIMATED_SUSPENSIONS: 0, FUEL_LIGHT_MIN_LITERS: 8, BUMPER_CAMERA_PITCH: 0, BONNET_CAMERA_PITCH: -2, CHASE_CAMERA_PITCH: 0 },
     CONTROLS: { FFMULT: 1.8, STEER_ASSIST: 1, STEER_LOCK: STEER.lock, STEER_RATIO: STEER.ratio, LINEAR_STEER_ROD_RATIO: ((ARM * Math.PI) / 180).toFixed(5) },
@@ -231,7 +231,7 @@ fs.writeFileSync(path.join(here, 'out', 'content', 'driver', `${DRIVER}.kn5`), g
 write('driver3d.ini', ini({ MODEL: { NAME: DRIVER, POSITION: '0,0,0' }, STEER_ANIMATION: { NAME: 'steer.ksanim', LOCK: STEER.lock }, SHIFT_ANIMATION: { BLEND_TIME: 100, POSITIVE_TIME: 250, STATIC_TIME: 100, NEGATIVE_TIME: 250, PRELOAD_RPM: 9100, INVERT_SHIFTING_HANDS: 0 }, HIDE_OBJECT_0: { NAME: 'DRIVER:HELMET' }, HIDE_OBJECT_1: { NAME: 'DRIVER:GIRL_NECK' } }));
 console.log('ドライバー', JSON.stringify(girl.report), `${(girl.kn5.length / 1e6).toFixed(1)}MB`);
 const v = await verify();
-fs.writeFileSync(path.join(out, 'ui', 'ui_car.json'), JSON.stringify({ name: '二人の休日 GT3', brand: '二人の休日', description: '「二人の休日」のために一から作った、架空の GT3 風レースカー。', tags: ['gt', 'race', 'rwd', 'sequential', 'fictional', 'japan'], class: 'race', specs: { bhp: `${Math.round(Math.max(...curve.map(ps)) * 0.9863)} bhp`, torque: `${Math.round(Math.max(...curve.map(torque)))} Nm`, weight: `${C.mass} kg`, topspeed: `${v['mod の最高速（計算）']} km/h`, acceleration: `${v['vrsample の 0-100km/h']} s 0-100`, pwratio: `${(C.mass / Math.max(...curve.map(ps))).toFixed(2)} kg/cv` }, torqueCurve: curve.map((r) => [String(r), String(Math.round(torque(r)))]), powerCurve: curve.map((r) => [String(r), String(Math.round(ps(r)))]), country: 'Japan', year: 2027, author: '', version: '0.1' }, null, 2));
+fs.writeFileSync(path.join(out, 'ui', 'ui_car.json'), JSON.stringify({ name: '二人の休日 GTカー', brand: '二人の休日', description: '「二人の休日」のために一から作った、架空のレースカー。', tags: ['gt', 'race', 'rwd', 'sequential', 'fictional', 'japan'], class: 'race', specs: { bhp: `${Math.round(Math.max(...curve.map(ps)) * 0.9863)} bhp`, torque: `${Math.round(Math.max(...curve.map(torque)))} Nm`, weight: `${C.mass} kg`, topspeed: `${v['mod の最高速（計算）']} km/h`, acceleration: `${v['vrsample の 0-100km/h']} s 0-100`, pwratio: `${(C.mass / Math.max(...curve.map(ps))).toFixed(2)} kg/cv` }, torqueCurve: curve.map((r) => [String(r), String(Math.round(torque(r)))]), powerCurve: curve.map((r) => [String(r), String(Math.round(ps(r)))]), country: 'Japan', year: 2027, author: '', version: '0.1' }, null, 2));
 console.log(`kn5 ${(size / 1e6).toFixed(1)}MB`); console.log(JSON.stringify(v, null, 1));
 
 // ---------- 画面なしの Chrome で、書き出した kn5 を読み直して絵にする ----------

@@ -1,4 +1,4 @@
-// ゲームに入っている車の音を、この PC の VR GT3 に割り当てる（Content Manager の音の差し替えと同じやり方）
+// ゲームに入っている車の音を、この PC の GTカー（vr_gt3）に割り当てる（Content Manager の音の差し替えと同じやり方）
 //   node ac/car/add-sound.mjs [--from ks_porsche_911_gt3_r_2016]
 // 音のファイルは元の車の権利物なので、out/ には入れない。mod を人に配るときは、sfx フォルダーを含めないこと
 import fs from 'node:fs';

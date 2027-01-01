@@ -931,7 +931,7 @@ TURBO KART VR と同じものをそのまま使えます（`ws://127.0.0.1:18765
 
 ### おまけ：アセットコルサの mod
 
-このサーキットと GT3 を、PC 版アセットコルサで走れるようにした mod を、開始画面（☰ メニュー）の「おまけ」からダウンロードできます。
+このサーキットと GTカーを、PC 版アセットコルサで走れるようにした mod を、開始画面（☰ メニュー）の「おまけ」からダウンロードできます。
 入れ方と作り方は `ac/README.md` にあります。
 
 ### 夜の花火
@@ -1186,7 +1186,7 @@ scripts/
                         （`node scripts/shoot.mjs --out shots/after --theme day --only garden,cliff`）
   kartgirls.mjs         女の子ごとのカートと GTカーの走り（時間・滑り・コースを外れないか）・せりふの間違いを画面なしで測る（`--check`）
   physics.mjs           乗り物の加速・制動・曲がる力と、車ごとの違いを画面なしで測る（`--check` で目標の範囲から外れていないかも調べる）
-ac/                     GT サーキットと GT3 を、アセットコルサの mod にしたもの（ac/mod/）と、書き出すツール（ac/README.md）
+ac/                     GT サーキットと GTカーを、アセットコルサの mod にしたもの（ac/mod/）と、書き出すツール（ac/README.md）
 vendor/three/           three.js 本体と addons（リポジトリに同梱）
 vendor/three-vrm/       @pixiv/three-vrm（MIT。同梱）
 ```

@@ -12,6 +12,7 @@ blender -b --factory-startup --python blender/craft/build_ferris.py   -- models/
 blender -b --factory-startup --python blender/craft/build_carousel.py -- models/carousel.glb
 blender -b --factory-startup --python blender/craft/build_seesaw.py   -- models/seesaw.glb
 blender -b --factory-startup --python blender/craft/build_coaster.py  -- models/coaster.glb
+blender -b --factory-startup --python blender/craft/build_cruiser.py  -- models/cruiser.glb
 ```
 
 うしろに 2 つめのファイル名（.blend）を足すと、確かめる用の Blender ファイルも書き出します。

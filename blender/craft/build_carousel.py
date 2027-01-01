@@ -30,12 +30,20 @@ def pose(table):
     for name, deg in table:      # 左右の軸のまわり。+ で後ろへ
         bpy.context.view_layer.update(); b = RIG.pose.bones[name]; h = RIG.matrix_world @ b.head
         M = Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, 'X') @ Matrix.Translation(-h); b.matrix = RIG.matrix_world.inverted() @ M @ RIG.matrix_world @ b.matrix
+    if table: RIG.pose.bones['tail'].scale = (0.22, 0.22, 0.22)      # 尾の芯は縮めて、彫り物の尾の付け根に隠す
     bpy.context.view_layer.update()
 def posed(name):
     o = bpy.data.objects[name].evaluated_get(bpy.context.evaluated_depsgraph_get()); me = o.to_mesh(); W = o.matrix_world
     V = [W @ v.co for v in me.vertices]; F = [tuple(p.vertices) for p in me.polygons]; o.to_mesh_clear(); return [Vector((v.x, v.z, -v.y)) for v in V], F
+def ease(V, F):
+    # 後ろ脚を後ろへ引くと、尻の下の皮が折れ重なって黒いしわになるので、そこだけならす
+    P = np.array([tuple(v) for v in V]); E = np.array(list({(min(a, b), max(a, b)) for f in F for a, b in zip(f, f[1:] + f[:1])})); ss = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+    w = ss((-0.60 - P[:, 2]) / 0.12) * ss((P[:, 1] - 0.80) / 0.08) * ss((1.24 - P[:, 1]) / 0.14); n = np.bincount(E.ravel(), minlength=len(P))
+    for _ in range(40):
+        s = np.zeros_like(P); np.add.at(s, E[:, 0], P[E[:, 1]]); np.add.at(s, E[:, 1], P[E[:, 0]]); P += (w * 0.6)[:, None] * (s / np.maximum(n, 1)[:, None] - P)
+    return [Vector(p) for p in P.tolist()]
 def put(name, material, group, ratio=1.0, grow=0.0):
-    import bmesh; V, F = posed(name); V = [v + Vector((v.x, v.y - 1.12, 0)).normalized() * grow for v in V]; o = add([T(v) for v in V], F, material, group); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4); bm.to_mesh(o.data); bm.free()      # 面の表裏は、もとの馬のまま
+    import bmesh; V, F = posed(name); V = ease(V, F) if name == 'HorseBody' else V; V = [v + Vector((v.x, v.y - 1.12, 0)).normalized() * grow for v in V]; o = add([T(v) for v in V], F, material, group); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4); bm.to_mesh(o.data); bm.free()      # 面の表裏は、もとの馬のまま
     if ratio < 1:
         m = o.modifiers.new('d', 'DECIMATE'); m.ratio = ratio; bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.ops.object.modifier_apply(modifier=m.name)
         o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons))
@@ -46,19 +54,19 @@ def horse(g, table):
     def cast(o, d):
         p = tree.ray_cast(Vector(o), Vector(d).normalized())[0]
         return p
-    put('HorseBody', 'Coat', g, 0.18); put('HorseHooves', 'Hoof', g, 0.5); put('HorseEyes', 'Eye', g, 0.16); put('HorseLids', 'Coat', g, 0.16)
+    put('HorseBody', 'Coat', g, 0.22); put('HorseHooves', 'Hoof', g, 0.5); put('HorseEyes', 'Eye', g, 0.16); put('HorseLids', 'Coat', g, 0.16)
     tb = lambda pts, r, m, **k: tube([T(p) for p in pts], (lambda t: r(t) * S) if callable(r) else r * S, m, group=g, **k)
     # たてがみ：首の上の線から、左（外側）へ波打って流れる房
     a, b, c = jt('neck'), jt('neck2'), jt('head'); axis_ = spline([a - (b - a) * 0.15, a, b, c, c + (c - b) * 0.12], 40); crest = []
     for i in range(2, 38):
         t = (axis_[i + 1] - axis_[i - 1]).normalized(); n = Vector((0, t.z, -t.y)); n = n if n.y > 0 else -n; p = cast(axis_[i] + n * 0.9, -n)
         if p: crest.append((p, n, t))
-    N = 18
+    N = 24
     for k in range(N):
-        p, n, t = crest[int(1 + (len(crest) - 3) * k / (N - 1))]; L = 0.30 + 0.07 * math.sin(k * 2.3); pts = [p - Vector((0.035, 0, 0)) - n * 0.02, p + n * 0.022 + Vector((0.01, 0, 0))]
+        p, n, t = crest[int(1 + (len(crest) - 3) * k / (N - 1))]; L = 0.40 + 0.08 * math.sin(k * 2.3); pts = [p - Vector((0.035, 0, 0)) - n * 0.02, p + n * 0.022 + Vector((0.01, 0, 0))]
         for j, f in enumerate((0.16, 0.36, 0.58, 0.80, 1.0)):
             q = p - n * L * f + t * (0.05 * math.sin(f * 5.5 + k) - 0.10 * f); h = cast(q + Vector((0.7, 0, 0)), (-1, 0, 0)); pts.append(Vector(((h.x if h and h.x > 0 else 0.10) + 0.016 + 0.022 * f * (1 + 0.6 * math.sin(k * 1.7)), q.y, q.z)))
-        for d in (-1, 0, 1): tb(spline([q + t * 0.027 * d * (1 - 0.45 * i / 6) + Vector((0.006 * (1 - abs(d)), 0, 0)) for i, q in enumerate(pts)], 10), lambda u: 0.022 * (1 - u) ** 0.45 + 0.004, 'Hair', seg=5)
+        for d in (-1, 0, 1): tb(spline([q + t * 0.027 * d * (1 - 0.45 * i / 6) + Vector((0.006 * (1 - abs(d)), 0, 0)) for i, q in enumerate(pts)], 10), lambda u: 0.019 * (1 - u) ** 0.45 + 0.003, 'Hair', seg=5)
         tb(spline([p + Vector((-0.05, 0, 0)) - n * 0.03, p + n * 0.030, p + n * 0.040 + t * 0.03, p + Vector((0.05, 0, 0)) - n * 0.005 + t * 0.05], 6), lambda u: 0.026 - 0.012 * abs(u * 2 - 1), 'Hair', seg=5)
     p, n, t = crest[-1]
     for d in (-1, 0, 1):      # 前髪
@@ -66,10 +74,11 @@ def horse(g, table):
         for w in q: h = cast(w + Vector((0, 0.35, 0.35)), (0, -1, -1)); r.append(h + Vector((0, 0.014, 0.014)) if h else w)
         tb(spline(r, 12), lambda u: 0.020 * (1 - u) ** 0.5 + 0.004, 'Hair', seg=6)
     # 尾：高く上げて、大きく波打たせる
-    z = jt('tail'); tail = [z + Vector((0, -0.01, 0.04)), z + Vector((0, 0.05, -0.05)), z + Vector((0, 0.03, -0.17)), z + Vector((0, -0.14, -0.27)), z + Vector((0, -0.36, -0.25)), z + Vector((0, -0.56, -0.24)), z + Vector((0, -0.74, -0.36))]
-    for k in range(9):
-        a = TAU * k / 8; w = (0, 0.1, 0.5, 1.0, 1.0, 0.75, 0.2) if k < 8 else (0,) * 7
-        tb(spline([p + Vector((math.cos(a) * 0.062, math.sin(a) * 0.03, math.sin(a) * 0.055)) * v + Vector((0.02 * math.sin(i * 1.3 + k), 0, 0)) * v for i, (p, v) in enumerate(zip(tail, w))], 17), lambda u: (0.030 if k < 8 else 0.045) * min(1, 0.5 + u * 2) * (1 - u) ** 0.4 + 0.004, 'Hair', seg=7)
+    z = jt('tail'); tail = [z + Vector(p) for p in ((0, -0.02, 0.05), (0, 0.06, -0.06), (0, 0.03, -0.20), (0, -0.15, -0.31), (0, -0.38, -0.33), (0, -0.60, -0.33), (0, -0.82, -0.40), (0, -1.00, -0.50), (0, -1.12, -0.63))]
+    for k in range(34):      # 細い毛束を重ねる。長さを少しずつ変えて、先をばらけさせる
+        a = k * 2.39996; rr = ((k + 0.5) / 34) ** 0.5; cut = 1 - 0.30 * ((k * 0.618) % 1); w = (0.15, 0.35, 0.70, 1.0, 1.15, 1.15, 1.0, 0.85, 0.75)
+        pts = spline([p + Vector((math.cos(a) * 0.070, math.sin(a) * 0.030, math.sin(a) * 0.062)) * rr * v + Vector((0.022 * math.sin(i * 1.1 + k * 1.7), 0, 0.016 * math.sin(i * 1.4 + k))) * v for i, (p, v) in enumerate(zip(tail, w))], 24)
+        pts = pts[:max(6, int(len(pts) * cut))]; tb(pts, lambda u: 0.021 * min(1, 0.45 + u * 3) * (1 - u) ** 0.5 + 0.003, 'Hair', seg=5)
     # 鞍・敷物・馬具
     put('HorseSaddleSeat', 'Saddle', g, 0.6); put('HorseSaddlePad', 'Red', g, 0.4)
     for s in 'LR': put('HorseSaddleFlap' + s, 'Saddle', g, 0.4); put('HorseSaddleLeather' + s, 'GoldPaint', g); put('HorseSaddleIron' + s, 'Gold', g); put('HorseHalterCheek' + s, 'GoldPaint', g); put('HorseHalterRing' + s, 'Gold', g, 0.5)
@@ -110,8 +119,9 @@ def horse(g, table):
     def sec(y): tw = y * 26; return [Vector((math.cos(q) * (0.0225 + 0.0045 * math.cos(3 * (q - tw))), y, math.sin(q) * (0.0225 + 0.0045 * math.cos(3 * (q - tw))))) for q in np.linspace(0, TAU, 10)[:-1]]
     loft([sec(y) for y in lin(-0.165, 3.08, 80)], 'Brass', g, None)
     for y in (0.3 + 0.62 * 1.58,): lathe([(-0.03, 0.028), (-0.02, 0.042), (0.0, 0.046), (0.02, 0.042), (0.03, 0.028)], 'Gold', (0, y, 0), (0, 1, 0), 18, g)
-LEGS = lambda a, b: [(f'frontUpper{a}', -62), (f'frontLower{a}', 100), (f'frontHoof{a}', 35), (f'frontUpper{b}', -28), (f'frontLower{b}', 82), (f'frontHoof{b}', 30), (f'hindUpper{a}', 24), (f'hindShank{a}', 12), (f'hindLower{a}', -6), (f'hindHoof{a}', 38), (f'hindUpper{b}', -6), (f'hindShank{b}', 22), (f'hindLower{b}', -26), (f'hindHoof{b}', 30)]
-horse('Horse_A', [('neck', -12), ('neck2', -2), ('head', 20)] + LEGS('L', 'R')); horse('Horse_B', [('neck', 7), ('neck2', 4), ('head', 8)] + LEGS('R', 'L'))
+LEGS = lambda a, b: [(f'frontUpper{a}', -62), (f'frontLower{a}', 100), (f'frontHoof{a}', 35), (f'frontUpper{b}', -28), (f'frontLower{b}', 82), (f'frontHoof{b}', 30), (f'hindUpper{a}', 19), (f'hindShank{a}', 12), (f'hindLower{a}', -6), (f'hindHoof{a}', 38), (f'hindUpper{b}', -6), (f'hindShank{b}', 22), (f'hindLower{b}', -26), (f'hindHoof{b}', 30)]
+TAIL = [('tail', 50)]      # 尾の芯を、高く上げた尾の毛の中へ
+horse('Horse_A', TAIL + [('neck', -12), ('neck2', -2), ('head', 20)] + LEGS('L', 'R')); horse('Horse_B', TAIL + [('neck', 7), ('neck2', 4), ('head', 8)] + LEGS('R', 'L'))
 for o in HORSE + [RIG] + [o for o in bpy.data.objects if o.name.startswith('Icosphere')]: bpy.data.objects.remove(o, do_unlink=True)
 
 # ======== 土台 ========

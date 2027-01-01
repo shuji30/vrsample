@@ -116,3 +116,16 @@ python -I blender/common/slim_vrm.py s.vrm <出力.vrm>
 - ブラウスは、`light_merge.py` の前に `tuck_under.py` を掛ける（`blender/girl-blouse/README.md`）。スカートの下の服を 8mm しまう。
 - `X_Belt` を付けると、ベルトの下に隠れるスカートの上端がベルトと一緒に動く。付けないと、座ったときベルトの縁がギザギザに見える。
 - `skin-border=1`（`light_simplify.mjs`）：服の下で切ってある肌の切り口を動かさない。襟の近くで切ってある子は、付けないと襟の上に欠けが見える。
+
+## 水着の子の口・笑顔・髪（`mouth_swim.py`・`hair_swim.py`、2027-01-02）
+
+まとめ終わった VRM に掛ける後処理。2 回かけず、いつも控え `blender/girl-swim/export/girl-swim-before-mouth.vrm` から作り直す。
+
+```
+python -I blender/girl-swim/scripts/mouth_swim.py blender/girl-swim/export/girl-swim-before-mouth.vrm <途中.vrm> blender/girl-swim/outfit-mouth.jpg
+blender -b --factory-startup -P blender/girl-swim/scripts/hair_swim.py -- <途中.vrm> models/girl-swim.vrm
+```
+
+- 口：上の歯を表情ごとに上唇の下からのぞかせ、舌を足し、上唇のふちの段（白い線に見えた）をならす。`outfit-mouth.jpg` は、服の絵に舌の色の升を足したもの
+- 笑顔は 2 つ：`grin`（歯を見せる。「にっこり」「大よろこび」など）と、`happy`（口を閉じて口角だけ上げる。「うれしい」）。`src/character.js` は、`grin` を持たない子では `happy` にまとめる
+- 髪：細い筋の絵に替え、毛束を 480 本足す

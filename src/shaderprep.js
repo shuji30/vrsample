@@ -35,9 +35,9 @@ export const unready = (renderer) => renderer.info.programs.reduce((n, p) => n +
 
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 8); });
 
-async function run(meshes, pending, onProgress) {
+async function run(meshes, pending, onProgress, held = null) {
   const { renderer, scene, camera } = bound;
-  const until = performance.now() + LIMIT;
+  let until = performance.now() + LIMIT;
   const settle = async (n) => { while (unready(renderer) > n && performance.now() < until) await pause(); };
   const list = distinctMeshes(meshes);
   const textures = new Set();
@@ -45,7 +45,10 @@ async function run(meshes, pending, onProgress) {
   let slice = performance.now();
   /** 続けて 8 ミリ秒を超えたら、描くほうへ順番をゆずる */
   const breathe = async () => { if (performance.now() - slice > 8) { await pause(); slice = performance.now(); } };
+  /** 待ってほしいあいだ（held）は、次を頼まない */
+  const hold = async () => { while (held?.()) { await new Promise((resolve) => { setTimeout(resolve, 500); }); until = performance.now() + LIMIT; } };
   for (const o of list) {
+    if (held) await hold();
     if (performance.now() > until) return;
     renderer.compile(only(o), camera, scene);
     for (const m of [].concat(o.material)) for (const v of Object.values(m)) if (v?.isTexture && !v.isRenderTargetTexture && v.image) textures.add(v);
@@ -53,16 +56,16 @@ async function run(meshes, pending, onProgress) {
     await breathe();
     onProgress?.(++done / list.length);
   }
-  for (const t of textures) { renderer.initTexture(t); await breathe(); }
+  for (const t of textures) { if (held) await hold(); renderer.initTexture(t); await breathe(); }
   await settle(0);
 }
 
-/** これから場面に入れる物の用意をする。失敗しても例外は出さない（描くときに作られる） */
-export async function prepare(root) {
+/** これから場面に入れる物の用意をする。失敗しても例外は出さない（描くときに作られる）。held() が true のあいだは休む */
+export async function prepare(root, held = null) {
   if (!bound) return;
   const meshes = [];
   root.traverse((o) => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) meshes.push(o); });
-  try { await run(meshes, PENDING); } catch (error) { console.warn('[vrsample] シェーダーの用意', error); }
+  try { await run(meshes, PENDING, null, held); } catch (error) { console.warn('[vrsample] シェーダーの用意', error); }
 }
 
 /** いまカメラに見えている物の用意をする。最初のコマを描く前に（画面はまだ動いていないので、まとめて頼む） */

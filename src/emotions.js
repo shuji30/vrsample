@@ -11,8 +11,8 @@
 export const FEELINGS = {
   // うれしい
   ureshii: { face: { happy: 0.85 }, tilt: 0.05 },
-  ooyorokobi: { face: { happy: 1.0 }, tilt: 0.05, nod: -0.10 },
-  nikoniko: { face: { happy: 0.4, relaxed: 0.45 }, tilt: 0.05 },
+  ooyorokobi: { face: { grin: 1.0 }, tilt: 0.05, nod: -0.10 },
+  nikoniko: { face: { grin: 0.4, relaxed: 0.45 }, tilt: 0.05 },
   tere: { face: { happy: 0.5, relaxed: 0.35 }, tilt: -0.18, nod: 0.09 },
   tokui: { face: { happy: 0.55, relaxed: 0.2 }, tilt: 0.10, nod: -0.10 },
   wink: { steps: [{ until: 0.9, face: { blinkRight: 1.0, happy: 0.75 }, tilt: 0.14 }, { face: { happy: 0.6 }, tilt: 0.08 }] },
@@ -20,10 +20,10 @@ export const FEELINGS = {
   uttori: { face: { relaxed: 0.35, happy: 0.3 }, tilt: 0.08, nod: -0.04 },
   akubi: { steps: [{ until: 1.3, face: { relaxed: 0.9, oh: 0.7 }, nod: -0.10 }, { face: { relaxed: 0.7 }, nod: 0.04 }] },
   // おどろく
-  odoroki: { steps: [{ until: 0.9, face: { surprised: 0.75 }, nod: -0.06 }, { face: { happy: 0.7 }, tilt: 0.06 }] },
+  odoroki: { steps: [{ until: 0.9, face: { surprised: 0.75 }, nod: -0.06 }, { face: { grin: 0.7 }, tilt: 0.06 }] },
   bikkuri2: { face: { surprised: 0.7 }, nod: -0.05 },
-  kyaa: { steps: [{ until: 1.0, face: { surprised: 0.9 }, nod: -0.05 }, { face: { happy: 0.55 }, tilt: -0.06 }] },
-  zekkyou: { steps: [{ until: 2.6, face: { surprised: 1.0 }, nod: -0.08 }, { face: { happy: 0.8 }, nod: -0.04 }] },
+  kyaa: { steps: [{ until: 1.0, face: { surprised: 0.9 }, nod: -0.05 }, { face: { grin: 0.55 }, tilt: -0.06 }] },
+  zekkyou: { steps: [{ until: 2.6, face: { surprised: 1.0 }, nod: -0.08 }, { face: { grin: 0.8 }, nod: -0.04 }] },
   // こわい・どきどき
   kowai: { face: { sad: 0.65, surprised: 0.16 }, nod: 0.06 },
   dokidoki: { face: { sad: 0.3, surprised: 0.18 }, tilt: -0.05 },

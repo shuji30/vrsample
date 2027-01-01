@@ -87,7 +87,9 @@ const LID = { from: 8, amount: 0.38 };
 export const lidFollow = (pitch) => LID.amount * smoothstep(LID.from, EYE_RANGE.down, pitch);
 /** 目が合ったときの微笑みと、にっこり笑った顔。目は細めきらない（ひとみが見えていないと、目が合って見えない） */
 const SMILE_FACE = { relaxed: 0.5, happy: 0.16 };
-const GRIN_FACE = { relaxed: 0.5, happy: 0.6 };
+const GRIN_FACE = { relaxed: 0.5, grin: 0.6 };
+/** grin は歯を見せる笑顔、happy は口を閉じて口角だけ上げる笑顔。grin の表情を持たないモデルでは happy にまとめる */
+const weightOf = (face, name, hasGrin) => (name === 'happy' && !hasGrin ? Math.max(face?.happy ?? 0, face?.grin ?? 0) : name === 'grin' && !hasGrin ? 0 : face?.[name] ?? 0);
 /**
  * 笑いの流れ（笑い始めてからの秒）：微笑む → にっこり → 微笑みに戻る → しばらく微笑んだまま → ゆっくりふつうの顔へ。
  * にっこりからすぐ無表情に戻ると、作り笑いに見える。gaze は目を離す時刻（微笑みが薄れてから）
@@ -367,25 +369,25 @@ const TUCK_POSE = {
  */
 const REACTIONS = {
   // 目を細めて、にっこり
-  nikkori: { face: { happy: 0.9 }, tilt: 0.06 },
+  nikkori: { face: { grin: 0.9 }, tilt: 0.06 },
   // 目は開けたまま、やわらかく微笑む
   hohoemi: { face: { relaxed: 0.75, happy: 0.25 }, tilt: -0.08, nod: 0.05 },
   // 少し口を開けて大よろこび。少し顔を上げる（口を大きく開けると、笑顔と重なって不自然に見える）
-  yorokobi: { face: { happy: 0.5, aa: 0.1 }, tilt: 0.04, nod: -0.10 },
+  yorokobi: { face: { grin: 0.5, aa: 0.1 }, tilt: 0.04, nod: -0.10 },
   // ウインク
   wink: { face: { blinkRight: 1.0, happy: 0.35, ee: 0.25 }, tilt: 0.16 },
   // えへへ（照れ笑い）。首をかしげる
-  ehehe: { face: { happy: 0.6, ee: 0.35 }, tilt: -0.20, nod: 0.06 },
+  ehehe: { face: { grin: 0.6, ee: 0.35 }, tilt: -0.20, nod: 0.06 },
   // びっくりしてから、にこっ
   bikkuri: {
     steps: [
       { until: 0.35, face: { surprised: 0.85, oh: 0.45 }, nod: -0.08 },
-      { face: { happy: 0.85 }, tilt: 0.08 },
+      { face: { grin: 0.85 }, tilt: 0.08 },
     ],
   },
 };
 const REACTION_NAMES = Object.keys(REACTIONS);
-const REACTION_FACES = ['happy', 'relaxed', 'surprised', 'angry', 'sad', 'aa', 'ih', 'ou', 'ee', 'oh', 'blinkRight'];
+const REACTION_FACES = ['happy', 'grin', 'relaxed', 'surprised', 'angry', 'sad', 'aa', 'ih', 'ou', 'ee', 'oh', 'blinkRight'];
 /** 口の形（しゃべるとき voice.js が入れる） */
 const MOUTH_SHAPES = ['aa', 'ih', 'ou', 'ee', 'oh'];
 
@@ -2537,7 +2539,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       nodWant = (step.nod ?? 0) * reaction.strength;
     }
     // セリフなどで笑ったあとは、微笑みを少し残してから、ふつうの顔へ戻る
-    if (want) { laughed = (want.happy ?? 0) > 0.3; glowUntil = 0; } else if (laughed) { laughed = false; glowUntil = elapsed + AFTERGLOW.seconds; }
+    if (want) { laughed = Math.max(want.happy ?? 0, want.grin ?? 0) > 0.3; glowUntil = 0; } else if (laughed) { laughed = false; glowUntil = elapsed + AFTERGLOW.seconds; }
     // 目が合ったときの笑い（SMILE_FLOW）。途中で目が離れたら、にっこりを先に、微笑みはゆっくり消す
     const smiling = contact && !contactEyes && elapsed > smileAt && !want;
     const at = elapsed - smileAt;
@@ -2547,7 +2549,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const grinWant = smiling ? smoothstep(...F.grin, at) * (1 - smoothstep(...F.back, at)) : 0;
     smileNow += (softWant - smileNow) * Math.min(1, dt * (want ? 2.6 : smiling || glow ? 8 : 1.1));
     grinNow += (grinWant - grinNow) * Math.min(1, dt * (smiling ? 8 : 2));
-    const smileOf = (name) => { const a = SMILE_FACE[name] ?? 0; return (a + ((GRIN_FACE[name] ?? 0) - a) * grinNow) * smileNow; };
+    const hasGrin = Boolean(expressions.expressionMap?.grin);
+    const smileOf = (name) => { const a = weightOf(SMILE_FACE, name, hasGrin); return (a + (weightOf(GRIN_FACE, name, hasGrin) - a) * grinNow) * smileNow; };
     if (smiling && smileNow > 0.4) { tiltWant = 0.05; nodWant = 0.02; }
     // 口は速く動かす（1 拍 0.13 秒ほど）。表情ほどなめらかにするとぼやける
     for (const name of MOUTH_SHAPES) {
@@ -2558,7 +2561,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // おどろいた口はもう開いているので、しゃべる口の形を重ねすぎない（あごが外れたように開く）
     const jaw = 1 - 0.75 * Math.min(1, faceNow.surprised);
     for (const name of REACTION_FACES) {
-      const target = want ? (want[name] ?? 0) * (reaction?.strength ?? 1) : (mood?.[name] ?? 0) * calm;
+      const target = want ? weightOf(want, name, hasGrin) * (reaction?.strength ?? 1) : weightOf(mood, name, hasGrin) * calm;
       faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? (want ? 9 : 2) : 2.4));
       const awake = name === 'surprised' || name === 'angry' || name === 'sad' ? 1 - napAmount : 1;
       expressions.setValue(name, Math.max(faceNow[name] * awake, (mouthNow[name] ?? 0) * jaw, smileOf(name)));
@@ -2570,7 +2573,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       bones.head.rotation.x += nodNow;
     }
     // 目を細めた笑顔（happy）にまばたきを重ねると潰れすぎる
-    const smile = Math.max(faceNow.happy, smileOf('happy'));
+    const smile = Math.max(faceNow.happy + faceNow.grin, smileOf('happy') + smileOf('grin'));
     // 笑っている目（細めた目）に、まばたきを重ねると目が潰れすぎる
     const open = 1 - Math.min(1, smile * 1.4);
     // 眠っているあいだは目を閉じ、表情を少しゆるめる

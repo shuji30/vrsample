@@ -15,14 +15,18 @@
    ```
    python -I blender/girl-dress/scripts/pack_vrm.py blender/girl-blouse/export/girl-blouse.vrm blender/girl-blouse/export/girl-blouse-before-light.vrm "Girl (blouse)" .014 .007 .15 .09 .08 7.5 .4
    ```
-5. 素材をまとめ、三角形を減らして `models/` へ置く（約 25MB → 7.4MB、三角形 30.2 万 → 6.6 万、素材 18 → 5）。`merged.vrm` と `simp.vrm` は途中の物なので、どこに置いてもよい。
+5. 素材をまとめ、三角形を減らす（約 25MB → 7.4MB、三角形 30.2 万 → 6.6 万、素材 18 → 5）。`merged.vrm`・`simp.vrm`・`slim.vrm` は途中の物なので、どこに置いてもよい。
    ```
    blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-blouse/export/girl-blouse-before-light.vrm merged.vrm
    node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=3200 body=3500 root=2500
-   python -I blender/common/slim_vrm.py simp.vrm models/girl-blouse.vrm
+   python -I blender/common/slim_vrm.py simp.vrm slim.vrm
+   ```
+6. 首を 3cm 短くして `models/` へ置く。数字は、首の付け根と頭の骨を下げる長さ（mm）。背も同じだけ低くなる。短くする前の控えは `export/girl-blouse-before-neck.vrm`。
+   ```
+   python -I blender/common/shorten_neck.py slim.vrm models/girl-blouse.vrm 14 16
    ```
 
-`models/girl-blouse.vrm` は軽くした後の物なので、直接は直さない。直すときは控え（`export/girl-blouse-before-light.vrm`。`export/` はコミットに入らない）に掛けてから、手順 5 をやり直す。
+`models/girl-blouse.vrm` は軽くした後の物なので、直接は直さない。直すときは控え（`export/girl-blouse-before-light.vrm`。`export/` はコミットに入らない）に掛けてから、手順 5 と 6 をやり直す。
 
 ## よく変える所（`make_blouse.py`）
 

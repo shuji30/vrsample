@@ -1,8 +1,9 @@
 # できあがった VRM の長い髪を、胸の骨から外して、頭につながる揺れる毛束の骨（hairLock_*）に付け直す。
 # 胸の骨に付いたままだと、顔を左右に回しても、胸元の髪が服に貼りついたように動かない。
-#   python -I hair_sway.py <元.vrm> <出力.vrm> <髪のメッシュ名の始まり> <体のメッシュ名の始まり（コンマ区切り）> [揺れ始める高さ] [毛先の高さ]
+#   python -I hair_sway.py <元.vrm> <出力.vrm> <髪のメッシュ名の始まり> <体のメッシュ名の始まり（コンマ区切り）> [揺れ始める高さ] [毛先の高さ] [bob]
 #   例： python -I hair_sway.py girl-onepiece-before-hairsway.vrm girl-onepiece.vrm X_Hair X_Body,X_Dress 1.44 1.285
 #         python -I hair_sway.py girl-dress-before-hairsway.vrm girl-dress.vrm X_Hair X_Body,X_Dress,X_Bodice,X_Wrap 1.44 1.13
+#         python -I hair_sway.py adult.vrm sway.vrm X_Hair X_Body,X_Dress 1.475 1.375 bob      # 首までの短い髪：横・後ろ寄りの横・後ろの 6 本。頬とあごの当たりを、頭の骨に足す
 #   ・毛束 6 本（前 4・後ろ 2。長い髪は前 2・後ろ 2）が、頭の子の揺れ物。立って正面を向いているときの髪の形は、元のまま
 #   ・当たり（コライダー）は、胸・鎖骨・肩・背中・首。大きさは体の形から測り、立ち姿の髪を押さない大きさにする
 #   ・動きは腰から見た位置で計算する（center）。歩きや乗り物の速さでは、髪が後ろへ流れない
@@ -15,6 +16,8 @@ STIFF, DRAG, GRAV, HIT = .9, .35, .35, .015  # 揺れ物の硬さ・抵抗・重
 STEPS = max(3, round((TOP-END)/.045))         # 1 本の毛束を何節に分けるか（1 節が 5cm 弱）
 LOCKS = (("F1_L", 20), ("F1_R", -20), ("F2_L", 50), ("F2_R", -50), ("B_L", 152), ("B_R", -152))   # 名前、頭のまわりの角度（前が 0・左が +）
 LONG = END < 1.2                             # 胸の下まで届く長い髪。前を 2 本に分けると、胸の横で別々の側へ滑って毛先が扇のように開くので、左右 1 本ずつにする
+BOB = "bob" in sys.argv[7:]
+if BOB: LOCKS = (("S_L", 58), ("S_R", -58), ("M_L", 105), ("M_R", -105), ("B_L", 155), ("B_R", -155)); STIFF, DRAG, HIT = 1.3, .45, .012
 if LONG: LOCKS = (("F_L", 32), ("F_R", -32), ("B_L", 152), ("B_R", -152))
 
 raw = open(src, "rb").read(); jl = struct.unpack_from("<I", raw, 12)[0]; J = json.loads(raw[20:20+jl]); BIN = bytearray(raw[28+jl:]); N, A, S = J["nodes"], J["accessors"], J["skins"]
@@ -88,10 +91,11 @@ loc = lambda p: (C@np.array([*p, 1.]))[:3].tolist()
 def seg(P, a, b):
     d = b-a; t = np.clip(((P-a)@d)/max(d@d, 1e-12), 0, 1); return np.linalg.norm(P-a-t[:, None]*d, axis=1)
 neck = W[HB["neck"]][:3, 3]; sh = W[HB["leftUpperArm"]][:3, 3]; mine = B[np.abs(B[:, 0]) < abs(sh[0])+.02]
-def solid(name, a, b=None):
+def solid(name, a, b=None, node=None):
     a = np.array(a, float); b = a if b is None else np.array(b, float); r = np.percentile(np.sort(seg(mine, a, b))[:400], 10); free = (seg(tips, a, b)-HIT).min()
     print("  %-12s 体の表面まで %.3f  髪まで %.3f" % (name, r, free)); r = float(max(.01, min(r, free-.001)))
-    cols.append({"node": chest, "shape": {"sphere": {"offset": loc(a), "radius": r}} if a is b or (a == b).all() else {"capsule": {"offset": loc(a), "tail": loc(b), "radius": r}}})
+    loc = lambda p: (np.linalg.inv(W[chest if node is None else node])@np.array([*p, 1.]))[:3].tolist()
+    cols.append({"node": chest if node is None else node, "shape": {"sphere": {"offset": loc(a), "radius": r}} if a is b or (a == b).all() else {"capsule": {"offset": loc(a), "tail": loc(b), "radius": r}}})
 y0 = sh[1]
 for s_ in (1, -1):
     solid("胸", (s_*.055, y0-.085, CZ+.030)); solid("胸の外", (s_*.085, y0-.075, CZ+.012)); solid("胸の上", (s_*.05, y0-.045, CZ+.005)); solid("鎖骨", (s_*.055, y0-.02, CZ-.018)); solid("肩", (s_*.05, y0-.015, sh[2]-.008), (s_*sh[0], y0-.012, sh[2])); solid("背中", (s_*.05, y0-.05, CZ-.035)); solid("肩甲骨", (s_*.09, y0-.05, CZ-.035)); solid("肩の後ろ", (s_*.05, y0-.012, CZ-.038), (s_*.10, y0-.015, CZ-.033))
@@ -106,6 +110,9 @@ if LONG:                                # 胸の下まで届く長い髪：布�
         cols.append({"node": chest, "shape": {"capsule": {"offset": loc(a), "tail": loc(b), "radius": r}}})
     STIFF, DRAG, GRAV = 1.1, .45, .30          # 長いぶん落ち着かせる。GRAV を増やすと、胸の上で髪が布に沈む
     solid("胸の頂の間", (.02, y0-.095, CZ+.058), (-.02, y0-.095, CZ+.058)); solid("みぞおち", (.02, y0-.17, CZ+.045), (-.02, y0-.17, CZ+.045))
+if BOB:                                 # 顔を振ったとき、横の髪が頬とあごへ入らないように
+    for s_ in (1, -1): solid("頬", (s_*.022, 1.445, CZ+.045), node=head); solid("あご", (s_*.018, 1.410, CZ+.045), node=head)
+    solid("後頭部", (0, 1.450, CZ+.005), node=head)
 groups.append({"name": "hairBody", "colliders": list(range(c0, len(cols)))}); g = len(groups)-1
 for nm, ids in chain.items():
     sb["springs"].append({"name": "hairLock_"+nm, "center": hips, "colliderGroups": [g], "joints": [{"node": i, "hitRadius": HIT, "stiffness": STIFF, "gravityPower": GRAV, "gravityDir": [0, -1, 0], "dragForce": DRAG} for i in ids]})

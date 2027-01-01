@@ -1,4 +1,4 @@
-# 女の子の実写寄り仕上げ（ワンピース・ワンピース 2・水着・ストリート）
+# 女の子の実写寄り仕上げ（花柄ワンピース・白ワンピース・水着・ストリート）
 
 書き出し済みの VRM を直接読み、肌・目・髪・顔・肩幅を直して書き出す。`.blend` は使わない（変えない）。
 
@@ -6,7 +6,7 @@
 blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # onepiece2 / swim / street も同じ
 ```
 
-- 元：`blender/girl-<名前>/export/girl-<名前>-before-real.vrm`（仕上げ前の控え。git に入らないので消さない。水着の控えは、ワンピース 2 人の顔の手本にも使う）
+- 元：`blender/girl-<名前>/export/girl-<名前>-before-real.vrm`（仕上げ前の控え。git に入らないので消さない。水着の控えは、花柄ワンピースと白ワンピースの 2 人の顔の手本にも使う）
 - 出力：`blender/girl-<名前>/export/real/girl-<名前>-real.vrm`。確かめてから `models/girl-<名前>.vrm` に写す
 - 元に戻す：控えを `models/girl-<名前>.vrm` に写す
 - 注意：Blender から書き出し直した VRM に仕上げをかけるときは、控えも新しいものに替える
@@ -51,7 +51,7 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 - 下まぶたの縁の形は、`flat_corner` の中の `y1`・`z1` の表（目の中心からの mm）で決まる。
 - 二重を画像に描くと、まばたきで画素が引きのばされて、ひきつれて見える。そのため帯にしてある。
 
-## ワンピース 2（白）の耳・髪・眉（`onepiece2` の設定）
+## 白ワンピースの耳・髪・眉（`onepiece2` の設定）
 
 | 設定 | 意味 |
 | --- | --- |
@@ -66,7 +66,7 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 
 ## 怒り・悲しみの表情（`add_moods.py`）
 
-完成した VRM に `angry`・`sad` の動きだけを足す。ワンピース・水着・ストリートは `real_vrm.py` の最後に自動で入る。ニットは、書き出したあとに手で流す：
+完成した VRM に `angry`・`sad` の動きだけを足す。花柄ワンピース・水着・ストリートは `real_vrm.py` の最後に自動で入る。ニットは、書き出したあとに手で流す：
 
 ```
 blender -b --factory-startup -P blender/common/add_moods.py -- knit <元.vrm> <出力.vrm>
@@ -78,7 +78,7 @@ blender -b --factory-startup -P blender/common/add_moods.py -- knit <元.vrm> <�
 
 ## 口を閉じる（`close_mouth.py`）
 
-無表情のとき、唇のあいだが 0.5〜0.8mm 開いていて、奥の暗い所や歯が線になって見えた。ドレス・ワンピース・ワンピース 2・水着・ストリートに掛けてある（ブラウスとニットは、もともと閉じている）。
+無表情のとき、唇のあいだが 0.5〜0.8mm 開いていて、奥の暗い所や歯が線になって見えた。ドレス・花柄ワンピース・白ワンピース・水着・ストリートに掛けてある（ブラウスとニットは、もともと閉じている）。
 モデルを作り直したら、最後（軽くする前）に掛け直す。
 
 ```
@@ -88,3 +88,28 @@ python -I blender/common/close_mouth.py <元.vrm> <出力.vrm>
 
 上下の唇の合わせ目を半分ずつ寄せる。話す・笑う・驚くの口は、寄せたぶんを足し戻すので、開き方は変わらない。
 掛ける前のモデルは `blender/girl-<名前>/export/girl-<名前>-before-shut.vrm`（コミットに入らない）。
+
+## スカートの揺れ（`skirt_sway.py`）と軽量化（2027-01-01）
+
+形や表情を直すときは、軽くする前の控えに掛けてから、揺れ → まとめる → 間引く → 容量を減らす、の順でやり直す。`<控え>` などは `blender/girl-<名前>/export/` の中（コミットに入らない）。
+
+```
+python -I blender/common/skirt_sway.py <控え> sway.vrm <下の表の値>          # 揺れのある子だけ
+blender -b --factory-startup -P blender/common/light_merge.py -- sway.vrm m.vrm
+node blender/common/light_simplify.mjs m.vrm s.vrm <下の表の値>
+python -I blender/common/slim_vrm.py s.vrm <出力.vrm>
+```
+
+| 子 | 控え | `skirt_sway.py` の値 | `light_simplify.mjs` の値 |
+| --- | --- | --- | --- |
+| ストリート | `girl-street-before-light.vrm` | 掛けない | `outfit=11000 parts=4500 face-normal=1.5 hair=30000` |
+| 水着 | `girl-swim-before-light.vrm` | `X_Skirt .92 .78 .28 - - legs` | `outfit=11000 face-normal=1.5 body=4500` |
+| ドレス | `girl-dress-before-light.vrm` | `X_Skirt .98` | `outfit=4500 face=12000 face-normal=1.5` |
+| 白ワンピース | `girl-onepiece2-seiko.vrm` | `X_Skirt 1.0 .80 .28 X_Belt X_Bow` | `outfit=6500 parts=2840 face=12000 face-normal=1.5 hair=25000` |
+
+ニットは肌や髪の材質が細かく分かれていて、まとめると見た目が変わるので、`light_merge.py` の代わりに `light_unpack.py` を使う（`blender/girl-knit/README.md`）。
+
+- `legs`：短いスカート用。左右の腿の骨の先に揺れる骨を足す。裾を 1 つの骨で動かす方式だと、座ったとき布が腿に沈むため。座り姿は元のまま。
+- ストリートとブラウスは、服が脚に密着していて、揺らすと腿にめり込むので掛けない。ニットは元から揺れる骨が 6 本ある。
+- 揺れる骨の名前は `hemSway_*`。`src/character.js` がこの名前で布と見分ける。
+- `skin-border=1`（`light_simplify.mjs`）：服の下で切ってある肌の切り口を動かさない。襟の近くで切ってある子は、付けないと襟の上に欠けが見える。

@@ -6,15 +6,18 @@ import fs from 'node:fs';
 import { MeshoptSimplifier as S } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 /** 部分ごとの三角形の数 */
-const KEEP = { face: 10000, lips: 1824, hand: 4500, foot: 3500, body: 4800, eye: 1120, parts: 2816, blend: 800, outfit: 6300, hair: 25000, root: 1100, stocking: 3500, skirt: 3500, lace: 4500, satin: 7000, shorts: 900, sleeve: 2600 };
+const KEEP = { face: 10000, lips: 1824, hand: 4500, foot: 3500, body: 4800, eye: 1120, parts: 2816, blend: 800, outfit: 6300, hair: 25000, root: 1100, stocking: 3500, skirt: 3500, lace: 4500, satin: 7000, shorts: 900, sleeve: 2600, shoe: 5000, chiffon: 2800, skirtlace: 4200, hairbase: 5000, knitwear: 9500 };
 /** 素材の名前で見分ける部分（light_merge.py が、まとめる前の名前と三角形の数を残している）。ほかは骨と画像の場所で見分ける */
-const BY_NAME = { X_Lips: 'lips', X_Stocking: 'stocking', X_GreySatin: 'skirt', X_BlouseLace: 'lace', X_Satin: 'satin', X_ShortsPurple: 'shorts', X_Lace: 'sleeve' };
+const BY_NAME = { X_Lips: 'lips', X_Stocking: 'stocking', X_GreySatin: 'skirt', X_BlouseLace: 'lace', X_Satin: 'satin', X_ShortsPurple: 'shorts', X_Lace: 'sleeve', X_MaryJaneL_M: 'shoe', X_MaryJaneR_M: 'shoe', OP_Chiffon: 'chiffon', X_SkirtLace_M: 'skirtlace', X_HairPony_M: 'hairbase', X_Outfit_M: 'knitwear', X_LipSkin: 'lips' };
 /** 陰影の重み。小さいと、小鼻の横・口角や、後頭部の髪の陰影が乱れる。face-normal=1.5 のように変えられる */
 const NORMAL = { face: 0.5, hair: 0.3 };
+/** 肌の切り口（服の下で切ってある所）を動かさない。襟の近くで切ってある子は、間引くと襟の上に欠けが見える。skin-border=1 で使う */
+let skinBorder = false;
 const [src, dst, ...rest] = process.argv.slice(2);
 for (const a of rest) {
   const [k, v] = a.split('=');
   if (k === 'face-normal') { NORMAL.face = Number(v); continue; }
+  if (k === 'skin-border') { skinBorder = v === '1'; continue; }
   if (!(k in KEEP)) throw new Error(`知らない部分 ${k}`);
   KEEP[k] = Number(v);
 }
@@ -60,6 +63,8 @@ const H = J.extensions.VRMC_vrm.humanoid.humanBones;
 const boneSet = (re) => new Set(Object.entries(H).filter(([k]) => re.test(k)).map(([, v]) => J.skins[0].joints.indexOf(v.node)));
 const HAND = boneSet(/Hand$|Thumb|Index|Middle|Ring|Little/);
 const FOOT = boneSet(/Foot$|Toes$/);
+const HEAD = boneSet(/^head$|^jaw$/);
+const EYES = boneSet(/Eye$/);
 
 for (const mesh of J.meshes) {
   for (const p of mesh.primitives) {
@@ -68,7 +73,8 @@ for (const mesh of J.meshes) {
     const I = get(p.indices);
     const n = P.length / 3;
     const names = mesh.extras?.targetNames ?? [];
-    const D = (p.targets ? MORPHS : []).map((m) => get(p.targets[names.indexOf(m)].POSITION));
+    const one = p.extras?.one;      // 体と顔が 1 枚の画像の子は、骨で顔を見分ける
+    const D = (p.targets ? MORPHS.filter((m) => names.includes(m)) : []).map((m) => get(p.targets[names.indexOf(m)].POSITION));
     // 頂点がどの部分か
     const heavy = (v, set) => {
       let s = 0;
@@ -76,7 +82,8 @@ for (const mesh of J.meshes) {
       return s > 0.5;
     };
     const part = (v) => {
-      if (mat === 'X_Skin') return U[v * 2] > 0.5 ? 'face' : heavy(v, HAND) ? 'hand' : heavy(v, FOOT) ? 'foot' : 'body';
+      if (mat === 'X_Skin' && one && heavy(v, EYES)) return 'eye';
+      if (mat === 'X_Skin') return (one ? heavy(v, HEAD) : U[v * 2] > 0.5) ? 'face' : heavy(v, HAND) ? 'hand' : heavy(v, FOOT) ? 'foot' : 'body';
       if (mat === 'X_Eye') return 'eye';
       if (mat === 'X_Blend') return mesh.name === 'X_Hair' ? 'root' : 'blend';
       if (mat === 'X_Outfit') return mesh.name === 'X_Body' ? 'parts' : 'outfit';
@@ -143,7 +150,7 @@ for (const mesh of J.meshes) {
       const uv = UV[k] ?? 0.05;
       const nw = NORMAL[k] ?? 0.02;
       const weights = [nw, nw, nw, uv, uv, ...D.flatMap(() => Array(3).fill(1 / size))];
-      const [res, err] = S.simplifyWithAttributes(new Uint32Array(idx.map((v) => now.get(v))), pos, 3, att, stride, weights, lk, want, 1, []);
+      const [res, err] = S.simplifyWithAttributes(new Uint32Array(idx.map((v) => now.get(v))), pos, 3, att, stride, weights, lk, want, 1, skinBorder && mat === 'X_Skin' ? ['LockBorder'] : []);
       for (const v of res) out.push(old[v]);
       console.log(k, idx.length / 3, '->', res.length / 3, `ずれの目安 ${(err * size * 1000).toFixed(2)}mm`);
     }

@@ -1,15 +1,15 @@
 # models/
 
 キャラクター（VRM）を置く場所です。どのモデルを読むかは `src/girlchoice.js` が決めます
-（既定はワンピースコーデ。開始画面の「女の子」で選べる）。モデルが無ければ**キャラクターだけ出ない**まま
+（既定は花柄ワンピース。開始画面の「女の子」で選べる）。モデルが無ければ**キャラクターだけ出ない**まま
 部屋はそのまま動きます。モデルが仕様を満たすかは `node scripts/vrm-audit.mjs models/*.vrm` で調べられます。
 
 ```
 models/girl-knit.vrm    Blender で作った自前のモデル・ニットコーデ（VRM 1.0。観覧車で風が吹くと前髪がめくれる。作り方は blender/girl-knit/）
 models/girl-swim.vrm    Blender で作った自前のモデル・水着コーデ（VRM 1.0）
 models/girl-street.vrm  Blender で作った自前のモデル・ストリートコーデ（VRM 1.0）
-models/girl-onepiece.vrm Blender で作った自前のモデル・ワンピースコーデ（VRM 1.0。作り方は blender/girl-onepiece/。既定）
-models/girl-onepiece2.vrm Blender で作った自前のモデル・ワンピースコーデ 2（VRM 1.0。白いレースのワンピース・昭和のアイドル風。作り方は blender/girl-onepiece2/）
+models/girl-onepiece.vrm Blender で作った自前のモデル・花柄ワンピース（VRM 1.0。作り方は blender/girl-onepiece/。既定）
+models/girl-onepiece2.vrm Blender で作った自前のモデル・白ワンピース（VRM 1.0。白いレースのワンピース・昭和のアイドル風。作り方は blender/girl-onepiece2/）
 models/girl-dress.vrm   Blender で作った自前のモデル・ドレスコーデ（VRM 1.0。深い紫のミニドレスとレースの袖。作り方は blender/girl-dress/）
 models/girl-blouse.vrm  Blender で作った自前のモデル・ブラウスコーデ（VRM 1.0。白いレース柄のブラウスとグレーのミニ、おだんご。作り方は blender/girl-blouse/）
 models/corgi.glb        Blender で作った自前のモデル・コーギーの「こむぎ」（GLB。骨入り。作り方は blender/corgi/make_corgi_real.py）

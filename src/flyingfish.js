@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
+import { floatOnWaves } from './waves.js';
 
 /**
  * トビウオ。クルーザー・ジェットスキーで沖を走っていると、船の前や横の海面から群れ（1〜4 匹）で飛び出し、
@@ -110,7 +111,7 @@ export function createFlyingFish({ blocked = () => false, pier = null } = {}) {
   ringGeo.rotateX(-Math.PI / 2);
   const rings = [];
   for (let i = 0; i < 10; i++) {
-    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+    const m = new THREE.Mesh(ringGeo, floatOnWaves(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })));
     m.visible = false;
     group.add(m);
     rings.push({ m, t: 1 });

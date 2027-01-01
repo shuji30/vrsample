@@ -245,7 +245,70 @@ for (const [k, CAR] of [['GT3', CARS.gt3], ['カブリオレ', CARS.cabriolet], 
 console.log('車ごとの違い');
 console.table(Object.fromEntries(Object.keys(traits.GT3).map((k) => [k, Object.fromEntries(Object.entries(traits).map(([n, v]) => [n, v[k]]))])));
 
-if (arg('json')) fs.writeFileSync(arg('json'), JSON.stringify({ cars, small, traits, spread }, null, 1));
+// --- ポケバイの傾き・海の波・セスナ ---------------------------------------------------------
+/** 全開で 6 秒走ってから、いっぱいに倒す。傾きと曲がりが 9 割になるまでの時間と、倒したままブレーキ・サイドブレーキ */
+function measureLean() {
+  const dt = 1 / 120;
+  const ride = (input, sec) => { const b = SMALL.ポケバイ(); for (let i = 0; i < 720; i++) b.update(dt, { throttle: 1 }); const log = []; for (let i = 0; i < sec / dt; i++) { const y = b.state.travelYaw; b.update(dt, input(i * dt)); log.push({ t: i * dt, lean: b.state.lean, turn: (b.state.travelYaw - y) / dt, slip: b.state.slip, wide: b.dynamics.wide }); } return log; };
+  const full = ride(() => ({ throttle: 1, steer: 1 }), 2);
+  const at = (k) => full.find((x) => x[k] > full.at(-1)[k] * 0.5).t;
+  const most = (log, k) => Math.max(...log.map((x) => Math.abs(x[k])));
+  return { '最大の傾き °': round(most(full, 'lean') * DEG, 1), '半分倒れるまで ms': Math.round(at('lean') * 1000), '半分曲がるまで ms': Math.round(at('turn') * 1000),
+    '倒してブレーキ：ふくらみ': round(most(ride((t) => ({ steer: 1, throttle: t < 0.8 ? 1 : 0, brake: t < 0.8 ? 0 : 1 }), 1.3), 'wide')), 'サイドブレーキの流れ °': round(most(ride((t) => ({ steer: 1, throttle: t < 0.8 ? 1 : 0, handbrake: t < 0.8 ? 0 : 1 }), 1.6), 'slip') * DEG, 1) };
+}
+const { waveUniforms, WAVE_MAX } = await load('waves.js');
+const { createCruiser } = await load('cruiser.js');
+/** 沖へまっすぐ 18 秒。上下・跳ね・目の上下（VR と PC の席） */
+function measureSea(make, fps = 72) {
+  const r = { 跳ねた回数: 0, '長い跳ね 秒': 0 };
+  for (const xr of [false, true]) {
+    const b = make();
+    const eye = { set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } };
+    const eyeY = () => (b.craft ? b.eye(new THREE.Vector3()).y : b.eye(eye).y);
+    let [lo, hi, seaLo, seaHi, was] = [99, -99, 99, -99, 0];
+    for (let t = 0; t < 22; t += 1 / fps) {
+      waveUniforms.seaTime.value += 1 / fps;
+      b.update(1 / fps, { throttle: 1 }, null, { xr });
+      if (t < 4) continue;
+      const y = eyeY();
+      const m = b.motion;
+      [lo, hi, seaLo, seaHi] = [Math.min(lo, y), Math.max(hi, y), Math.min(seaLo, m.y), Math.max(seaHi, m.y)];
+      if (!xr) { if (m.air > 0.1 && was <= 0.1) r.跳ねた回数++; was = m.air; r['長い跳ね 秒'] = Math.max(r['長い跳ね 秒'], round(m.air)); }
+    }
+    if (!xr) r['船体の上下 m'] = round(seaHi - seaLo);
+    r[xr ? '目の上下 VR m' : '目の上下 PC m'] = round(hi - lo, 3);
+  }
+  return r;
+}
+const THREE = await import('three');
+const atSea = (b) => { b.board(); b.hold = false; for (let i = 0; i < 260; i++) b.update(1 / 60, {}); b.debugPlace(-100, -200, Math.PI); return b; };
+const { createCessna } = await load('cessna.js');
+/** かんたん（既定）と ?flight=real。W を引き続けて失速するか、S だけで着陸できるか */
+function measureFlight(search) {
+  globalThis.location.search = search;
+  const fly = (setup, input, sec, each) => { const c = createCessna({}); const ev = []; c.onEvent = (k) => ev.push(k); c.board(); c.hold = false; setup(c); for (let t = 0; t < sec; t += 1 / 60) { c.update(1 / 60, input(t, c), null, {}); if (each?.(c, t)) break; } return [c, ev]; };
+  let stalled = 0;
+  fly((c) => c.debugAir(0, 150, -600, 0, 42), () => ({ throttle: 1 }), 30, (c) => { if (c.stalled) stalled++; });
+  let low = 1e9;
+  let back = 0;
+  fly((c) => c.debugAir(0, 150, -600, 0, 42), (t, c) => ({ throttle: back || c.stalled ? 0 : 1 }), 45, (c) => { if (c.stalled) back = 1; if (back) low = Math.min(low, c.altitude); return back && !c.stalled && c.pitch > -0.02; });
+  const [, off] = fly(() => {}, () => ({ throttle: 1 }), 14);
+  const lands = [];
+  for (let i = 0; i < 12; i++) lands.push(fly((c) => c.debugAir(-400, 2, 215, Math.PI / 2, 38), () => ({ brake: 1 }), 25, (c) => c.onGround)[1][0]);
+  globalThis.location.search = '';
+  return { 離陸: off.join(), '引き続けたときの失速 秒': round(stalled / 60, 1), '失速からの立て直し 最低の高さ m': back ? round(low, 0) : '-', 着陸: `${lands.filter((x) => x === 'touchdown').length}/12` };
+}
+const lean = measureLean();
+const sea = { ジェットスキー: measureSea(() => atSea(SMALL.ジェットスキー())), クルーザー: measureSea(() => atSea(createCruiser({}))) };
+const flight = { ふだん: measureFlight(''), '?flight=real': measureFlight('?flight=real') };
+console.log('ポケバイの傾き');
+console.table([lean]);
+console.log(`海の波（いちばん高い波 ±${round(WAVE_MAX)}m）`);
+console.table(sea);
+console.log('セスナ');
+console.table(flight);
+
+if (arg('json')) fs.writeFileSync(arg('json'), JSON.stringify({ cars, small, traits, spread, lean, sea, flight }, null, 1));
 
 if (has('check')) {
   /** 目標の範囲（計画書の完了の条件と、直す前の GT3 の値） */
@@ -264,6 +327,15 @@ if (has('check')) {
     ['ABS を切ると、ロックして制動が延びる', [T.GT3, T.カブリオレ].every((x) => x['ABS なし ロック %'] > 90 && x['ABS なし 制動 倍'] > 1.03)],
     ['TC を切ると、空転する', [T.GT3, T.カブリオレ].every((x) => x['空転 % TC あり'] < 20 && x['空転 % TC なし'] > 40)],
     ['カートは、曲がりながらのブレーキでお尻が出る（回りきらない）', T.カート['旋回ブレーキの滑り °'] > T.GT3['旋回ブレーキの滑り °'] && T.カート['旋回ブレーキの滑り °'] < 45],
+    ['ポケバイは、傾いてから曲がり、切り返しに時間がかかりすぎない', lean['半分曲がるまで ms'] >= lean['半分倒れるまで ms'] && lean['半分倒れるまで ms'] > 120 && lean['半分倒れるまで ms'] < 350 && lean['最大の傾き °'] < 41],
+    ['ポケバイは、倒したままのブレーキで外へふくらみ、サイドブレーキでお尻が流れる', lean['倒してブレーキ：ふくらみ'] > 0.4 && lean['サイドブレーキの流れ °'] > 15 && lean['サイドブレーキの流れ °'] < 35],
+    ['ポケバイの横の力は 0.7〜0.82G', small.ポケバイ['横 G'] >= 0.7 && small.ポケバイ['横 G'] <= 0.82],
+    ['ジェットスキーの横の力は、水の上らしく 1.2G まで', small.ジェットスキー['横 G'] > 0.9 && small.ジェットスキー['横 G'] <= 1.2],
+    ['ジェットスキーは波で跳ね、クルーザーは跳ねない', sea.ジェットスキー.跳ねた回数 >= 3 && sea.ジェットスキー['長い跳ね 秒'] < 0.8 && sea.クルーザー.跳ねた回数 === 0],
+    ['船体は沈みも浮きもしすぎない', Object.values(sea).every((x) => x['船体の上下 m'] < 1.1)],
+    ['VR の目の上下は、波を入れる前（ジェットスキー 5cm・クルーザー 8cm の幅）まで', sea.ジェットスキー['目の上下 VR m'] <= 0.05 && sea.クルーザー['目の上下 VR m'] <= 0.08],
+    ['セスナは、ふだんは失速せず、どちらも離陸・着陸できる', flight.ふだん['引き続けたときの失速 秒'] === 0 && Object.values(flight).every((x) => x.離陸 === 'liftoff' && x.着陸 === '12/12')],
+    ['?flight=real では、引き続けると失速し、離せば立て直せる', flight['?flight=real']['引き続けたときの失速 秒'] > 0.5 && flight['?flight=real']['失速からの立て直し 最低の高さ m'] > 60],
     ['でたらめな操作でも壊れない', Object.values(T).every((x) => x['でたらめ操作 10 分'] === 'よい')],
   ];
   for (const [what, ok] of TRAITS) if (!ok) { bad++; console.log(`外れ：${what}`); }

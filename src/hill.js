@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { roadCorridor, nearRoad } from './roaddata.js';
 import { CIRCUIT_ZONE } from './circuit.js';
+import { waveCalm, waveHeight, waveUniforms, waveVertex } from './waves.js';
 
 /**
  * 海の見える丘。家・庭・公園は丘の上の平らな所（PLATEAU）にあり、まわりの土地が下っていく。
@@ -14,7 +15,8 @@ import { CIRCUIT_ZONE } from './circuit.js';
  * すぐ下（-2cm）に置き、芝生の端とぴったり合うよう、端の座標を格子の線に入れる。
  * 色は芝生と同じ草の模様に、急な斜面は岩、海の近くは砂を混ぜる（onBeforeCompile で高さから）。
  *
- * 海は大きな円盤。波の凹凸（法線の模様）を流して、きらきらさせる。遠くの丘には木を点々と植える。
+ * 海は大きな円盤。見ている人のまわりは本当に波打たせ（waves.js。船の動きと同じ波）、細かい凹凸は法線の模様を流して、
+ * きらきらさせる。遠くの丘には木を点々と植える。
  */
 export const PLATEAU = { minX: -35, maxX: 35, minZ: -41, maxZ: 15 };
 export const SEA_LEVEL = -26;
@@ -255,6 +257,49 @@ function seaDepthTexture() {
   return { texture, bounds };
 }
 
+/** その場所での、波の大きさ（0〜1。浅い所ほど小さい） */
+export const seaCalm = (x, z) => waveCalm(SEA_LEVEL - hillHeight(x, z));
+
+const SEA_RADIUS = 1900;
+/**
+ * 海の網目：まん中（見ている人の真下）ほど細かい円盤。輪の間隔は 0.8m から始めて、外へ行くほど広げる。
+ * 回さずに水平に作る（波を足すシェーダーが、上下を Y として扱う）
+ */
+function seaGeometry() {
+  const SEG = 144;
+  const radii = [];
+  for (let r = 0.8, step = 0.8; r < SEA_RADIUS; r += step) { radii.push(r); step = Math.max(step, r * 0.06); }
+  radii.push(SEA_RADIUS);
+  const pos = [0, 0, 0];
+  const normal = [0, 1, 0];
+  const uv = [0.5, 0.5];
+  const index = [];
+  radii.forEach((r, j) => {
+    for (let i = 0; i < SEG; i++) {
+      // 1 周おきに半目ずらして、網目が放射状の筋に見えないように
+      const a = ((i + (j % 2) / 2) / SEG) * Math.PI * 2;
+      pos.push(Math.cos(a) * r, 0, Math.sin(a) * r);
+      normal.push(0, 1, 0);
+      uv.push(0.5 + (Math.cos(a) * r) / SEA_RADIUS / 2, 0.5 - (Math.sin(a) * r) / SEA_RADIUS / 2);
+    }
+    const now = 1 + j * SEG;
+    for (let i = 0; i < SEG; i++) {
+      const n = (i + 1) % SEG;
+      if (j === 0) { index.push(0, now + n, now + i); continue; }
+      const was = now - SEG;
+      // ずらした向きに合わせて、対角線を選ぶ
+      if (j % 2) index.push(was + i, was + n, now + i, was + n, now + n, now + i);
+      else index.push(was + i, now + n, now + i, was + i, was + n, now + n);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  return g;
+}
+
 export function createHill(tex) {
   const group = new THREE.Group();
   group.name = 'hill';
@@ -473,16 +518,18 @@ float hillNoise( vec3 p ) {
   // 遠くの格子状の照り返しが目立つ）。遠いほど凹凸を弱める（30m から 300m で 15% まで。VR でのちらつきを抑える）
   normalMap.anisotropy = 8;
   const seaWave = { value: new THREE.Vector2() };
-  const seaTime = { value: 0 };
+  waveUniforms.seaDepth.value = seaDepth.texture;
+  waveUniforms.seaDepthBounds.value = seaDepth.bounds;
   seaMat.onBeforeCompile = (shader) => {
+    waveVertex(shader);
     shader.uniforms.seaWave = seaWave;
-    shader.uniforms.seaTime = seaTime;
-    shader.uniforms.seaDepth = { value: seaDepth.texture };
-    shader.uniforms.seaDepthBounds = { value: seaDepth.bounds };
     shader.uniforms.seaBeach = { value: new THREE.Vector4(BEACH.minX - 6, -104, BEACH.maxX + 6, -70) };
     shader.vertexShader = 'varying vec3 vSeaPos;\n' + shader.vertexShader
       .replace('#include <project_vertex>', `#include <project_vertex>
-      vSeaPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
+      vSeaPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`)
+      // 模様は場所で決める（網目は見ている人について動くので、網目の座標だと模様まで動く）
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+      vNormalMapUv = ( normalMapTransform * vec3( vec2( seaAt.x, - seaAt.y ) / ${(SEA_RADIUS * 2).toFixed(1)} + 0.5, 1.0 ) ).xy;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `uniform vec2 seaWave;
 uniform float seaTime;
@@ -554,9 +601,9 @@ void main() {
       #endif
       #include <opaque_fragment>`);
   };
-  seaMat.customProgramCacheKey = () => 'sea3';
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(1900, 96), seaMat);
-  sea.rotation.x = -Math.PI / 2;
+  seaMat.customProgramCacheKey = () => 'sea4';
+  const sea = new THREE.Mesh(seaGeometry(), seaMat);
+  sea.frustumCulled = false;
   sea.position.y = SEA_LEVEL;
   sea.name = 'sea';
   group.add(sea);
@@ -628,7 +675,7 @@ void main() {
     boat.position.set(x, SEA_LEVEL, z);
     boat.rotation.y = 0.9;
     group.add(boat);
-    boats.push({ boat, x, z, phase: Math.random() * 6 });
+    boats.push({ boat, x, z, calm: seaCalm(x, z), phase: Math.random() * 6 });
   }
 
   let time = 0;
@@ -638,14 +685,22 @@ void main() {
     groundMaterial: ground,
     far: { spots, broad, old: [leaves, crowns, trunks], islands },
     lighthouseLamp: lampMat,
-    update(dt) {
+    /** eye：見ている人の位置（波打たせる網目を、そのまわりに置く） */
+    update(dt, eye = null) {
       time += dt;
+      if (eye) {
+        sea.position.x = eye.x;
+        sea.position.z = eye.z;
+        waveUniforms.waveEye.value.x = eye.x;
+        waveUniforms.waveEye.value.y = eye.z;
+      }
       // 波を流す
       normalMap.offset.set(time * 0.012, time * 0.007);
       seaWave.value.set(-time * 0.009, time * 0.011);
-      seaTime.value = time;
+      waveUniforms.seaTime.value = time;
       for (const b of boats) {
         b.boat.position.x = b.x + Math.sin(time * 0.02 + b.phase) * 40;
+        b.boat.position.y = SEA_LEVEL + waveHeight(b.boat.position.x, b.z, b.calm) * 0.8;
         b.boat.rotation.z = Math.sin(time * 0.8 + b.phase) * 0.05;
       }
     },

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { SEA_LEVEL, hillHeight } from './hill.js';
+import { SEA_LEVEL, hillHeight, seaCalm } from './hill.js';
+import { floatOnWaves, waveHeight } from './waves.js';
+import { HULLS, createBoatMotion, softHeave } from './boatdynamics.js';
 
 /**
  * 船着き場とクルーザー。砂浜の東寄り（パラソルから 20m ほど東）から、北の沖へ桟橋が延びる。
@@ -12,7 +14,9 @@ import { SEA_LEVEL, hillHeight } from './hill.js';
  * 浅瀬・岩場・桟橋・島・灯台の岩・高架の橋脚・ジェットスキーにはぶつかる（world.js が blocked で渡す）。
  * 桟橋のそばで止まって E で降りる。沖で降りると、暗くしてから桟橋へ戻す（女の子も）。
  *
- * VR 酔いにくいように、リグは向きだけ回す（船の傾き・揺れは目に入れず、上下の揺れを半分だけ）。
+ * 波（waves.js）に合わせて、船体がゆっくり上下・傾きする（boatdynamics.js）。
+ *
+ * VR 酔いにくいように、リグは向きだけ回す（船の傾きは目に入れず、上下は 4cm まで。船体もそれに合わせて静かに見せる）。
  * PC は C で後ろの斜め上からの視点。
  */
 export const PIER = {
@@ -86,8 +90,8 @@ export function makeWake() {
   }
   const wakeTex = new THREE.CanvasTexture(wc);
   wakeTex.colorSpace = THREE.SRGBColorSpace;
-  const wakeMat = new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, fog: true });
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), wakeMat);
+  const wakeMat = floatOnWaves(new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, fog: true }));
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 10, 28), wakeMat);   // 波に沿って曲がるように、細かく分ける
   wake.renderOrder = 2;
   wake.frustumCulled = false;
   return wake;
@@ -317,7 +321,8 @@ export function createCruiser({ blocked = () => false } = {}) {
   let girlSeated = false;
   let girlComing = false;
   let time = 0;
-  let bob = 0;
+  let eyeHeave = 0;         // 目に伝える上下（m）
+  const hullMotion = createBoatMotion(HULLS.cruiser);
   let onBump = null;
   let bumpCool = 0;
   // 船体の当たり（船のローカル：横 x・前 z）。とがった船首から船尾の角まで
@@ -328,22 +333,30 @@ export function createCruiser({ blocked = () => false } = {}) {
     return hull.every(([r, f]) => { const px = x + fx * f + fz * r; const pz = z + fz * f - fx * r; return !blocked(px, pz); });
   };
 
-  function placeModel(dt) {
+  /** ctx：乗っているとき kartdrive.js から（xr = VR） */
+  function placeModel(dt, ctx = null) {
     time += dt;
     const speed01 = Math.min(1, Math.abs(v) / CRUISE);
-    bob = Math.sin(time * 1.3) * 0.05 + Math.sin(time * 0.7 + 1) * 0.03;
-    boat.position.set(pos.x, SEA_LEVEL + bob, pos.y);
-    // 曲がると外へ少し傾き、速いと船首が少し上がる。波で少し揺れる（VR の目には上下を半分だけ出す）
+    const calm = seaCalm(pos.x, pos.y);
+    const sin = Math.sin(state.yaw);
+    const cos = Math.cos(state.yaw);
+    hullMotion.step(dt, (ahead, left) => waveHeight(pos.x + sin * ahead + cos * left, pos.y + cos * ahead - sin * left, calm));
+    const wave = hullMotion.state;
+    // VR では目をほとんど上下させないので、船体の揺れも弱める
+    eyeHeave = ctx?.xr ? softHeave(wave.y, 0.4, 0.04) : wave.y * 0.7;
+    const heave = ctx?.xr ? eyeHeave : wave.y;
+    const tilt = ctx?.xr ? 0.3 : 1;
+    boat.position.set(pos.x, SEA_LEVEL + heave, pos.y);
+    // 曲がると外へ少し傾き、速いと船首が少し上がる
     roll += (THREE.MathUtils.clamp(-rate * v * 0.012, -0.07, 0.07) - roll) * Math.min(1, dt * 2);
-    boat.rotation.set(Math.sin(time * 0.9) * 0.012 - speed01 * 0.03, state.yaw, roll + Math.sin(time * 1.1) * 0.01, 'YXZ');
-    state.bob = bob;
+    boat.rotation.set(-wave.pitch * tilt - speed01 * 0.03, state.yaw, roll + wave.roll * tilt, 'YXZ');
     // 引き波
     const wake = model.userData.wake;
     const len = Math.min(40, Math.abs(v) * 3);
     wake.visible = v > 0.5;
     wake.scale.set(8 + v * 0.8, len, 1);
     const back = 5.5 + len / 2;
-    wake.position.set(pos.x - Math.sin(state.travelYaw) * back, SEA_LEVEL + 0.03, pos.y - Math.cos(state.travelYaw) * back);
+    wake.position.set(pos.x - Math.sin(state.travelYaw) * back, SEA_LEVEL + 0.05, pos.y - Math.cos(state.travelYaw) * back);
     wake.rotation.set(-Math.PI / 2, state.travelYaw, 0, 'YXZ');
     // 舵輪：左へ切ると（運転席から見て）左回り
     // 面がこちらを向いたので、左へ切る（steer > 0）と、こちらから見て左回り（+Z まわり）
@@ -356,10 +369,11 @@ export function createCruiser({ blocked = () => false } = {}) {
     pos.set(DOCK.x, DOCK.z);
     state.yaw = state.travelYaw = DOCK.yaw;
     v = 0; rate = 0; roll = 0; state.steer = 0; state.speed = 0;
+    hullMotion.reset();
     placeModel(0);
   }
 
-  function update(dt, input) {
+  function update(dt, input, clamp = null, ctx = null) {
     bumpCool -= dt;
     if (phase === 'boarding') {
       wait += dt;
@@ -400,7 +414,7 @@ export function createCruiser({ blocked = () => false } = {}) {
       state.travelYaw = state.yaw;
     }
     state.speed = v;
-    placeModel(dt);
+    placeModel(dt, ctx);
   }
 
   const eyeLocal = new THREE.Vector3(-0.5, DECK + 0.55 + 0.72, -1.15);
@@ -422,13 +436,13 @@ export function createCruiser({ blocked = () => false } = {}) {
     },
     board() { riding = true; toDock(); phase = 'boarding'; wait = 0; },
     leave() { riding = false; phase = 'docked'; toDock(); },
-    /** 目（操縦席の右。船の上下の揺れは半分だけ。傾きは入れない） */
+    /** 目（操縦席の右。傾きは入れない。上下は、VR では 4cm まで） */
     eye(out = new THREE.Vector3()) {
       const yaw = state.yaw;
       const c = Math.cos(yaw);
       const sn = Math.sin(yaw);
       // 船のローカル（横 x・前 z）を、向きだけ回してワールドへ
-      out.set(pos.x + eyeLocal.x * c + eyeLocal.z * sn, SEA_LEVEL + eyeLocal.y + bob * 0.5, pos.y - eyeLocal.x * sn + eyeLocal.z * c);
+      out.set(pos.x + eyeLocal.x * c + eyeLocal.z * sn, SEA_LEVEL + eyeLocal.y + eyeHeave, pos.y - eyeLocal.x * sn + eyeLocal.z * c);
       return out;
     },
     /** PC の後ろからの視点（C） */
@@ -464,6 +478,8 @@ export function createCruiser({ blocked = () => false } = {}) {
     get rpm01() { return 0.18 + Math.min(1, Math.abs(v) / CRUISE) * 0.45; },
     get speed() { return v; },
     get turnRate() { return rate; },
+    /** 波での動き（検証用。boatdynamics.js） */
+    motion: hullMotion.state,
     get phase() { return phase; },
     get riding() { return riding; },
     /** 桟橋のそば（降りても暗くしなくてよい所）にいるか */
@@ -478,6 +494,6 @@ export function createCruiser({ blocked = () => false } = {}) {
     get nearIsland() { return Math.hypot(pos.x + 260, pos.y + 520) < 230; },
     boat,
     /** 試験用：いる所と向きを入れる */
-    debugPlace(x, z, yaw) { pos.set(x, z); state.yaw = state.travelYaw = yaw; v = 0; state.speed = 0; placeModel(0); },
+    debugPlace(x, z, yaw) { pos.set(x, z); state.yaw = state.travelYaw = yaw; v = 0; state.speed = 0; hullMotion.reset(); placeModel(0); },
   };
 }

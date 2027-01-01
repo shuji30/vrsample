@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { SEA_LEVEL, hillHeight } from './hill.js';
+import { SEA_LEVEL, hillHeight, seaCalm } from './hill.js';
+import { waveHeight } from './waves.js';
+import { HULLS, createBoatMotion, softHeave } from './boatdynamics.js';
 import { PIER, makeWake } from './cruiser.js';
 import { dressCraft } from './craftmodel.js';
 
@@ -15,13 +17,17 @@ import { dressCraft } from './craftmodel.js';
  * 海の上だけを走る：浅瀬（水深 0.35m より浅い）・岩場・桟橋・クルーザー・灯台の岩・島にはぶつかって跳ね返る。
  * 沖は灯台と島のまわりまで（中心から 800m）。
  *
- * VR 酔いにくいように、リグは向きだけ回す（曲がるときの車体の傾き・波の上下は、目には入れない）。
+ * 波（waves.js）に合わせて船体が上下・前後左右に傾き、速いと波に乗り上げて跳ねる（boatdynamics.js）。
+ * 曲がるのは水を噴く向きを変えるから：アクセルを離すと曲がりにくく、跳ねているあいだは加速も曲がりもできない。
+ *
+ * VR 酔いにくいように、リグは向きだけ回す（曲がるときの車体の傾きは目に入れず、波の上下は 2cm まで。船体もそれに合わせて静かに見せる）。
  * PC は C で後ろからの視点。
  */
 const DOCK = { x: 25.0, z: -106, yaw: -Math.PI / 2 };
 const MAX = 20;           // 最高速（m/s。72km/h）
 const ACC = 9;
 const REVERSE = 2.5;
+const TURN_MAX = 11;      // 曲がる力の限り（m/s²）。水の上なので、速いほど大回りになる
 const SEAT_TOP = 0.84;    // 席の上の高さ（喫水線から）
 /** 灯台の岩（hill.js）と島（hill.js の円すい。すそは 1.35 倍に広がり、南北は 0.7 倍） */
 const ROCKS = [{ x: 150, z: -230, r: 12 }];
@@ -195,7 +201,9 @@ export function createJetski({ blocked = () => false } = {}) {
   let held = 0;
   let onBump = null;
   let bumpCool = 0;
-  let bob = 0;
+  let jet = 0;              // 水を噴いている強さ（0〜1。アクセルに少し遅れる）
+  let eyeHeave = 0;         // 目に伝える上下（m）
+  const hullMotion = createBoatMotion(HULLS.jetski);
   const eyeLocal = new THREE.Vector3(0, SEAT_TOP + 0.78, -0.3);
   const hull = [[0, 1.55], [0.5, 0.6], [-0.5, 0.6], [0, 0], [0.45, -1.5], [-0.45, -1.5]];
   const free = (x, z, yaw) => {
@@ -204,42 +212,58 @@ export function createJetski({ blocked = () => false } = {}) {
     return hull.every(([r, f]) => { const px = x + fx * f + fz * r; const pz = z + fz * f - fx * r; return !seaBlocked(px, pz) && !blocked(px, pz); });
   };
 
-  function placeModel(dt) {
+  /** ctx：乗っているとき kartdrive.js から（xr = VR、fromSeat = 席から見ている） */
+  function placeModel(dt, ctx = null) {
     time += dt;
     const speed01 = Math.min(1, Math.abs(v) / MAX);
-    bob = Math.sin(time * 2.1) * 0.035 * (1 + speed01) + Math.sin(time * 5.3 + 1) * 0.012 * speed01;
+    const calm = seaCalm(pos.x, pos.y);
+    const sin = Math.sin(state.yaw);
+    const cos = Math.cos(state.yaw);
+    hullMotion.step(dt, (ahead, left) => waveHeight(pos.x + sin * ahead + cos * left, pos.y + cos * ahead - sin * left, calm), speed01 ** 2);
+    const wave = hullMotion.state;
+    // VR では目をほとんど上下させないので、船体の揺れも弱める（目と船体が離れると、席がせり上がって見える）
+    eyeHeave = ctx?.xr ? softHeave(wave.y, 0.2, 0.02) : wave.y * 0.6;
+    const heave = ctx?.xr ? eyeHeave : wave.y;
+    const tilt = ctx?.xr ? 0.3 : 1;
     craft.position.set(pos.x, SEA_LEVEL - 0.06 + speed01 * 0.06, pos.y);
     craft.rotation.set(0, state.yaw, 0);
     // 曲がると内へ傾き、速いと先が少し上がる
-    roll += (THREE.MathUtils.clamp(-rate * v * 0.03, -0.42, 0.42) - roll) * Math.min(1, dt * 4);
+    roll += (THREE.MathUtils.clamp(-rate * v * 0.036, -0.42, 0.42) - roll) * Math.min(1, dt * 4);
     pitch += (-0.06 * speed01 - pitch) * Math.min(1, dt * 2);
-    model.position.y = bob;
-    model.rotation.set(pitch + Math.sin(time * 1.7) * 0.015, 0, roll + Math.sin(time * 1.3) * 0.02, 'YXZ');
+    model.position.y = heave;
+    model.rotation.set(pitch - wave.pitch * tilt, 0, roll + wave.roll * tilt, 'YXZ');
     steering.rotation.y = state.steer * 0.35;
     gauge?.(riding ? Math.round(Math.abs(v) * 3.6) : null);
     const len = Math.min(24, Math.abs(v) * 1.5);
     wake.visible = v > 0.8;
     wake.scale.set(2.2 + v * 0.35, len, 1);
     const back = 1.6 + len / 2;
-    wake.position.set(pos.x - Math.sin(state.travelYaw) * back, SEA_LEVEL + 0.03, pos.y - Math.cos(state.travelYaw) * back);
+    wake.position.set(pos.x - Math.sin(state.travelYaw) * back, SEA_LEVEL + 0.05, pos.y - Math.cos(state.travelYaw) * back);
     wake.rotation.set(-Math.PI / 2, state.travelYaw, 0, 'YXZ');
     craft.updateMatrixWorld(true);
   }
   placeModel(0);
 
-  function update(dt, input) {
+  function update(dt, input, clamp = null, ctx = null) {
     bumpCool -= dt;
     if (hold) { held += dt; if (held > 40) hold = false; }
     const throttle = hold ? 0 : input?.throttle ?? 0;
     const brake = hold ? 0 : input?.brake ?? 0;
     state.steer += ((input?.steer ?? 0) - state.steer) * Math.min(1, dt * 8);
-    if (throttle > 0.02) v += throttle * ACC * (1 - Math.max(0, v) / MAX) * dt;
+    // 跳ねているあいだは、水を噴けない
+    const bite = hullMotion.state.air > 0.05 ? 0 : 1;
+    jet += (Math.max(throttle, brake * 0.6) * bite - jet) * Math.min(1, dt * (bite ? 5 : 12));
+    if (throttle > 0.02) v += throttle * bite * ACC * (1 - Math.max(0, v) / MAX) * dt;
     if (brake > 0.02) v = Math.max(-REVERSE, v - brake * 6 * dt);
     v -= v * 0.05 * dt;
     if (throttle < 0.02 && brake < 0.02) v -= Math.sign(v) * Math.min(Math.abs(v), 1.4 * dt);
     // 向き：速いほどよく曲がる（止まっていても少しは回る）。後ろへ進むときは逆
     const grip = 0.3 + 0.7 * Math.min(1, Math.abs(v) / 4);
-    rate = state.steer * (0.45 + 0.75 * Math.min(1, Math.abs(v) / 8)) * grip * (v < -0.1 ? -1 : 1);
+    // 曲がる力には限りがある。速いのにアクセルを離すと、さらに曲がりにくい（ゆっくりのときは、桟橋に寄せられるように曲がる）
+    const thrust = THREE.MathUtils.lerp(1, 0.35 + 0.65 * jet, THREE.MathUtils.smoothstep(Math.abs(v), 2, 7));
+    const most = (TURN_MAX / Math.max(1, Math.abs(v))) * thrust;
+    const want = THREE.MathUtils.clamp(state.steer * (0.45 + 0.75 * Math.min(1, Math.abs(v) / 8)) * grip * thrust, -most, most) * (v < -0.1 ? -1 : 1);
+    rate += (want - rate) * Math.min(1, dt * (bite ? 9 : 1.5));
     state.yaw += rate * dt;
     // 進む向きは少し遅れてついてくる（水の上で横へ流れる）
     let slip = state.yaw - state.travelYaw;
@@ -264,13 +288,14 @@ export function createJetski({ blocked = () => false } = {}) {
     }
     state.speed = v;
     state.lateral = 0;
-    placeModel(dt);
+    placeModel(dt, ctx);
   }
 
   function toDock() {
     pos.set(DOCK.x, DOCK.z);
     state.yaw = state.travelYaw = DOCK.yaw;
-    v = 0; rate = 0; state.steer = 0; state.speed = 0;
+    v = 0; rate = 0; jet = 0; state.steer = 0; state.speed = 0;
+    hullMotion.reset();
     placeModel(0);
   }
 
@@ -289,11 +314,11 @@ export function createJetski({ blocked = () => false } = {}) {
     idle(dt) { if (!riding) { v = 0; rate = 0; placeModel(dt); } },
     board() { riding = true; toDock(); hold = true; held = 0; },
     leave() { riding = false; hold = false; toDock(); },
-    /** 目（前の席。車体の傾き・上下は入れない） */
+    /** 目（前の席。車体の傾きは入れない。波の上下は、VR では 2cm まで） */
     eye(out = new THREE.Vector3()) {
       craft.updateMatrixWorld(true);
       const e = craft.localToWorld(out.copy(eyeLocal));
-      e.y += bob * 0.3;
+      e.y += eyeHeave;
       return e;
     },
     /** 乗り口（kartdrive.js の E）：桟橋の西の縁のうち、from にいちばん近い所（つないであるときだけ） */
@@ -331,11 +356,13 @@ export function createJetski({ blocked = () => false } = {}) {
     get rpm01() { return 0.2 + Math.min(1, Math.abs(v) / MAX) * 0.7; },
     get speed() { return v; },
     get turnRate() { return rate; },
+    /** 波での動き（検証用。boatdynamics.js） */
+    motion: hullMotion.state,
     get riding() { return riding; },
     get position() { return craft.position; },
     craft,
     model,
     /** 試験用：いる所と向きを入れる */
-    debugPlace(x, z, yaw) { pos.set(x, z); state.yaw = state.travelYaw = yaw; placeModel(0); },
+    debugPlace(x, z, yaw) { pos.set(x, z); state.yaw = state.travelYaw = yaw; hullMotion.reset(); placeModel(0); },
   };
 }

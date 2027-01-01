@@ -581,6 +581,7 @@ export function createWorld(renderer, scene, {
   scene.add(seagulls.group);
   const gullEar = new THREE.Vector3();
   const whaleEar = new THREE.Vector3();
+  const seaEye = new THREE.Vector3();
   // トビウオ：船で沖を走っていると、前や横から群れで飛び出して滑空する。女の子が乗っていたら声をあげる
   const flyingFish = createFlyingFish({ blocked: (x, z) => seaBlocked(x, z) || road.pierBlocked(x, z), pier: { x: PIER.x, z: PIER.headZ } });
   scene.add(flyingFish.group);
@@ -1374,7 +1375,7 @@ export function createWorld(renderer, scene, {
     // プレイヤーが乗っていないシーソーは、ゆっくりプレイヤーの側へ下りて止まる
     if (!seesawGame?.wanted) seesaw.update(dt, {});
     fireworks.update(dt, camera);
-    park.hill.update(dt);
+    park.hill.update(dt, camera ? camera.getWorldPosition(seaEye) : null);
     // こむぎ。走りまわりはじめたら、近くの女の子が声をあげる
     boomerang.update(dt);
     if (corgi) {

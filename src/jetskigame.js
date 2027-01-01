@@ -143,7 +143,7 @@ export function createJetskiGame({ character, jetski, beach = null, voice = null
     talkIn -= dt;
     const v = jetski.speed;
     if (v > 16 && fastSaid < 0) { voice?.say('jetFast'); body.smile(2, 1); fastSaid = 25; talkIn = Math.max(talkIn, 8); return; }
-    if (Math.abs(jetski.turnRate) > 0.7 && v > 9 && turnSaid < 0) { voice?.say('jetTurn', { chance: 0.8 }); turnSaid = 12; talkIn = Math.max(talkIn, 6); return; }
+    if (Math.abs(jetski.turnRate) * v > 8 && v > 9 && turnSaid < 0) { voice?.say('jetTurn', { chance: 0.8 }); turnSaid = 12; talkIn = Math.max(talkIn, 6); return; }
     if (talkIn < 0) { voice?.say(v > 3 ? 'jetFun' : 'jetStop', { chance: 0.8 }); talkIn = 18 + Math.random() * 12; }
   }
 

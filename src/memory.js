@@ -20,7 +20,7 @@ export const PLAY_LABELS = {
   catch: 'キャッチボール', tennis: 'テニス', kart: 'カート', bike: 'ポケバイ', seesaw: 'シーソー', buranko: 'ブランコ',
   fishing: '釣り', horse: '乗馬', carousel: 'メリーゴーランド', ferris: '観覧車', coaster: 'ジェットコースター',
   golf: 'パットゴルフ', billiard: 'ビリヤード', seat: 'おしゃべり', beach: '海辺', cruiser: 'クルーザー',
-  jetski: 'ジェットスキー', dive: 'ダイビング', cessna: 'セスナ', f40: 'ドライブ', gt3: 'GT3 のレース',
+  jetski: 'ジェットスキー', dive: 'ダイビング', cessna: 'セスナ', f40: 'ドライブ', gt3: 'GTレース',
 };
 
 /** 「つぎは？」に出す順（座って話すは出さない） */

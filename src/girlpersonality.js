@@ -32,7 +32,7 @@ export const GIRL_PERSONALITIES = {
     chat: { ask: 0.45, idle: 30, greet: 0.7 },
     lines: {
       kartInvite: ['わたしもカートにのるね！'], racePlayerWin: ['すごーい！いちばんだね！', 'まけちゃった…つぎはまけないよ！'],
-      gt3Invite: ['サーキット！わたしも GT3 でいくね！'], gt3Grid: ['じゅんびはいい？'], gt3Lose: ['すごーい！いちばんだね！'], gt3Again: ['もういっかい？いいよ！'],
+      gt3Invite: ['サーキット！わたしも GTカーでいくね！'], gt3Grid: ['じゅんびはいい？'], gt3Lose: ['すごーい！いちばんだね！'], gt3Again: ['もういっかい？いいよ！'],
       talkToday: ['こむぎとあそんでたよ'], talkFood: ['オムライス！ケチャップでえをかくの'], talkPlay: ['きみとあそぶの、ぜんぶすき'], talkDream: ['おはなやさん、やってみたい'], talkThanks: ['えへへ、こちらこそ！', 'わたしも、ありがとう'],
     },
     own: {
@@ -58,7 +58,7 @@ export const GIRL_PERSONALITIES = {
     chat: { ask: 0.35, idle: 22, greet: 0.6 },
     lines: {
       kartInvite: ['わたしもカートにのるね！'], raceGo: ['スタート！'], raceOvertaken: ['まってー！', 'はやーい！'], raceHerWin: ['かっちゃった！えへへ'], racePlayerWin: ['すごーい！いちばんだね！'],
-      gt3Invite: ['サーキット！わたしも GT3 でいくね！'], gt3Grid: ['シグナル、よくみててね'], gt3Go: ['スタート！'], gt3Overtaken: ['はやーい！まってー！'], gt3Lose: ['まけちゃった…はやいね！', 'すごーい！いちばんだね！'], gt3Again: ['もういっかい？いいよ！'],
+      gt3Invite: ['サーキット！わたしも GTカーでいくね！'], gt3Grid: ['シグナル、よくみててね'], gt3Go: ['スタート！'], gt3Overtaken: ['はやーい！まってー！'], gt3Lose: ['まけちゃった…はやいね！', 'すごーい！いちばんだね！'], gt3Again: ['もういっかい？いいよ！'],
       talkToday: ['おにわで、ちょうちょをおいかけてた'], talkFood: ['いちごのケーキ！'], talkPlay: ['きみとあそぶの、ぜんぶすき'], talkDream: ['おはなやさん、やってみたい'], talkSleepy: ['ちょっとだけ…ふぁ', 'ねむくなったら、ソファでおひるねする'], talkIdle: ['ふわぁ…', 'のんびりだね'],
     },
     own: {
@@ -111,7 +111,7 @@ export const GIRL_PERSONALITIES = {
     chat: { ask: 0.3, idle: 45, greet: 0.45 },
     lines: {
       kartInvite: ['わたしもカートにのるね！'], raceGo: ['スタート！'], racePass: ['おさきにー！'], raceOvertaken: ['はやーい！'], racePlayerWin: ['すごーい！いちばんだね！', 'まけちゃった…つぎはまけないよ！'],
-      gt3Invite: ['サーキット！わたしも GT3 でいくね！'], gt3Grid: ['シグナル、よくみててね'], gt3Go: ['スタート！'], gt3Pass: ['おさきにー！'], gt3LastLap: ['ラストいっしゅう！'], gt3Lose: ['まけちゃった…はやいね！'],
+      gt3Invite: ['サーキット！わたしも GTカーでいくね！'], gt3Grid: ['シグナル、よくみててね'], gt3Go: ['スタート！'], gt3Pass: ['おさきにー！'], gt3LastLap: ['ラストいっしゅう！'], gt3Lose: ['まけちゃった…はやいね！'],
       talkToday: ['こむぎとあそんでたよ'], talkFood: ['おにぎりかなあ、うめぼしの！'], talkPlay: ['テニス！まけないよ？'], talkDream: ['いつか、うみのむこうのしまにいきたいな'], talkThanks: ['どういたしまして…てれるね'], talkIdle: ['しずかだね'],
     },
     own: {
@@ -137,7 +137,7 @@ export const GIRL_PERSONALITIES = {
     chat: { ask: 0.25, idle: 40, greet: 0.35 },
     lines: {
       kartInvite: ['わたしもカートにのるね！'], raceGo: ['スタート！'], racePass: ['えへへ、まえにでたよ！'], raceOvertaken: ['あっ、ぬかれた！', 'まってー！'], raceHerWin: ['かっちゃった！えへへ'], racePlayerWin: ['すごーい！いちばんだね！'],
-      gt3Invite: ['サーキット！わたしも GT3 でいくね！'], gt3Grid: ['じゅんびはいい？'], gt3Go: ['スタート！'], gt3Lose: ['すごーい！いちばんだね！'], gt3Again: ['もういっかい？いいよ！'], gt3Bump: ['きゃっ！あたったー！'],
+      gt3Invite: ['サーキット！わたしも GTカーでいくね！'], gt3Grid: ['じゅんびはいい？'], gt3Go: ['スタート！'], gt3Lose: ['すごーい！いちばんだね！'], gt3Again: ['もういっかい？いいよ！'], gt3Bump: ['きゃっ！あたったー！'],
       talkToday: ['おにわで、ちょうちょをおいかけてた', 'こむぎとあそんでたよ'], talkFood: ['おにぎりかなあ、うめぼしの！'], talkPlay: ['きみとあそぶの、ぜんぶすき'], talkDream: ['ないしょ！…でも、いつかおしえるね'], talkThanks: ['わたしも、ありがとう'], talkIdle: ['…えへへ、なんでもない', 'しずかだね'],
     },
     own: {

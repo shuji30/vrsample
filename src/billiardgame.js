@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ROOM, ANNEX, EAST_DOOR } from './room.js';
 import { gardenPath } from './catchball.js';
 import { BALL_R, TABLE, POCKETS, HEAD_SPOT, tableToWorld, detourAnnex, HOUSE_EAST } from './billiards.js';
+import { BALL } from './balldynamics.js';
 import { girlName, escapeHtml, onGirlNameChange } from './girlname.js';
 
 /**
@@ -17,9 +18,12 @@ import { girlName, escapeHtml, onGirlNameChange } from './girlname.js';
  *
  * プレイヤーの突き方
  *   - PC：自分の番になると、視点が手球の後ろ（台の上 0.42m）へ。ドラッグで回して狙う（視点 → 手球の向き）。
- *     スペースを押しているあいだ力をため（1.2 秒で最大）、離すと突く。狙いの線と、最初に当たる球の位置（うすい輪）を出す
+ *     スペースを押しているあいだ力をため（1.2 秒で最大）、離すと突く。狙いの線と、最初に当たる球の位置（うすい輪）を出す。
+ *     手球のどこを突くか（上 = 押し球、下 = 引き球、左右 = ひねり）は、矢印キーか、左の小さな手球をドラッグして選ぶ
+ *     （突くと真ん中に戻る）
  *   - VR：右手にキュー。左手を右手の前（80cm 以内）に出すと、キューは右手 → 左手の向き（左手がブリッジ）。
- *     出さなければコントローラーの前へ。キューの先が手球に前向きに当たると、その速さで突く（0.2〜7m/s）
+ *     出さなければコントローラーの前へ。キューの先が手球に前向きに当たると、その速さで突く（0.2〜7m/s）。
+ *     先が当たった所で、押し球・引き球・ひねりになる（手のぶれを拾いすぎないように、真ん中の近くは真ん中とみなす）
  * 女の子
  *   - 狙い：落とせる球とポケットの組を全部見て（手球 → 当てる所、的球 → ポケットの道に、ほかの球が無い）、
  *     切れ角・距離・立てる所で点をつけ、いちばん良いものを選ぶ。当てる所は「的球からポケットと反対へ 2R」。
@@ -122,6 +126,58 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     hud.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);padding:8px 14px;background:rgba(16,20,28,.8);color:#fff;font:600 14px/1.5 sans-serif;border-radius:8px;z-index:15;pointer-events:none;display:none;text-align:center';
     document.body.appendChild(hud);
   }
+  // --- 手球のどこを突くか -------------------------------------------------------
+  const aimAt = { side: 0, up: 0 };   // 右・上が +（半径に対する割合）
+  const spinKeys = new Set();
+  function setSpin(side, up) {
+    const k = Math.min(1, BALL.most / Math.max(1e-6, Math.hypot(side, up)));
+    aimAt.side = side * k;
+    aimAt.up = up * k;
+    drawSpin();
+  }
+  const spinName = (at) => {
+    const v = at.up > 0.08 ? '押し球' : at.up < -0.08 ? '引き球' : '';
+    const h = at.side > 0.08 ? '右ひねり' : at.side < -0.08 ? '左ひねり' : '';
+    return [v, h].filter(Boolean).join('・');
+  };
+  const SPIN_R = 34;                  // 小さな手球の半径（px）
+  const spinPad = typeof document !== 'undefined' ? document.createElement('div') : null;
+  const spinDot = spinPad && document.createElement('div');
+  const spinText = spinPad && document.createElement('div');
+  if (spinPad) {
+    spinPad.id = 'spin-pad';
+    spinPad.style.cssText = `position:fixed;left:max(20px,env(safe-area-inset-left));top:112px;width:${SPIN_R * 2}px;height:${SPIN_R * 2}px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#fff,#e6e0cc 70%,#b9b29c);box-shadow:0 0 0 3px rgba(16,20,28,.7);z-index:16;cursor:pointer;touch-action:none;user-select:none;display:none`;
+    // 突ける範囲の輪
+    const ring = document.createElement('div');
+    ring.style.cssText = `position:absolute;left:25%;top:25%;width:50%;height:50%;border-radius:50%;border:1px dashed rgba(0,0,0,.35);box-sizing:border-box;pointer-events:none`;
+    spinDot.style.cssText = 'position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#2f6fc0;pointer-events:none';
+    spinText.style.cssText = `position:absolute;left:${SPIN_R * 2 + 10}px;top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:6px;background:rgba(16,20,28,.8);color:#fff;font:600 12px/1.5 sans-serif;pointer-events:none`;
+    spinPad.append(ring, spinDot, spinText);
+    document.body.appendChild(spinPad);
+    const pick = (e) => {
+      const r = spinPad.getBoundingClientRect();
+      setSpin((e.clientX - r.left) / SPIN_R - 1, 1 - (e.clientY - r.top) / SPIN_R);
+    };
+    spinPad.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); spinPad.setPointerCapture?.(e.pointerId); pick(e); });
+    spinPad.addEventListener('pointermove', (e) => { if (e.buttons) pick(e); });
+    spinPad.addEventListener('dblclick', () => setSpin(0, 0));
+  }
+  function drawSpin() {
+    if (!spinPad) return;
+    spinDot.style.left = `${(1 + aimAt.side) * 50}%`;
+    spinDot.style.top = `${(1 - aimAt.up) * 50}%`;
+    spinText.textContent = spinName(aimAt) || 'まんなか';
+  }
+  drawSpin();
+  /** 矢印キーを押しているあいだ、突く所を動かす */
+  function moveSpin(dt) {
+    const on = (k) => (spinKeys.has(k) ? 1 : 0);
+    const x = on('ArrowRight') - on('ArrowLeft');
+    const y = on('ArrowUp') - on('ArrowDown');
+    if (x || y) setSpin(aimAt.side + x * dt * 0.7, aimAt.up + y * dt * 0.7);
+  }
+  const pcAiming = () => !isXR() && state === 'play' && turn === 'player' && phase === 'aim';
+
   const remaining = () => B.balls.filter((b) => b.n > 0 && !b.pocketed).map((b) => b.n);
   const lowest = () => Math.min(...remaining());
 
@@ -163,7 +219,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     const whose = phase === 'over' ? message : phase === 'rolling' ? '球が転がっています' : phase === 'place' ? 'あなたのフリーボール' : turn === 'player' ? (breakShot ? 'あなたのブレイク' : 'あなたの番') : `${girlName()}の番`;
     hud.innerHTML = `ビリヤード（ナインボール）　${escapeHtml(whose)}　<span style="opacity:.8">あなた ${wins.player} - ${wins.girl} ${escapeHtml(girlName())}</span>`
       + (message && phase !== 'over' ? `<br><span style="color:#ffb0a0">${escapeHtml(message)}</span>` : '')
-      + `<br><span style="font-weight:400;font-size:12px">のこり：${remaining().join(' ')}　${isXR() || phase === 'place' ? '' : 'ドラッグで狙う・スペース長押しで力をためて離す'}</span>${extra}`;
+      + `<br><span style="font-weight:400;font-size:12px">のこり：${remaining().join(' ')}　${isXR() || phase === 'place' ? '' : document.body.classList.contains('touch') ? 'ドラッグで狙う・「突く」を長押しして離す・左の手球で突く所' : 'ドラッグで狙う・スペース長押しで力をためて離す・矢印キーか左の手球で突く所を選ぶ'}</span>${extra}`;
     hud.style.display = '';
   }
 
@@ -191,6 +247,8 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     girlCue.visible = false;
     aimLine.visible = false;
     ghost.visible = false;
+    if (spinPad) spinPad.style.display = 'none';
+    spinKeys.clear();
     if (hud) hud.style.display = 'none';
     // 球のまわりを回る見回しを戻す（終わると update が呼ばれなくなるので、ここで）
     if (orbitOn) { orbitOn = false; desktop?.setOrbitAim?.(false); }
@@ -414,6 +472,8 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
           bestScore = score;
           const travel = cd + bd / Math.max(0.35, Math.cos(cut));
           best = { dirX: cx, dirZ: cz, speed: THREE.MathUtils.clamp(0.9 + travel * 1.25, 1.0, 4.6), target: b.n };
+          // まっすぐに近いと、手球も後を追って落ちやすい：少し下を突いて止める
+          if (cut < 0.35) best.spin = { side: 0, up: -0.25 };
         }
       }
     }
@@ -557,7 +617,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
         const pull = THREE.MathUtils.clamp(s.speed / 20, 0.08, 0.3);
         poseGirlCue((0.05 + pull) * (1 - k) - k * 0.02);
         if (k >= 1) {
-          shoot('girl', s.dirX, s.dirZ, s.speed);
+          shoot('girl', s.dirX, s.dirZ, s.speed, s.spin);
           girlStep = 'watch';
           timer = 0;
         }
@@ -615,7 +675,13 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
         const hx = axisV.x;
         const hz = axisV.z;
         const hl = Math.hypot(hx, hz) || 1;
-        shoot('player', hx / hl, hz / hl, THREE.MathUtils.clamp(forward * 1.35, 0.2, 7));
+        // 先が当たった所：キューの線が、球の中心からどれだけ右・上を通るか
+        const off = axisV.dot(tmp2.subVectors(ball, tipV));
+        tmp2.copy(tipV).addScaledVector(axisV, off).sub(ball);
+        const soft = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.12) * 0.7;
+        const side = soft((tmp2.z * hx - tmp2.x * hz) / hl / BALL_R);
+        const up = soft(tmp2.y / BALL_R);
+        shoot('player', hx / hl, hz / hl, THREE.MathUtils.clamp(forward * 1.35, 0.2, 7), { side, up });
         hitCool = 1;
       }
     }
@@ -749,6 +815,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   }
   function pcTurn(dt) {
     if (!pcTurnSet) { pcBehindBall(); pcTurnSet = true; charge = 0; charging = false; }
+    moveSpin(dt);
     if (charging) charge = Math.min(1, charge + dt * 0.85);
     const a = pcAimDir();
     // 狙いの線（最初に当たる所まで）と、当たる所の輪
@@ -765,6 +832,9 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     const axis = new THREE.Vector3(a.x, -0.1, a.z).normalize();
     playerCue.visible = true;
     playerCue.position.copy(ball).addScaledVector(axis, -(BALL_R + 0.02 + charge * 0.25));
+    playerCue.position.x -= a.z * aimAt.side * BALL_R;
+    playerCue.position.z += a.x * aimAt.side * BALL_R;
+    playerCue.position.y += aimAt.up * BALL_R;
     playerCue.quaternion.setFromUnitVectors(up, axis);
     const bar = `<div style="margin:6px auto 0;width:220px;height:8px;background:#333;border-radius:4px;overflow:hidden"><div style="width:${Math.round(charge * 100)}%;height:100%;background:${charge > 0.8 ? '#ff5a3a' : '#ffd24a'}"></div></div>`;
     showHud(bar);
@@ -773,10 +843,20 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     if (!(turn === 'player' && phase === 'aim' && charging)) { charging = false; return; }
     charging = false;
     const a = pcAimDir();
-    shoot('player', a.x, a.z, 0.35 + charge ** 1.5 * 6.2);
+    shoot('player', a.x, a.z, 0.35 + charge ** 1.5 * 6.2, { ...aimAt });
+    setSpin(0, 0);
     charge = 0;
   }
   if (typeof window !== 'undefined') {
+    // 狙っているあいだの矢印キーは、歩く代わりに突く所を選ぶ（歩くのは W A S D で）。desktop.js より先に受ける
+    window.addEventListener('keydown', (e) => {
+      if (!/^Arrow/.test(e.code) || !pcAiming() || e.target?.tagName === 'INPUT') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      spinKeys.add(e.code);
+    }, true);
+    window.addEventListener('keyup', (e) => spinKeys.delete(e.code), true);
+    window.addEventListener('blur', () => spinKeys.clear());
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Space' || state !== 'play' || isXR()) return;
       // ラケットを持っているときのスペースはラケットを振る（desktop.js）
@@ -791,17 +871,19 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   }
 
   // --- 突く・次の番 ------------------------------------------------------------
-  function shoot(who, dx, dz, speed) {
+  function shoot(who, dx, dz, speed, at = null) {
     shooter = who;
     lowAtShot = lowest();
-    message = '';
-    B.shoot(dx, dz, speed);
+    // 転がっているあいだ、どう突いたかを出す（VR では壁の板に）
+    message = (at && spinName(at)) || '';
+    B.shoot(dx, dz, speed, at);
     phase = 'rolling';
     rollingFor = 0;
     aimLine.visible = false;
     ghost.visible = false;
     if (who === 'player' && !isXR()) playerCue.visible = false;
     breakShot = false;
+    drawBoard();
   }
   function afterShot() {
     const ev = B.events;
@@ -886,7 +968,9 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   function update(dt) {
     if (!body.loaded) return;
     // PC の自分の番は、視点が球のまわりを回る（desktop.js。ふだんは目の位置のまま見回す）
-    const wantOrbit = !isXR() && state === 'play' && turn === 'player' && phase === 'aim';
+    const wantOrbit = pcAiming();
+    if (spinPad) spinPad.style.display = wantOrbit ? '' : 'none';
+    if (!wantOrbit) spinKeys.clear();
     if (wantOrbit !== orbitOn && desktop?.setOrbitAim) { orbitOn = wantOrbit; desktop.setOrbitAim(wantOrbit); }
     awayFor = playerHere ? 0 : awayFor + dt;
     if (state !== 'off' && awayFor > 4) { finish(); return; }
@@ -896,7 +980,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     // 球が止まったら、次の番（30 秒たっても止まらなければ止める）
     if (phase === 'rolling') {
       rollingFor += dt;
-      if (rollingFor > 30) for (const b of B.balls) { b.vx = 0; b.vz = 0; }
+      if (rollingFor > 30) B.stop();
       if (!B.moving) afterShot();
     }
     if (phase === 'over') {
@@ -979,7 +1063,8 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     /** 検証用：プレイヤーのフリーボールにする（女の子がファウルしたことにする） */
     debugBallInHand() { if (state !== 'play' || B.moving) return; turn = 'player'; ballInHand = true; phase = 'place'; message = 'ファウル（検証）→ あなたのフリーボール'; beginPlace(); },
     /** 検証用 */
-    debugShoot(dirX, dirZ, speed) { if (turn === 'player' && phase === 'aim') shoot('player', dirX, dirZ, speed); },
+    debugShoot(dirX, dirZ, speed, at = null) { if (turn === 'player' && phase === 'aim') shoot('player', dirX, dirZ, speed, at); },
+    get spin() { return aimAt; },
     get debug() { return { state, turn, phase, girlStep, shooter, breakShot, message, left: remaining(), pos: [+body.position.x.toFixed(2), +body.position.z.toFixed(2)], shot: girlShot && { ...girlShot, stand: girlShot.stand && { x: +girlShot.stand.x.toFixed(2), z: +girlShot.stand.z.toFixed(2), reach: +girlShot.stand.reach.toFixed(2) } } }; },
     planGirlShot: () => planGirlShot(),
     get debugPath() { return path.map((p) => [+p.x.toFixed(2), +p.y.toFixed(2)]); },

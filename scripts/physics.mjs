@@ -33,7 +33,7 @@ const G = 9.8;
 const KMH = 3.6;
 const round = (v, n = 2) => +v.toFixed(n);
 
-// --- 車（GT3・Lexus） ----------------------------------------------------------------
+// --- 車（GT3・カブリオレ） ----------------------------------------------------------------
 const { createGT3 } = await load('gt3.js');
 function car(style, grass = false) {
   const track = {
@@ -134,7 +134,7 @@ function measureSmall(make, fps) {
   return r;
 }
 
-const cars = { GT3: measureCar('gt3', 60), Lexus: measureCar('lexus', 60) };
+const cars = { GT3: measureCar('gt3', 60), カブリオレ: measureCar('cabriolet', 60) };
 const small = Object.fromEntries(Object.entries(SMALL).map(([k, make]) => [k, measureSmall(make, 60)]));
 console.log('車（60fps）');
 console.table(cars);
@@ -153,7 +153,7 @@ const compare = (name, base, at) => {
   spread[name].差 = round(spread[name].差, 3);
 };
 compare('GT3', cars.GT3, (f) => measureCar('gt3', f));
-compare('Lexus', cars.Lexus, (f) => measureCar('lexus', f));
+compare('カブリオレ', cars.カブリオレ, (f) => measureCar('cabriolet', f));
 for (const [k, make] of Object.entries(SMALL)) compare(k, small[k], (f) => measureSmall(make, f));
 console.log('fps による差がいちばん大きい項目（0.05 = 5%）');
 console.table(spread);
@@ -240,8 +240,8 @@ function torture(CAR, seconds) {
   }
   return 'よい';
 }
-const traits = { GT3: character('GT3', CARS.gt3), Lexus: character('Lexus', CARS.lexus), カート: character('カート', CARS.kart) };
-for (const [k, CAR] of [['GT3', CARS.gt3], ['Lexus', CARS.lexus], ['カート', CARS.kart]]) traits[k]['でたらめ操作 10 分'] = torture(CAR, 600);
+const traits = { GT3: character('GT3', CARS.gt3), カブリオレ: character('カブリオレ', CARS.cabriolet), カート: character('カート', CARS.kart) };
+for (const [k, CAR] of [['GT3', CARS.gt3], ['カブリオレ', CARS.cabriolet], ['カート', CARS.kart]]) traits[k]['でたらめ操作 10 分'] = torture(CAR, 600);
 console.log('車ごとの違い');
 console.table(Object.fromEntries(Object.keys(traits.GT3).map((k) => [k, Object.fromEntries(Object.entries(traits).map(([n, v]) => [n, v[k]]))])));
 
@@ -252,17 +252,17 @@ if (has('check')) {
   const WANT = [
     ['GT3', '0-100 秒', 2.7, 2.95], ['GT3', '0-200 秒', 8.4, 8.9], ['GT3', '最高 km/h', 245, 250], ['GT3', '100-0 m', 23, 24.2],
     ['GT3', '横 60km/h G', 1.68, 1.82], ['GT3', '横 200km/h G', 2.4, 2.65], ['GT3', '芝の最高 km/h', 72, 88], ['GT3', '芝 0-30 秒', 0, 5],
-    ['Lexus', '0-100 秒', 4.5, 5], ['Lexus', '横 60km/h G', 0.9, 1], ['Lexus', '最高 km/h', 240, 252], ['Lexus', '100-0 m', 31, 35],
+    ['カブリオレ', '0-100 秒', 4.5, 5], ['カブリオレ', '横 60km/h G', 0.9, 1], ['カブリオレ', '最高 km/h', 240, 252], ['カブリオレ', '100-0 m', 31, 35],
   ];
   let bad = 0;
   /** 車ごとの違い：レースカー・公道の車・カートが、似た動きになっていないか */
   const T = traits;
   const TRAITS = [
-    ['GT3 は Lexus より早く向きが変わる', T.GT3['向きの変わりだし ms'] < T.Lexus['向きの変わりだし ms'] * 0.75],
-    ['手ごたえは、GT3 のほうが Lexus より重い', T.GT3['手ごたえの山'] > T.Lexus['手ごたえの山'] * 1.25],
+    ['GT3 は カブリオレより早く向きが変わる', T.GT3['向きの変わりだし ms'] < T.カブリオレ['向きの変わりだし ms'] * 0.75],
+    ['手ごたえは、GT3 のほうが カブリオレより重い', T.GT3['手ごたえの山'] > T.カブリオレ['手ごたえの山'] * 1.25],
     ['手ごたえは限界の手前で山になり、越えると軽くなる', Object.values(T).every((x) => x['手ごたえの山 限界の%'] < 97 && x['限界の先の手ごたえ'] < x['手ごたえの山'] * 0.75)],
-    ['ABS を切ると、ロックして制動が延びる', [T.GT3, T.Lexus].every((x) => x['ABS なし ロック %'] > 90 && x['ABS なし 制動 倍'] > 1.03)],
-    ['TC を切ると、空転する', [T.GT3, T.Lexus].every((x) => x['空転 % TC あり'] < 20 && x['空転 % TC なし'] > 40)],
+    ['ABS を切ると、ロックして制動が延びる', [T.GT3, T.カブリオレ].every((x) => x['ABS なし ロック %'] > 90 && x['ABS なし 制動 倍'] > 1.03)],
+    ['TC を切ると、空転する', [T.GT3, T.カブリオレ].every((x) => x['空転 % TC あり'] < 20 && x['空転 % TC なし'] > 40)],
     ['カートは、曲がりながらのブレーキでお尻が出る（回りきらない）', T.カート['旋回ブレーキの滑り °'] > T.GT3['旋回ブレーキの滑り °'] && T.カート['旋回ブレーキの滑り °'] < 45],
     ['でたらめな操作でも壊れない', Object.values(T).every((x) => x['でたらめ操作 10 分'] === 'よい')],
   ];

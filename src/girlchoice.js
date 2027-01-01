@@ -48,19 +48,20 @@ export function girlModelId() {
 
 /**
  * 女の子ごとの、はじめの声。V キーで選び直した人には、選んだほうを使う。
- *   clips：その子の声のファイル（scripts/voicevox.mjs --speaker 番号 --out voices/<id> で作る）。省くと共通の声（voices/voicevox）
- *   tone ：声の高さと話す速さの倍率。共通の声を使う子を聞き分けられるようにする。自分の声のファイルを作ったら 1 に戻す
+ * 声のファイルは voices/<id>/ にあり、scripts/voicevox.mjs --girl <id>（全員なら --girl all）で、この表のとおりに作る。
+ *   speaker：VOICEVOX の声の番号
+ *   speed・intonation：話す速さと抑揚。声ごとに元の速さが違うので、性格に合う速さへそろえる
  */
-const GIRL_VOICES = {
-  onepiece: { tone: 1 },
-  onepiece2: { tone: 1.05 },
-  dress: { tone: 0.92 },
-  blouse: { tone: 0.96 },
-  knit: { tone: 0.97 },
-  swim: { tone: 1.08 },
-  street: { tone: 0.94 },
+export const GIRL_VOICES = {
+  onepiece: { speaker: 4, speed: 1.15, intonation: 1.15 },    // 四国めたん（セクシー）
+  onepiece2: { speaker: 10, speed: 1.0, intonation: 1.1 },    // 雨晴はう（ノーマル）
+  dress: { speaker: 16, speed: 1.35, intonation: 1.25 },      // 九州そら（ノーマル）
+  blouse: { speaker: 122, speed: 1.1, intonation: 1.0 },      // 暁記ミタマ（ノーマル）
+  knit: { speaker: 0, speed: 1.0, intonation: 1.0 },          // 四国めたん（あまあま）
+  swim: { speaker: 46, speed: 1.3, intonation: 1.35 },        // 小夜/SAYO（ノーマル）
+  street: { speaker: 9, speed: 1.08, intonation: 1.25 },      // 波音リツ（ノーマル）
 };
-export const girlVoice = (id = girlModelId()) => ({ clips: 'voices/voicevox/manifest.json', tone: 1, ...GIRL_VOICES[id] });
+export const girlVoice = (id = girlModelId()) => ({ clips: `voices/${id}/manifest.json`, tone: 1 });
 
 /** いま選ばれているモデルのファイル */
 export function girlModelUrl(version = '') {

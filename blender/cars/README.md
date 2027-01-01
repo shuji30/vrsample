@@ -1,23 +1,24 @@
 # 車のモデル（GLB）の作り方
 
-配布されている車のモデルを、ゲームで使える形（`src/carmodel.js` が読む）に Blender で組み直すスクリプトです。
-Blender 5.2 をバックグラウンドで動かします（開いている Blender には触りません）。
+`src/carmodel.js`・`src/kart.js` が読む車の GLB を、Blender 5.3 をバックグラウンドで動かして作ります（開いている Blender には触りません）。
 
 ```
-# GT3（Porsche GT3 RS。"Porsche GT3 RS" by Black Snow、CC BY 4.0）
-blender -b --factory-startup --python blender/cars/build_gt3.py -- models/porsche_gt3_rs.glb models/gt3.glb 0.35
+# サーキットの GT3 風レースカー（架空の車。元データは要らない）
+blender -b --factory-startup --python blender/cars/build_gt3.py -- models/gt3.glb
 
-# ガレージの Lexus（zip を展開した source/*.glb を渡す）
-blender -b --factory-startup --python blender/cars/build_lexus.py -- <展開先>/source/Sketchfab_2026_11_14_14_55_43.glb models/lexus.glb 0.3
+# ガレージの赤いカブリオレ（架空の車。元データは要らない）
+blender -b --factory-startup --python blender/cars/build_cabriolet.py -- models/cabriolet.glb
 
-# カート（"Modular Go-kart" by Jungle Jim、CC BY 4.0）
+# カート（"Modular Go-kart" by Jungle Jim、CC BY 4.0。最後の数字はポリゴンを減らす割合）
 blender -b --factory-startup --python blender/cars/build_kart.py -- models/modular_go-kart.glb models/kart.glb 0.25
 ```
 
-3 つ目の数字はポリゴンを減らす割合（0.35 なら大きな部品を 35% に）。
+GT3 風レースカーとカブリオレは、実在の車の形・名前・マークを使わず、配布データも画像も使っていません。形と材質だけで、1 台 3MB ほど・約 10 万面です。
+うしろに 2 つめのファイル名（.blend）を足すと、確かめる用の Blender ファイルも書き出します。
 
-- 部品を Body・Wheel_LF/RF/LR/RR（原点が車輪の中心）・Caliper_*（Lexus だけ）・Steer（原点が輪の中心。
-  extras の `axis` が回る軸）にまとめる
-- ライトの材質を、前は `CarHead_*` / `LexusHead*`、後ろは `CarTail_*` / `LexusTail*` に写す（夜・ブレーキで光らせる）
-- GT3 は、重なっている別バージョンの部品（時計なしのダッシュ・MT のシフトなど）と見えない下回りを捨て、タイヤの下を地面（0）にする
-- テクスチャは 512〜1024 に縮め、WebP で書き出す
+- `carkit.py`：2 台で使う道具（なめらかな面・管・くり抜き・鏡・暗がりの焼き込み・書き出し）
+- 車体は、前後に並べた断面をつないだ 1 枚のなめらかな面。タイヤハウス・窓・空気口は、そこからくり抜く。塗装の陰影は
+  くり抜く前の面から写すので、切り口のまわりが凸凹に光らない
+- 部品は Body・Wheel_LF/RF/LR/RR（原点が車輪の中心）・Caliper_*・Steer（原点が輪の中心。extras の `axis` が回る軸）
+- ゲームが名前で見る材質：`Paint`（塗装。GT3 は青・ピンクに塗る）、`CabHead`・`CabTail`（夜・ブレーキで光る）、`Mirror`（ルームミラー）
+- 運転席の目は (0.38, 1.12, -0.35)。メーター・地図・鏡の位置は `src/carmodel.js` の `CAR_MODELS`

@@ -18,7 +18,7 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 | `real_hair.py` | 髪の毛束（`seiko`＝80 年代風のレイヤー、`short`＝ショートカット、`long`＝カーテンバングのロング） |
 | `real_body.py` | 肩幅（腕の骨・体・服をいっしょに寄せる） |
 
-症状ごとの直し方・確かめ方・失敗例は、プロジェクト直下の `整形.md` にまとめてある。
+症状ごとの直し方・確かめ方・失敗例は、`docs/整形.md` にまとめてある。
 
 よく変える設定：`trim`（前髪の長さ）、`fit`（髪の厚み）、`shoulder`（片側で寄せる量 m）、`face.brow`（眉の高さ）、`face.jaw`・`temple`（顔の横の細さ）、`bob.color`（髪の色）。
 
@@ -62,7 +62,7 @@ blender -b --factory-startup -P blender/common/real_vrm.py -- onepiece     # one
 | `face.brow_in` | 眉頭の位置（顔の中心から m） |
 | `face.brow_up=0` | うれしい・驚きで眉を動かさない（上がると前髪を突き抜ける） |
 
-表情の一覧画像は `docs/expressions/`。作り方は `整形.md` の 5.5。
+表情の一覧画像は `docs/expressions/`。作り方は `docs/整形.md` の 5.5。
 
 ## 怒り・悲しみの表情（`add_moods.py`）
 

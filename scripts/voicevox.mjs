@@ -3,10 +3,12 @@
 //   npm install                       # 初回だけ（three と、MP3 にする lamejs）
 //   node scripts/voicevox.mjs --list  # 声（キャラクターとスタイル）の番号を見る
 //   node scripts/voicevox.mjs --samples   # 候補の声の見本を voices/samples/ に作る（聞き比べ用）
-//   node scripts/voicevox.mjs --speaker 8 # 台詞を全部作る（8 = 春日部つむぎ ノーマル）
+//   node scripts/voicevox.mjs --girl all  # 女の子ごとの声で、台詞を全部作る（voices/<id>/。声は src/girlchoice.js の GIRL_VOICES）
+//   node scripts/voicevox.mjs --girl dress    # 1 人だけ作る
+//   node scripts/voicevox.mjs --speaker 8 # 声を 1 つ決めて、全員の台詞を voices/voicevox/ に作る（試し用）
 //
-// 台詞は src/voice.js の LINES（と VOICE_NUMBERS で数を入れたもの）と、src/girlpersonality.js の own（女の子ごと）。できたファイルは
-// voices/voicevox/ に入り、manifest.json に「台詞 → ファイル・長さ・口の動き（拍ごとの母音と時間）」を書く。
+// 台詞は src/voice.js の LINES（と VOICE_NUMBERS で言葉を入れたもの）と、src/girlpersonality.js の own（女の子ごと）。できたファイルは
+// voices/<id>/ に入り、manifest.json に「台詞 → ファイル・長さ・口の動き（拍ごとの母音と時間）」を書く。
 // ゲームは manifest.json にある台詞をこのファイルで、無い台詞はブラウザの音声合成で読む。
 //
 // 台詞を足したり直したりしたら、もう一度実行する（変わった台詞だけ作り直す）。
@@ -24,13 +26,14 @@ import vm from 'node:vm';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function parseArgs(argv) {
-  const args = { host: 'http://127.0.0.1:50021', speaker: 8, out: 'voices/voicevox', speed: 1.08, pitch: 0.02, intonation: 1.25, volume: 1.0, kbps: 48, force: false, list: false, samples: false, only: null };
+  const args = { host: 'http://127.0.0.1:50021', speaker: 8, out: 'voices/voicevox', speed: 1.08, pitch: 0.02, intonation: 1.25, volume: 1.0, kbps: 48, force: false, list: false, samples: false, only: null, girl: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i];
     if (a === '--host') args.host = next().replace(/\/$/, '');
     else if (a === '--speaker') args.speaker = Number(next());
     else if (a === '--out') args.out = next();
+    else if (a === '--girl') args.girl = next();
     else if (a === '--speed') args.speed = Number(next());
     else if (a === '--pitch') args.pitch = Number(next());
     else if (a === '--intonation') args.intonation = Number(next());
@@ -46,8 +49,9 @@ function parseArgs(argv) {
   return args;
 }
 
-const HELP = `使い方: node scripts/voicevox.mjs [--list | --samples | --speaker 番号] [オプション]
+const HELP = `使い方: node scripts/voicevox.mjs [--list | --samples | --girl id|all | --speaker 番号] [オプション]
   --host URL         VOICEVOX エンジンの場所（既定 http://127.0.0.1:50021。VOICEVOX を起動すると動く）
+  --girl id          その女の子の声と台詞で voices/<id>/ に作る（all で全員。声・速さ・抑揚は src/girlchoice.js）
   --speaker 番号     声（スタイルの番号。--list で見られる。既定 8 = 春日部つむぎ ノーマル）
   --speed 1.08       話す速さ      --pitch 0.02   声の高さ（-0.15〜0.15）
   --intonation 1.25  抑揚の強さ    --volume 1.0   音量
@@ -163,7 +167,8 @@ function toMp3(lame, { rate, pcm }, kbps) {
 
 // --- 台詞の一覧 -------------------------------------------------------------------
 
-async function allTexts() {
+/** girl を渡すと、みんなの台詞と、その子だけの台詞。省くと全員の分 */
+async function allTexts(girl = null) {
   // Windows では、絶対パス（C:\...）をそのまま import に渡すと「c: という種類の URL は読めない」で落ちる。
   // file:// の URL にして渡す（Linux・macOS でも同じに動く）
   const { LINES, VOICE_NUMBERS, EXTRA_LINES, spokenLine } = await import(pathToFileURL(join(ROOT, 'src/voice.js')).href);
@@ -179,7 +184,8 @@ async function allTexts() {
   for (const line of EXTRA_LINES) texts.add(line);
   // 女の子ごとの、その子だけのせりふ
   const { GIRL_PERSONALITIES } = await import(pathToFileURL(join(ROOT, 'src/girlpersonality.js')).href);
-  for (const g of Object.values(GIRL_PERSONALITIES)) for (const lines of Object.values(g.own)) for (const line of lines) texts.add(line);
+  const girls = girl ? [GIRL_PERSONALITIES[girl]] : Object.values(GIRL_PERSONALITIES);
+  for (const g of girls) for (const lines of Object.values(g.own)) for (const line of lines) texts.add(line);
   return [...texts];
 }
 
@@ -205,6 +211,18 @@ async function main() {
 
   if (args.samples) { await samples(args, encode, ext); return; }
 
+  if (!args.girl) { await build(args, version, encode, lame, ext); return; }
+  const { GIRL_VOICES } = await import(pathToFileURL(join(ROOT, 'src/girlchoice.js')).href);
+  const ids = args.girl === 'all' ? Object.keys(GIRL_VOICES) : [args.girl];
+  for (const id of ids) {
+    if (!GIRL_VOICES[id]) throw new Error(`知らない女の子: ${id}（${Object.keys(GIRL_VOICES).join('・')}）`);
+    console.log(`--- ${id}`);
+    await build({ ...args, pitch: 0, ...GIRL_VOICES[id], girl: id, out: `voices/${id}` }, version, encode, lame, ext);
+  }
+}
+
+/** 声 1 つ分の台詞を作って、manifest.json を書く */
+async function build(args, version, encode, lame, ext) {
   const who = await speakerName(args.host, args.speaker);
   const out = resolve(ROOT, args.out);
   await mkdir(out, { recursive: true });
@@ -212,13 +230,25 @@ async function main() {
   const old = existsSync(manifestPath) ? JSON.parse(await readFile(manifestPath, 'utf8')) : { lines: {} };
   const params = { speaker: args.speaker, speed: args.speed, pitch: args.pitch, intonation: args.intonation, volume: args.volume, kbps: lame ? args.kbps : 'wav' };
   const paramKey = JSON.stringify(params);
-  const texts = (await allTexts()).filter((t) => !args.only || t.includes(args.only));
+  const texts = (await allTexts(args.girl)).filter((t) => !args.only || t.includes(args.only));
   console.log(`声: ${who.name}（${who.style}）  台詞: ${texts.length}`);
 
   const lines = args.only ? { ...old.lines } : {};
   let made = 0;
   let kept = 0;
   let bytes = 0;
+  const save = async (entries) => {
+    const head = JSON.stringify({
+      version: 1,
+      engine: `VOICEVOX ${version}`,
+      speaker: { id: args.speaker, name: who.name, style: who.style },
+      credit: `VOICEVOX:${who.name}`,
+      params,
+    }, null, 2).replace(/\n}$/, '');
+    // 1 台詞 1 行にして、差分を見やすくする
+    const body = Object.entries(entries).map(([t, v]) => `    ${JSON.stringify(t)}: ${JSON.stringify(v)}`).join(',\n');
+    await writeFile(manifestPath, `${head},\n  "lines": {\n${body}\n  }\n}\n`);
+  };
   for (const [i, text] of texts.entries()) {
     const file = `${createHash('sha1').update(`${paramKey}\n${text}`).digest('hex').slice(0, 12)}.${ext}`;
     const prev = old.lines?.[text];
@@ -234,23 +264,14 @@ async function main() {
     bytes += data.length;
     lines[text] = { f: file, d: Math.round((pcm.length / rate) * 1000) / 1000, m: morae };
     made++;
+    // 途中で止めても、作ったところから続けられるように
+    if (made % 50 === 0) await save({ ...old.lines, ...lines });
     if (process.stdout.isTTY) process.stdout.write(`\r  ${i + 1}/${texts.length}  ${text}                    `);
     else if (made % 50 === 0) console.log(`  ${i + 1}/${texts.length}`);
   }
   if (process.stdout.isTTY) process.stdout.write('\n');
 
-  const manifest = {
-    version: 1,
-    engine: `VOICEVOX ${version}`,
-    speaker: { id: args.speaker, name: who.name, style: who.style },
-    credit: `VOICEVOX:${who.name}`,
-    params,
-    lines,
-  };
-  // 1 台詞 1 行にして、差分を見やすくする
-  const body = Object.entries(lines).map(([t, v]) => `    ${JSON.stringify(t)}: ${JSON.stringify(v)}`).join(',\n');
-  const head = JSON.stringify({ ...manifest, lines: undefined }, null, 2).replace(/\n}$/, '');
-  await writeFile(manifestPath, `${head},\n  "lines": {\n${body}\n  }\n}\n`);
+  await save(lines);
 
   // 使わなくなったファイルを消す
   const used = new Set(Object.values(lines).map((v) => v.f));
@@ -259,13 +280,13 @@ async function main() {
     if (/^[0-9a-f]{12}\.(mp3|wav)$/.test(name) && !used.has(name)) { await rm(join(out, name)); removed++; }
   }
   console.log(`作った ${made}（${Math.round(bytes / 1024)} KB）・そのまま ${kept}・消した ${removed}  → ${args.out}/manifest.json`);
-  console.log(`表記: ${manifest.credit}（ゲームの開始画面に出ます）`);
+  console.log(`表記: VOICEVOX:${who.name}（ゲームの開始画面に出ます）`);
 }
 
 /** 候補の声の見本（聞き比べ用）。voices/samples/index.html を開いて聞く */
 async function samples(args, encode, ext) {
   const WANT = /春日部つむぎ|四国めたん|冥鳴ひまり|九州そら|雨晴はう|波音リツ|WhiteCUL|櫻歌ミコ|小夜|満別花丸|琴詠ニア|春歌ナナ|猫使ビィ|中国うさぎ|もち子|ずんだもん/;
-  const TEXTS = ['ねえねえ、キャッチボールしよ！', 'わぁ、じょうず！10かい、つづいたね！', 'あっ、ごめん！おとしちゃった…'];
+  const TEXTS = ['ねえねえ、キャッチボールしよ！', 'わぁ、じょうず！つづいてるね！', 'あっ、ごめん！おとしちゃった…'];
   const out = resolve(ROOT, 'voices/samples');
   await mkdir(out, { recursive: true });
   const rows = [];

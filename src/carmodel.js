@@ -14,47 +14,39 @@ import { prepare } from './shaderprep.js';
  * 前は車輪と一緒に切れる）、Steer（ハンドル。原点が輪の中心、extras の axis が回る軸）。
  * 向きはゲームと同じ（+Z が前・+X が左・左ハンドル）、原点は車の真ん中の地面。
  *
- * - gt3：Porsche GT3 RS（models/gt3.glb。元は models/porsche_gt3_rs.glb。
- *   "Porsche GT3 RS" by Black Snow https://sketchfab.com/3d-models/porsche-gt3-rs-e738eae819c34d19a31dd066c45e0f3d CC-BY-4.0）。
+ * - gt3：GT3 風のレースカー（models/gt3.glb）。この作品のために blender/cars/build_gt3.py で一から作った、架空の車。
  *   プレイヤーの車（青）と女の子の車（ピンク）で、塗装の色だけを変える
- * - lexus：Lexus LC500 WALD スポーツライン（models/lexus.glb。元は models/lexus-lc-500-wald-sports-line-wwwvecarzcom.zip）。白のまま
+ * - cabriolet：ガレージの赤いカブリオレ（models/cabriolet.glb）。この作品のために blender/cars/build_cabriolet.py で一から作った、架空の車
  */
 export const CAR_MODELS = {
   gt3: {
     url: './models/gt3.glb',
     shiftZ: 0,
     /** 塗装の材質（color で色を変える） */
-    paint: (name) => name.startsWith('TwiXeR_992_carPaint'),
-    head: (name) => name.startsWith('CarHead_'),
-    tail: (name) => name.startsWith('CarTail_'),
-    /**
-     * ガラス（窓・ライトのカバー・黒いガラス）。GLB では金属度が書かれておらず（glTF の決まりで 1 ＝ 金属）粗さ 0 なので、
-     * 鏡になって写り込み（環境マップ）をくっきり映し、家の中から見ると部屋の中が、どこでも丘の上の景色が窓に映った。
-     * 金属でないガラス（正面からはほとんど映らず、斜めから見たときだけ空が映る）にする
-     */
-    glass: (name) => /glass/i.test(name),
+    paint: (name) => name === 'Paint',
+    head: (name) => name === 'CabHead',
+    tail: (name) => name === 'CabTail',
     /** ルームミラー。glass は、この車の鏡の面の材質。その面の形をそのまま使って映す（見つからないときは x・y・z に四角い板） */
-    mirror: { x: 0.004, y: 1.178, z: 0.175, w: 0.22, h: 0.05, glass: 'TwiXeR_992_headlight_1.001' },
+    mirror: { x: 0, y: 1.17, z: 0.09, w: 0.22, h: 0.05, glass: 'Mirror' },
     /** メーター（gt3.js が描く速さ・ギア）。この車のメーターの真ん中に、運転席の目のほうへ向けて */
-    dash: { at: [0.346, 0.885, 0.355], w: 0.13, h: 0.065 },
+    dash: { at: [0.38, 0.902, 0.37], w: 0.15, h: 0.075 },
     /**
-     * GPS（コースの地図）とラップタイマー。コードの模型ではダッシュボードの上だったが、この車のダッシュボード（上面 0.94）に
-     * 埋もれ、上に載せると前の道を隠すので、ダッシュボードの正面（真ん中の画面のあたり）に
+     * GPS（コースの地図）とラップタイマー。コードの模型ではダッシュボードの上だったが、上に載せると前の道を隠すので、
+     * ダッシュボードの正面（真ん中のあたり）に
      */
     units: { gps: [-0.24, 0.885, 0.31], timer: [-0.01, 0.875, 0.31] },
   },
-  lexus: {
-    url: './models/lexus.glb',
-    /** 運転席の目（gt3.js の SEAT。ローカル z -0.35・高さ 1.12）が、この車の運転席の上に来るように前後へずらす */
-    shiftZ: -0.1,
+  cabriolet: {
+    url: './models/cabriolet.glb',
+    shiftZ: 0,
     paint: null,
-    head: (name) => name.startsWith('LexusHead'),
-    tail: (name) => name.startsWith('LexusTail') || ['taillight', 'light_glass_red', 'GlassRed'].includes(name),
-    mirror: { x: 0.022, y: 1.128, z: 0.12, w: 0.22, h: 0.048, glass: 'Mirror' },
-    /** ハンドルの奥のメーターの面をおおう（GLB の絵の針は動かないので） */
-    dash: { at: [0.37, 0.896, 0.5], w: 0.25, h: 0.0833 },
-    /** フロントガラスに映す表示（速さ・ギア・回転）。メーターの庇（z 0.42・高さ 1.0）のすぐ上に見える所 */
-    hud: { at: [0.38, 1.018, 0.6], w: 0.24, h: 0.08 },
+    head: (name) => name === 'CabHead',
+    tail: (name) => name === 'CabTail',
+    mirror: { x: 0, y: 1.2, z: 0.17, w: 0.22, h: 0.05, glass: 'Mirror' },
+    /** ハンドルの奥のメーターの面に重ねる（GLB の側は黒い板だけ） */
+    dash: { at: [0.38, 0.895, 0.372], w: 0.25, h: 0.0833 },
+    /** フロントガラスに映す表示（速さ・ギア・回転）。メーターの庇（z 0.4・高さ 0.96）のすぐ上に見える所 */
+    hud: { at: [0.38, 1.018, 0.5], w: 0.24, h: 0.08 },
   },
 };
 
@@ -155,11 +147,6 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
       o.material.emissive.set(0xff2010);
       o.material.emissiveIntensity = tailIntensity;
       if (!model.tailMats.includes(o.material)) model.tailMats.push(o.material);
-    }
-    if (spec.glass?.(m.name) && o.material.metalness > 0) {
-      o.material = mine(m);   // ライトのカバーは上で写した材質（mine は同じ写しを返す）
-      o.material.metalness = 0;
-      o.material.roughness = Math.max(o.material.roughness, 0.05);
     }
   });
 

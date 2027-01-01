@@ -531,7 +531,7 @@ const talkEye = new THREE.Vector3();
         world.talk.placeVr(kartDrive.vehicle.eye(talkEye), kartDrive.vehicle.state.yaw, renderer.xr.isPresenting);
       }
       // GT3 のルームミラー（運転席から見ているときだけ。VR はいつも運転席）
-      // （Lexus も同じ作りのミラー）
+      // （カブリオレも同じ作りのミラー）
       for (const car of [world.gt3, world.f40]) {
         if (!car?.renderMirror || !MIRROR_ON) continue;
         if (kartDrive.driving && kartDrive.vehicle === car && (renderer.xr.isPresenting || kartDrive.view === 'first')) car.renderMirror(renderer, scene);
@@ -693,7 +693,7 @@ const talkEye = new THREE.Vector3();
       const buttons = pedals('アクセル', 'ブレーキ');
       const chips = [view, gyro];
       if (kind === 'kart' || kind === 'gt3' || kind === 'bike') buttons.push(top(btn('Space', ' ', 'サイド', 'small')));
-      // GT3・Lexus：シフトは右の上の段（PC は ＞ ＜）、上に AT / MT
+      // GT3・カブリオレ：シフトは右の上の段（PC は ＞ ＜）、上に AT / MT
       if (kind === 'gt3') { buttons.push(top(btn('KeyX', 'x', 'シフト▲', 'small')), top(btn('KeyZ', 'z', 'シフト▼', 'small'))); chips.push(btn('KeyQ', 'q', 'AT/MT')); }
       return { buttons, chips, dpad: steer };
     }

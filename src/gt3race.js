@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { CIRCUIT, CIRCUIT_LENGTH, circuitFrame, circuitCurvature } from './circuit.js';
+import { CIRCUIT, CIRCUIT_LENGTH, circuitFrame, circuitCurvature, circuitElevation } from './circuit.js';
+import { CARS, carPerformance } from './cardynamics.js';
+import { carCrash, carOverlap } from './carcrash.js';
 import { createGT3Model, GT3, GT3_SEAT } from './gt3.js';
 import { girlPersonality } from './girlpersonality.js';
 
@@ -7,8 +9,8 @@ import { girlPersonality } from './girlpersonality.js';
  * GT3 のレース（女の子の車と、流れ）。
  *
  * 女の子もピンクの GT3 で走る。車はコースの上を「曲がれる速さ」で走らせる：
- *   1m ごとの曲がり具合から、ダウンフォース込みで曲がれる速さを出し、手前からのブレーキ（14m/s²）と
- *   加速（速いほど弱い）で詰めた速さの表を前もって作る。走るときは、その表 × 腕前（skill）に向けて加減速する。
+ *   1m ごとの曲がり具合から、ダウンフォース込みで曲がれる速さを出し、手前からのブレーキと加速で詰めた
+ *   速さの表を前もって作る。車の性能はプレイヤーの GT3 と同じ（speedTable）。走るときは、その表に向けて加減速する。
  *   走る線は、先のカーブの内側へ少し寄せる。前にプレイヤーがいたら、横へよけて抜く（よけられなければ待つ）。
  *
  * 流れ：グリッド（2.5 秒）→ 赤いランプが 5 つ点いて消えたらスタート → 3 周 → 結果。
@@ -18,52 +20,57 @@ import { girlPersonality } from './girlpersonality.js';
  */
 
 const SEAT_TOP = 0.42;
-const AI_LAT = 1.45 * 1.44 / GT3.mass;   // 速さの 2 乗あたりの、ダウンフォースで増える横の力（/m）
 
 /**
- * 女の子の車の速さ。コースの曲がり具合から、曲がれる速さ（AI_CORNER 倍）・手前のブレーキ（AI_BRAKE m/s²）・
- * 加速の限界（aiAccel）で速度表を作り、腕前（AI_SKILL）を掛けて走る。1 周 50 秒ほどに合わせた
- * （はじめは 67 秒で遅すぎ、次に 55 秒にした。そのあと「50 秒ぐらいに」と言われ、曲がる速さ 1.12 倍・
- * ブレーキ 19m/s²・加速 1.2 倍にした。表の上では 49.9 秒、実際に走ると少しだけ遅い）。
- * これは花柄ワンピースの子の値で、ほかの子は性格の倍率（girlpersonality.js の gt3）を掛ける
+ * 女の子の車の速さ。**プレイヤーの車と同じ性能**（cardynamics.js の carPerformance が、CARS.gt3 を走らせて測った
+ * 加速・ブレーキ・曲がる力）で、その限界の何割まで使うかだけが、子によって違う（girlpersonality.js の gt3）。
+ * 限界まで使うと 1 周 53 秒ほど。前は別の数字で作っていて 46〜51 秒＝プレイヤーの車では出せない速さだった。
+ * 追い上げるときも、この限界は超えない
  */
-const AI_CORNER = 1.12;
-const AI_BRAKE = 19;
-const AI_SKILL = 1.0;
-const aiAccel = (v) => Math.max(2.6, 12.8 * 1.2 - v * 0.13);
+const FULL = { corner: 1, brake: 1, accel: 1 };
+let perf = null;
+const performanceOf = () => (perf ??= carPerformance(CARS.gt3));
+const G = 9.8;
+/** 坂で増える加速（下りが +、m/s²） */
+const slopePull = (s) => (-G * (circuitElevation(s + 2) - circuitElevation(s - 2))) / 4;
 
-/** 1m ごとの、女の子が出せる速さの表（style は性格の gt3） */
-export function speedTable(style) {
-  const brake = AI_BRAKE * style.brake;
+/** 1m ごとの、女の子が出せる速さの表（style は性格の gt3。省くと、車の限界まで） */
+export function speedTable(style = FULL) {
+  const car = performanceOf();
   const n = Math.round(CIRCUIT_LENGTH);
   const v = new Float32Array(n);
+  const bend = new Float32Array(n);
+  const pull = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const k = Math.abs(circuitCurvature(i, 8));
-    const R = 1 / Math.max(k, 1e-5);
-    const denom = 1 - R * AI_LAT;
-    const vmax = denom <= 0.05 ? GT3.maxSpeed : Math.sqrt((R * GT3.mu * 9.8) / denom);
-    v[i] = Math.min(GT3.maxSpeed * 0.96, vmax * AI_CORNER * style.corner);
+    bend[i] = Math.abs(circuitCurvature(i, 8));
+    pull[i] = slopePull(i);
+    // 曲がれる速さ：速いほどダウンフォースで踏ん張るので、上から下げて探す
+    let w = car.top;
+    while (w > 3 && w * w * bend[i] > car.corner(w) * style.corner) w -= 0.1;
+    v[i] = w;
   }
+  // 曲がっているあいだは、タイヤの残りの力でしか加減速できない
+  const spare = (w, i) => Math.sqrt(Math.max(0, 1 - ((w * w * bend[i]) / car.corner(w)) ** 2));
   // 手前からブレーキ（うしろ向きに 2 周ぶん回して、つなぎ目もなめらかに）
   for (let pass = 0; pass < 2; pass++) {
     for (let i = n - 1; i >= 0; i--) {
-      const next = v[(i + 1) % n];
-      v[i] = Math.min(v[i], Math.sqrt(next * next + 2 * brake * 1));
+      const w = v[(i + 1) % n];
+      v[i] = Math.min(v[i], Math.sqrt(w * w + 2 * Math.max(0.5, car.brake(w) * style.brake * spare(w, i) - pull[i])));
     }
   }
   // 加速の限界（前向きに）
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < n; i++) {
-      const prev = v[(i - 1 + n) % n];
-      const acc = aiAccel(prev) * style.accel;
-      v[i] = Math.min(v[i], Math.sqrt(prev * prev + 2 * acc * 1));
+      const w = v[(i - 1 + n) % n];
+      v[i] = Math.min(v[i], Math.sqrt(Math.max(9, w * w + 2 * (car.accel(w) * style.accel * spare(w, i) + pull[i]))));
     }
   }
   return v;
 }
-
 export function createGT3Race({ scene, character, playerCar, circuit, voice = null, style = girlPersonality().gt3 }) {
+  const car = performanceOf();
   const table = speedTable(style);
+  const limit = speedTable();   // 車の限界（追い上げるときに、ここへ近づける）
   const her = createGT3Model({ color: 0xf06aa8, accent: 0xffffff, number: '23' });
   her.root.name = 'gt3Her';
   scene.add(her.root);
@@ -77,6 +84,10 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   let herS = 0;
   let herV = 0;
   let herLat = 0;
+  // 当たって乱れたぶん：横へ流れる速さ（左が +、m/s）、道からの向きのずれ（左が +、rad）と、その変わる速さ
+  let herSide = 0;
+  let herTwist = 0;
+  let herTwistV = 0;
   let herLap = 0;
   let herFinish = null;
   let playerLap = 0;
@@ -89,7 +100,6 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   let lapStart = 0;
   let bestLap = null;
   let lastLap = null;
-  let skill = 0.93;
   let lastPos = 0;
   let stillFor = 0;
   let lastLapSaid = false;
@@ -125,7 +135,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   function placeHer(s, lat) {
     herS = s;
     herLat = lat;
-    herV = 0;
+    herV = herSide = herTwist = herTwistV = 0;
     herPrevS = s;
     poseHer(0);
   }
@@ -141,7 +151,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
       const turn = Math.atan2(f.t.x, f.t.z) - yaw;
       slide = THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)) * style.drift * Math.min(1, (herV - 12) / 12), -0.21, 0.21);
     }
-    her.root.rotation.set(0, yaw + slide, 0);
+    her.root.rotation.set(0, yaw + slide + herTwist, 0);
     for (const w of her.wheels) {
       w.spin.rotation.x += 0;
       if (w.front) w.hold.rotation.y = steer * 0.4;
@@ -218,12 +228,11 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   function driveHer(dt, go) {
     const ps = playerCar.state.s;
     const pl = playerCar.state.lateral;
-    // 腕前：離れすぎたら少し追いつく / 待つ
-    const gap = wrapD(herProgress - playerProgress + (herS - ps) * 0);
-    const lead = (herProgress - playerProgress);
-    // ふだんは 1 周 50 秒ほど。大きく離したときだけ少し待ち、離されたら少し追う
-    skill = THREE.MathUtils.clamp(AI_SKILL + (lead > 150 ? -0.05 * style.wait : lead < -60 ? 0.03 * style.chase : 0), 0.85, 1.06);
-    let want = go ? table[Math.floor(herS) % table.length] * skill : 0;
+    // 大きく離したときだけ少し待ち、離されたら、車の限界へ近づけて追う（限界は超えない）
+    const lead = herProgress - playerProgress;
+    const at = Math.floor(herS) % table.length;
+    const push = lead < -60 ? Math.min(1, 0.5 * style.chase) : 0;
+    let want = go ? (table[at] + (limit[at] - table[at]) * push) * (lead > 150 ? 1 - 0.05 * style.wait : 1) : 0;
     // 走る線：先のカーブの内側へ
     const k = circuitCurvature(herS + 25, 12);
     let lineLat = THREE.MathUtils.clamp(k * 260, -4, 4);
@@ -234,85 +243,71 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
       if (Math.abs(other) < CIRCUIT.width / 2 - 0.8) lineLat = other;
       else want = Math.min(want, Math.max(0, playerCar.state.speed - 0.5));
     }
-    herLat += THREE.MathUtils.clamp(lineLat - herLat, -2.2 * style.pass * dt, 2.2 * style.pass * dt);
-    const acc = aiAccel(herV) * style.accel;
-    herV += THREE.MathUtils.clamp(want - herV, -(AI_BRAKE * style.brake + 2) * dt, acc * dt);
+    // 当たって乱れているあいだは、立て直しが先（寄せるのも踏むのも控える）
+    const calm = Math.max(0, 1 - Math.abs(herTwist) * 5 - Math.abs(herSide) * 0.5);
+    herLat += THREE.MathUtils.clamp(lineLat - herLat, -2.2 * style.pass * dt, 2.2 * style.pass * dt) * calm;
+    const pull = slopePull(herS);
+    const acc = Math.max(0, car.accel(herV) * (style.accel + (1 - style.accel) * push) + pull);
+    herV += THREE.MathUtils.clamp(want - herV, -Math.max(1, car.brake(herV) - pull) * dt, acc * calm * dt);
+    recover(dt);
     herS = (herS + herV * dt) % CIRCUIT_LENGTH;
-    poseHer(THREE.MathUtils.clamp(-k * 18, -1, 1));
+    poseHer(THREE.MathUtils.clamp(-k * 18 - herTwist * 2, -1, 1));
     for (const w of her.wheels) w.spin.rotation.x += (herV / GT3.wheelRadius) * dt;
-    void gap;
   }
 
   /**
-   * 女の子の車とプレイヤーの車の当たり判定（前は無く、すり抜けられた）。
-   * 女の子の車の向きで見た、プレイヤーの車の前後・横のずれで、2 台の箱（長さ 4.7m・幅 2.1m）の重なりを見る。
-   * 重なったら、重なりの浅いほうの向きへ押し戻す：
-   *   - 前後（追突）：押し戻し、速さを分け合う（同じ重さ・はね返り 0.3）。追突された側は前へ押される
-   *   - 横（幅寄せ）：横へ押し戻し、少しだけ遅くする
-   * 押し戻しは、プレイヤーの車の位置と、女の子の車の s / 横の位置の両方に半分ずつ
+   * 女の子の車とプレイヤーの車の当たり（carcrash.js）。重なったら半分ずつ押し戻し、ぶつかった力で 2 台の速さと向きを変える。
+   * 斜めや端に当たると、車の向きも変わる。プレイヤーの車は、そのままタイヤの計算で滑る（立て直しは運転しだい）。
+   * 女の子の車は道に沿って走らせているので、道からのずれ（横の速さ herSide・向き herTwist）として持ち、少しずつ立て直す（recover）
    */
-  const CAR_L = 4.6;
-  const CAR_W = 2.0;
+  const BOX = { halfL: 2.3, halfW: 1, mass: CARS.gt3.mass, inertia: CARS.gt3.inertia };
+  const EDGE = CIRCUIT.width / 2 - 1.1;
   let bumpSaidAt = -99;
-  const rel = new THREE.Vector3();
   function collide() {
     const hp = her.root.position;
     const pp = playerCar.group.position;
-    const hy = her.root.rotation.y;
-    const fx = Math.sin(hy);
-    const fz = Math.cos(hy);
-    rel.set(pp.x - hp.x, 0, pp.z - hp.z);
-    const along = rel.x * fx + rel.z * fz;       // + ならプレイヤーが前
-    const side = rel.x * fz - rel.z * fx;        // 女の子の車から見た横（+ は女の子の左）
-    if (Math.abs(pp.y - hp.y) > 2) return false;
-    // 向きが違うほど、横に長くなる（横を向いた車に当たったとき）
-    const dy = Math.atan2(Math.sin(playerCar.state.yaw - hy), Math.cos(playerCar.state.yaw - hy));
-    const c = Math.abs(Math.cos(dy));
-    const sn = Math.abs(Math.sin(dy));
-    const reachL = CAR_L / 2 + (CAR_L / 2) * c + (CAR_W / 2) * sn;
-    const reachW = CAR_W / 2 + (CAR_W / 2) * c + (CAR_L / 2) * sn;
-    const pl = reachL - Math.abs(along);
-    const pw = reachW - Math.abs(side);
-    if (pl <= 0 || pw <= 0) return false;
-    // プレイヤーの速さを、女の子の車の前向きに直したもの
-    const vp = playerCar.state.speed * Math.cos(dy);
-    let hard = 0;
-    if (pl < pw) {
-      const dir = Math.sign(along) || 1;
-      // 押し戻す（半分ずつ）
-      pp.x += fx * dir * pl * 0.5;
-      pp.z += fz * dir * pl * 0.5;
-      herS = (herS - dir * pl * 0.5 + CIRCUIT_LENGTH) % CIRCUIT_LENGTH;
-      // 近づいているときだけ、速さを分け合う
-      const closing = dir > 0 ? herV - vp : vp - herV;
-      if (closing > 0) {
-        const e = 0.3;
-        const mid = (herV + vp) / 2;
-        const newHer = mid - (dir > 0 ? 1 : -1) * e * closing / 2;
-        const newP = mid + (dir > 0 ? 1 : -1) * e * closing / 2;
-        herV = Math.max(0, newHer);
-        playerCar.state.speed = Math.max(playerCar.state.reverse ? -8 : 0, newP / Math.max(0.3, Math.cos(dy)));
-        hard = closing;
-      }
-    } else {
-      const dir = Math.sign(side) || 1;
-      // 横へ押し戻す（女の子の車の横の向き = (fz, -fx)）
-      pp.x += fz * dir * pw * 0.6;
-      pp.z += -fx * dir * pw * 0.6;
-      herLat -= dir * pw * 0.4;
-      herLat = THREE.MathUtils.clamp(herLat, -CIRCUIT.width / 2 + 1.1, CIRCUIT.width / 2 - 1.1);
-      playerCar.state.speed *= 0.985;
-      herV *= 0.985;
-      hard = Math.abs(vp - herV) * 0.3 + 1;
+    if (Math.abs(pp.y - hp.y) > 2 || Math.hypot(pp.x - hp.x, pp.z - hp.z) > 6) return false;
+    circuitFrame(herS, f);
+    const { t, n } = f;
+    const d = playerCar.dynamics;
+    const sin = Math.sin(playerCar.state.yaw);
+    const cos = Math.cos(playerCar.state.yaw);
+    const mine = { ...BOX, x: pp.x, z: pp.z, yaw: playerCar.state.yaw, vx: sin * playerCar.state.speed + cos * d.vy, vz: cos * playerCar.state.speed - sin * d.vy, r: d.r };
+    const hers = { ...BOX, x: hp.x, z: hp.z, yaw: her.root.rotation.y, vx: t.x * herV + n.x * herSide, vz: t.z * herV + n.z * herSide, r: herTwistV };
+    const hit = carOverlap(hers, mine);
+    if (!hit) return false;
+    // 押し戻す。女の子の車が道の端で止まったら、残りはプレイヤーの車が下がる
+    const half = hit.depth / 2;
+    const wantLat = herLat - (hit.n[0] * n.x + hit.n[1] * n.z) * half;
+    const lat = THREE.MathUtils.clamp(wantLat, -EDGE, EDGE);
+    herS = (herS - (hit.n[0] * t.x + hit.n[1] * t.z) * half + CIRCUIT_LENGTH) % CIRCUIT_LENGTH;
+    herLat = lat;
+    const mineMove = half + Math.abs(wantLat - lat);
+    pp.x += hit.n[0] * mineMove;
+    pp.z += hit.n[1] * mineMove;
+    const shock = carCrash(hers, mine, hit);
+    if (shock > 0) {
+      playerCar.takeHit(mine, shock);
+      herV = Math.max(0, hers.vx * t.x + hers.vz * t.z);
+      herSide = THREE.MathUtils.clamp(hers.vx * n.x + hers.vz * n.z, -6, 6);
+      herTwistV = THREE.MathUtils.clamp(hers.r, -1.6, 1.6);
     }
     poseHer(0);
-    if (hard > 2.5 && clock - bumpSaidAt > 5) {
+    if (shock > 2.5 && clock - bumpSaidAt > 5) {
       bumpSaidAt = clock;
       voice?.say('gt3Bump');
     }
     return true;
   }
-
+  /** 当たったあとの立て直し：流れた横の速さはタイヤで止まり、向きは 1 秒ほどで道に戻る。横を向いているあいだは、タイヤがこすれて遅くなる */
+  function recover(dt) {
+    herTwistV += (-16 * herTwist - 6 * herTwistV) * dt;
+    herTwist = THREE.MathUtils.clamp(herTwist + herTwistV * dt, -0.7, 0.7);
+    herLat += herSide * dt;
+    if (Math.abs(herLat) > EDGE) { herLat = Math.sign(herLat) * EDGE; herSide = 0; }
+    herSide *= Math.exp(-dt / 0.3);
+    herV = Math.max(0, herV - Math.abs(Math.sin(herTwist)) * 12 * Math.min(1, herV / 5) * dt);
+  }
   function progress(prevS, s) { return wrapD(s - prevS); }
   function crossedStart(prevS, s) {
     const a = wrapD(prevS - CIRCUIT.startAt);
@@ -441,6 +436,8 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     get herCar() { return her; },
     get herS() { return herS; },
     get herSpeed() { return herV; },
+    /** 当たって乱れたぶん（検証用） */
+    get herUpset() { return { lat: herLat, side: herSide, twist: herTwist }; },
     get laps() { return { player: playerLap, her: herLap }; },
     get position() { return herProgress > playerProgress ? 2 : 1; },
     /** 検証用 */

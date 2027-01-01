@@ -42,12 +42,12 @@ export const FEELINGS = {
 /** 文を見て決める（同じ種類の中に、喜びと悔しさが混ざっているため）。上から順に見る */
 const BY_TEXT = [
   [/くやしい/, 'kuyashii'],
-  [/ぶつけないで|きをつけてね！|だしすぎ/, 'itai'],
+  [/ぶつけないで|きをつけてね！|だしすぎ！/, 'itai'],
   [/こわい|おちちゃう/, 'kowai'],
-  [/まけちゃった|まけた/, 'makechatta'],
+  [/まけちゃった|まけた(?![くら])/, 'makechatta'],
   [/ごめん/, 'gomen'],
   [/ふぁ|ふわぁ|ねちゃってた|よくねた|おはよ…/, 'akubi'],
-  [/きゃ|わわ|ひゃあ/, 'kyaa'],
+  [/(^|[^な])きゃ|わわ|ひゃあ/, 'kyaa'],
   [/てれるね|えへへ、ありがと|うれしい/, 'tere'],
   [/わあ|わぁ|みてみて|あっ、(クジラ|イルカ|トビウオ|おうち|ひこうじょう)/, 'odoroki'],
 ];
@@ -91,9 +91,9 @@ const BY_KIND = {
 /** その顔を続ける長さ（秒） */
 const SECONDS = { zekkyou: 4.2, akubi: 3, makechatta: 3.4, gomen: 3, shonbori: 3, wink: 2.2 };
 
-/** セリフに合う気持ち。{ name, seconds } か null（顔を変えない） */
-export function feelingFor(kind, line = '') {
-  const kinds = BY_KIND[kind];
+/** セリフに合う気持ち。{ name, seconds } か null（顔を変えない）。feel は、その子だけの場面ごとの顔（girlpersonality.js） */
+export function feelingFor(kind, line = '', feel = null) {
+  const kinds = feel?.[kind] ? [feel[kind]] : BY_KIND[kind];
   let name = BY_TEXT.find(([re]) => re.test(line))?.[1] ?? null;
   // 絶叫は、文（「わあああ」）で決めると普通のおどろきになってしまう
   if (kind === 'coasterDrop') name = 'zekkyou';

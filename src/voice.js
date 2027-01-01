@@ -17,28 +17,21 @@ import { audioContext, bus } from './mixer.js';
  * 台詞は仮名で書く。口の形を母音から決めるためで、漢字だと読みが分からない。
  *
  * VOICEVOX の声：scripts/voicevox.mjs で台詞を前もって音声ファイルにしておくと
- * （voices/voicevox/manifest.json）、その台詞はファイルで鳴らす。口は、ファイルに添えた
+ * （voices/<女の子の id>/manifest.json）、その台詞はファイルで鳴らす。口は、ファイルに添えた
  * 「拍ごとの母音と時間」で動かすので、声とぴったり合う。声は女の子の頭の位置から聞こえる
  * （WebAudio の PannerNode。VR では向きで聞こえ方が変わる）。manifest に無い台詞
- * （数が想定の外など）はブラウザの音声合成で読む。?voice=tts でいつもブラウザの音声合成にできる。
+ * （名前を呼ぶ台詞など）はブラウザの音声合成で読む。?voice=tts でいつもブラウザの音声合成にできる。
  */
 
 /**
- * 数を入れる台詞（{n}）で、声を前もって作っておく数（scripts/voicevox.mjs が読む）。
- * ゲームがこれ以外の数で言わせたときは、ブラウザの音声合成で読む。
- * ポケバイの秒は、声では整数に丸める（吹き出しは 19.4 のまま）。釣りの魚は、声では名前だけ
- * （大きさは吹き出しに出す）
+ * 言葉を入れる台詞（{n}）で、声を前もって作っておく言葉（scripts/voicevox.mjs が読む）。
+ * ゲームがこれ以外の言葉で言わせたときは、ブラウザの音声合成で読む。
+ * 釣りの魚は、声では名前だけ（大きさは吹き出しに出す）。
+ * 回数・個数・秒数を読みあげる台詞は置かない（2027-01-01 にやめた）
  */
-const range = (from, to, step = 1) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
 export const VOICE_NUMBERS = {
-  rally: range(5, 100, 5),
-  tennisRally: range(5, 100, 5),
-  bikeLap: range(5, 45),
-  bikeBest: range(5, 45),
   fishingCaught: ['コイ', 'フナ', 'キンギョ', 'ニジマス'],
   fishingGirlCaught: ['コイ', 'フナ', 'キンギョ', 'ニジマス'],
-  beachRally: range(3, 60, 3),
-  beachShell: range(2, 10),
 };
 /** LINES のほかに声を作っておく台詞 */
 export const EXTRA_LINES = ['このこえ、どうかな？'];
@@ -51,7 +44,7 @@ export const LINES = {
   herCatch: ['とれたっ！', 'ナイスボール！', 'よしっ！', 'えへへ、とれた！'],
   fumble: ['あっ、ごめん！', 'わわっ！', 'おとしちゃった…'],
   playerMiss: ['ドンマイ！', 'ごめん、それちゃった！', 'あれれ？'],
-  rally: ['{n}かい、つづいたね！', '{n}かい！すごいすごい！', 'れんぞく{n}かい！'],
+  rally: ['つづいてるね！', 'すごいすごい！', 'いいちょうし！'],
   unreachable: ['とどかないよー', 'あそこにはいっちゃった…', 'とってきてー'],
   invite: ['ねえねえ、キャッチボールしよ！', 'おそとであそぼ！', 'まってー、いまいくね！'],
   goIn: ['またあそぼうね！', 'たのしかったね！'],
@@ -94,7 +87,7 @@ export const LINES = {
   beachArrive: ['うみだー！', 'すなはま、きもちいいね！'],
   beachServe: ['いくよー！', 'それー！'],
   beachHit: ['えいっ！', 'それっ！', 'はいっ！'],
-  beachRally: ['{n}かいつづいた！', 'すごい、{n}かい！'],
+  beachRally: ['つづいてるね！', 'すごいすごい！'],
   beachMiss: ['あー、おちちゃった', 'ざんねーん'],
   beachPointGirl: ['やったー！', 'いまの、とれた？', 'えへへ、わたしのてん！'],
   beachPointPlayer: ['あー、とれなかった', 'やられたー', 'じょうずー！'],
@@ -103,7 +96,7 @@ export const LINES = {
   beachWait: ['うってー！', 'こっちこっち！'],
   beachWater: ['つめたーい！', 'きゃっ、なみ！'],
   beachShellFirst: ['かいがら、みつけたね！', 'きれいなかいがら！'],
-  beachShell: ['{n}こめ！', 'また、みつけた！'],
+  beachShell: ['また、みつけた！', 'いっぱいみつかるね！'],
   beachShellAll: ['ぜんぶあつめたね！すごい！'],
   beachLeave: ['またこようね', 'たのしかったね、うみ'],
   /** パットゴルフ：来る / 番 / 入った / ホールインワン / おしい / 次のホール / 勝ち負け / もう一度 */
@@ -296,10 +289,10 @@ export const LINES = {
   seesawUp: ['バッタン！', 'わーい！'],
   seesawHigh: ['たかーい！', 'きゃー、たのしい！'],
   seesawKick: ['じめんをけって！', 'そっちもけってー！'],
-  /** ポケバイ：見にいく / ラップ（{n} は秒）/ ベスト / 応援 */
+  /** ポケバイ：見にいく / ラップ / ベスト / 応援 */
   bikeInvite: ['ポケバイ？みててあげる！', 'タイムはかってあげるね！', 'がんばってー！'],
-  bikeLap: ['{n}びょう！', 'いまのは{n}びょう！'],
-  bikeBest: ['ベストタイム！{n}びょう！', 'はやーい！{n}びょう！', 'きろくこうしん！{n}びょう！'],
+  bikeLap: ['いいペース！', 'そのちょうし！'],
+  bikeBest: ['ベストタイム！', 'はやーい！', 'きろくこうしん！'],
   bikeCheer: ['がんばれー！', 'かっこいい！', 'はやいはやい！', 'きをつけてねー！'],
   /** レース：スタートの枠に並んだ / 合図 / 抜いた・抜かれた / 最後の周 / 結果 */
   raceGrid: ['スタートのところにならんでね！', 'はやくならんで！レースしよ！'],
@@ -314,7 +307,7 @@ export const LINES = {
   tennisNice: ['ナイスショット！', 'いいたま！', 'うまーい！', 'はやーい！'],
   /** 自分が打った（たまに） */
   tennisHit: ['えいっ！', 'それっ！', 'よいしょ！'],
-  tennisRally: ['{n}かい、つづいたよ！', 'ラリー{n}かい！', '{n}かい！すごいすごい！'],
+  tennisRally: ['つづいてるね！', 'ラリー、たのしいね！', 'すごいすごい！'],
   /** プレイヤーの球がネット / アウト */
   tennisNet: ['あー、ネット！', 'おしいっ！', 'ネットだー'],
   tennisOut: ['アウトー！', 'ちょっとながかったね', 'おそとだよー'],
@@ -693,7 +686,7 @@ function saveVoice(name) {
  * @param {THREE.Scene} options.scene
  * @param {THREE.Camera} options.camera
  * @param {boolean} [options.muted] 声を出さない（吹き出しと口だけ）
- * @param {number} [options.tone] 声の高さと速さの倍率（女の子ごと。src/girlchoice.js の GIRL_VOICES）
+ * @param {number} [options.tone] 声の高さと速さの倍率（src/girlchoice.js の girlVoice）
  * @param {object|null} [options.personality] 女の子の性格（せりふの選び方。src/girlpersonality.js）
  * @param {string|null} [options.clips] VOICEVOX の声の manifest.json（null で使わない。?voice=tts でも使わない）
  */

@@ -132,7 +132,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   function bridgeTry() {
     if (bridge.seen || bridge.connected || wheel.simVisible || renderer.xr.isPresenting) bridge.connectNow();
   }
-  /** ハンドルで運転する乗り物（kind。カートは kind を持たないので 'kart'）。Lexus は GT3 と同じ 'gt3' */
+  /** ハンドルで運転する乗り物（kind。カートは kind を持たないので 'kart'）。カブリオレは GT3 と同じ 'gt3' */
   const DRIVEN = new Set(['kart', 'bike', 'gt3', 'jetski', 'cruiser', 'cessna']);
   /**
    * ハンコン（入力の HID・FFB）を閉じてから開き直す。beep：終わったら音で知らせる（VR では画面の知らせが見えない。
@@ -549,7 +549,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   function update(dt) {
     // ハンコンのボタンに割り当てたキー（乗り降り・視点など）
     wheel.pollButtons();
-    // ハンドルをいっぱいまで回す角度は、乗り物ごと（GT3・Lexus は大きめ）
+    // ハンドルをいっぱいまで回す角度は、乗り物ごと（GT3・カブリオレは大きめ）
     wheel.fullDegrees = (driving && vehicle?.wheelDegrees) || FULL_DEGREES;
     if (!driving) {
       ffb.update(dt, { angle: 0, fullDegrees: FULL_DEGREES, speed: 0, maxSpeed: KART.maxSpeed, onCurb: false, onGrass: false, rpm: 0, driving: false });
@@ -580,6 +580,13 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // 壁に当たって急に止まった
     const drop = before - vehicle.speed;
     if (drop > 1.2) ffb.bump(Math.min(1, drop / 5), -vehicle.state.steer || 1);
+    // ほかの車に当たった：車の向きが振られたほうへ、ハンドルも取られる
+    const hit = vehicle.readHit?.();
+    if (hit && hit.shock > 0.8) {
+      const amount = Math.min(1, hit.shock / 8);
+      ffb.bump(amount, hit.side);
+      input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 180, strongMagnitude: amount, weakMagnitude: amount * 0.6 }).catch?.(() => {});
+    }
     // GT3 は、車輪が縁石に乗っているかを自分で見ている
     const onCurb = vehicle.state.onCurb ?? (!vehicle.state.onGrass && Math.abs(vehicle.state.lateral) > track.width / 2 - 0.05);
     if (onCurb && !wasOnCurb) input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 120, strongMagnitude: 0.2, weakMagnitude: 0.5 }).catch?.(() => {});

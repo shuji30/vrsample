@@ -177,7 +177,7 @@ export function createWorld(renderer, scene, {
     if (fireworks) fireworks.active = key === 'night';
     // 夜は沖の灯台が光る
     park?.hill?.setNight(key === 'night');
-    // 高速道路の街灯（夕方から灯す）と、Lexus のヘッドライト（夜）
+    // 高速道路の街灯（夕方から灯す）と、カブリオレのヘッドライト（夜）
     road?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.5 : 0);
     // 家の外灯（夕方から灯す）
     houseExterior?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
@@ -246,7 +246,7 @@ export function createWorld(renderer, scene, {
   const voice = camera ? createVoice({
     character, scene, camera, muted: !voiceOn, ...girlVoice(), personality: girlPersonality(),
     // セリフに合う気持ちを顔に出す（emotions.js）
-    onLine: (kind, line) => { const f = feelingFor(kind, line); if (f) character.body.emote(f.name, f.seconds); },
+    onLine: (kind, line) => { const f = feelingFor(kind, line, girlPersonality().feel); if (f) character.body.emote(f.name, f.seconds); },
   }) : null;
   // 庭に出るとキャッチボールが始まる（プレイヤーの頭 = camera の位置で判定）
   const catchGame = camera
@@ -404,11 +404,11 @@ export function createWorld(renderer, scene, {
   const GT3_PARK = { x: 14.5, z: -0.6, yaw: -Math.PI / 2, y: 0.08 };   // y は飾り台の上面
   const gt3 = createGT3({ park: GT3_PARK });
   scene.add(gt3.group);
-  // 高速道路と、家の東の芝生の東の端のガレージ。Lexus（models/lexus.glb。運転は GT3 と同じ。道の上だけを走る）
+  // 高速道路と、家の東の芝生の東の端のガレージ。カブリオレ（models/cabriolet.glb。運転は GT3 と同じ。道の上だけを走る）
   road = createRoad();
   scene.add(road.group);
   road.setNight(themeKey === 'night' ? 1 : themeKey === 'sunset' ? 0.5 : 0);
-  const f40 = createGT3({ park: F40_PARK, color: 0xc8161d, style: 'lexus', track: road.track, name: 'f40' });
+  const f40 = createGT3({ park: F40_PARK, color: 0xc8161d, style: 'cabriolet', track: road.track, name: 'f40' });
   scene.add(f40.group);
   // ヘッドライト（本物の光源 2 つ。影は付けない）。夜に乗っているあいだだけ灯す。乗ったときに光源の数が変わると、
   // シェーダーの作り直しで十数秒固まるので、数は室内灯と一緒に変え（lighting.js の follow）、乗っていないあいだは明るさを 0 にする
@@ -672,7 +672,7 @@ export function createWorld(renderer, scene, {
       }
     };
   }
-  // Lexus：プレイヤーが運転席に座ると、女の子が助手席に来る
+  // カブリオレ：プレイヤーが運転席に座ると、女の子が助手席に来る
   const f40Game = camera ? createF40Game({ character, car: f40, voice, playerHead: (out) => camera.getWorldPosition(out), isNight: () => themeKey === 'night' }) : null;
   if (f40Game) {
     f40Game.onFinish = () => {
@@ -1035,7 +1035,7 @@ export function createWorld(renderer, scene, {
     // 厩の建物と馬場の柵、メリーゴーランドの回転台も同じように（馬場の入口は通れる）
     // 飾ってある GT3（丘の上にあるとき）も、歩いて通り抜けない
     const gt3Blocks = (x, z) => !gt3.state.atCircuit && Math.abs(x - GT3_PARK.x) < 2.5 + inset && Math.abs(z - GT3_PARK.z) < 1.2 + inset;
-    // ガレージの壁と、ガレージに止めてある Lexus（走りに出ているあいだは、その場所を歩ける）
+    // ガレージの壁と、ガレージに止めてあるカブリオレ（走りに出ているあいだは、その場所を歩ける）
     const f40Blocks = (x, z) => f40AtHome() && Math.abs(x - F40_PARK.x + 0.04) < 2.45 + inset && Math.abs(z - F40_PARK.z) < 1.0 + inset;
     // ビリヤードの部屋の外壁と、台
     const solid = (x, z) => stableBlocks(x, z, inset) || carouselBlocks(x, z, inset) || ferrisBlocks(x, z, inset) || gt3Blocks(x, z) || road.garageBlocks(x, z, inset) || f40Blocks(x, z)
@@ -1178,7 +1178,7 @@ export function createWorld(renderer, scene, {
     camera.getWorldPosition(eye);
     lighting.setInside(eyeInHouse(eye));
     // サーキットにいるあいだは、プレイヤーの車のまわりに影を落とす
-    // 高速道路を走っているあいだは、Lexus のまわりに
+    // 高速道路を走っているあいだは、カブリオレのまわりに
     if (f40Ridden && !f40AtHome()) {
       lighting.setShadowFocus(f40.group.position.x, f40.group.position.z, f40.group.position.y);
       shadowAt = 'road';
@@ -1356,6 +1356,8 @@ export function createWorld(renderer, scene, {
       golfGame.playerHere = golf.inZone(golfEye.x, golfEye.z);
     }
     startWantedPlays(plays);
+    // カートの当たりは、女の子が乗り込む前の、止まっているピンクのカートにも効かせる
+    kartGame?.collide();
     // ブランコの女の子の席は、女の子を座らせる（burankoGame）前に進める。あとで進めると、
     // 体と手が 1 フレーム前の席と鎖に合わせたままになり、こいでいるあいだ手が鎖から離れて見えた
     buranko.updateGirl(dt);
@@ -1430,7 +1432,7 @@ export function createWorld(renderer, scene, {
     // セスナ：乗ったのに女の子がいない（飛行場に来ていない）ときは、3 秒で動けるようにする
     cessnaWait = cessnaRidden && cessna.hold && !cessnaGame?.active ? cessnaWait + dt : 0;
     if (cessnaWait > 3) cessna.hold = false;
-    // Lexus：女の子が助手席に座るまでは動かない（向かっているなら 30 秒まで、来られないなら 3 秒で動ける）
+    // カブリオレ：女の子が助手席に座るまでは動かない（向かっているなら 30 秒まで、来られないなら 3 秒で動ける）
     f40Wait = f40Ridden && !f40Game?.seated ? f40Wait + dt : 0;
     f40.locked = f40Ridden && !f40Game?.seated && f40Wait < (f40Game?.active ? 30 : 3);
     // 乗ったのに女の子が来ない（ほかの遊びの途中など）ときは、3 秒で動けるようにする

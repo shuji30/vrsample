@@ -48,7 +48,7 @@ const SHOTS = [
   // 置き場所が動く物は、カメラと見る点を返す式で書く（V = world。ページの中で動く）。4 つめ以降は影の中心・撮ったあとの片付け
   ['highway', '(() => { const a = V.road.track.frame(10300).p.clone(), b = V.road.track.frame(10340).p.clone(); return [[a.x, a.y + 1.6, a.z], [b.x, b.y + 1.2, b.z]]; })()'],
   ['cockpit-gt3', 'seat(V.gt3)'],
-  ['cockpit-lexus', 'seat(V.f40)'],
+  ['cockpit-cabriolet', 'seat(V.f40)'],
   ['cockpit-cessna', 'seat(V.cessna)'],
   ['underwater', '(() => { V.diver.begin(); const p = V.diver.eye(new __vrsample.THREE.Vector3()); for (let i = 0; i < 60; i++) V.reefFish.update(1 / 60, [p]); return [[p.x, p.y, p.z], [-52, p.y - 2.5, -155]]; })()', null, null, 'V.diver.end()'],
 ];

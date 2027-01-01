@@ -1,5 +1,5 @@
 /**
- * 車の動き（GT3・Lexus・カート）。three.js を使わない、数だけの計算。gt3.js・kart.js が 1 フレームに 1 回 step() を呼ぶ。
+ * 車の動き（GT3・カブリオレ・カート）。three.js を使わない、数だけの計算。gt3.js・kart.js が 1 フレームに 1 回 step() を呼ぶ。
  *
  * 4 つの車輪を別々に、1/480 秒ずつ進める。
  *   - 荷重：加速すると後ろ、ブレーキでは前、曲がると外側の車輪へ移る。荷重の乗ったタイヤほど踏ん張るが、増えたぶんほどではない
@@ -76,8 +76,8 @@ export const CARS = {
     low: { floor: 3, from: 3, span: 5, still: 2, assist: 4 },
     reverseMax: 8,
   },
-  /** ガレージの Lexus：重い公道のクーペ。柔らかい足・公道用のタイヤ・エンジンは前。限界は低いが、手前からゆっくり滑り出す */
-  lexus: {
+  /** ガレージのカブリオレ：重い公道の車。柔らかい足・公道用のタイヤ・エンジンは前。限界は低いが、手前からゆっくり滑り出す */
+  cabriolet: {
     mass: 1950,
     wheelBase: 2.87,
     a: 1.4,
@@ -425,4 +425,72 @@ export function createCarDynamics(CAR) {
 
   loads();
   return { state: s, step, reset, latLimit, steerLimit };
+}
+
+/**
+ * 車の性能（女の子の GT3 の速さの表に使う。gt3race.js）。CARS の数値で実際に走らせて測るので、車を直せば、こちらも変わる。
+ * 速さ v（m/s）ごとの、全開の加速・いっぱいのブレーキ・曲がる力の限り（どれも m/s²）と、最高速 top。平らな舗装・電子制御あり。
+ * 変速は gt3.js の AT を踏み込んだときと同じ
+ */
+export function carPerformance(CAR) {
+  const dyn = createCarDynamics(CAR);
+  const { state } = dyn;
+  const dt = 1 / 480;
+  const MAX = 90;
+  const base = { delta: 0, drive: 0, engineBrake: 0, brake: 0, handbrake: 0, grip: 1, rolling: 190, slope: 0, assist: 1, reverse: false };
+  const turn = (60 / (2 * Math.PI)) * CAR.finalDrive;
+  const torque = (rpm) => CAR.torque.peak * Math.max(CAR.torque.floor, 1 - ((rpm - CAR.torque.at) / CAR.torque.width) ** 2);
+
+  // 加速：1m/s ごとに、かかった時間から出す（変速で力が切れる時間も入る）
+  const accel = new Float32Array(MAX + 1);
+  let gear = 0;
+  let cut = 0;
+  let wait = 0;
+  let reached = 0;
+  let since = 0;
+  for (let t = 0; t < 60 && reached < MAX; t += dt) {
+    const ratio = CAR.ratios[gear];
+    const spin = (state.wheels[2].omega + state.wheels[3].omega) / 2;
+    const launch = gear === 0 ? CAR.idle + 3800 * Math.max(0, 1 - state.vx / 12) : CAR.idle;
+    const rpm = Math.min(CAR.redline + 100, Math.max(launch, spin * ratio * turn));
+    if (wait <= 0 && gear < CAR.ratios.length - 1 && rpm > CAR.auto.up[0] + CAR.auto.up[1]) { gear++; cut = CAR.shiftCut; wait = 0.35; }
+    cut -= dt;
+    wait -= dt;
+    const gearing = CAR.ratios[gear] * CAR.finalDrive;
+    dyn.step(dt, { ...base,
+      drive: cut > 0 ? 0 : (torque(rpm) * clamp(CAR.speedLimit - state.vx, 0, 1) * gearing * CAR.efficiency) / CAR.wheelRadius,
+      gearing: cut > 0 ? 0 : gearing,
+      omegaMax: ((CAR.redline + 80) * Math.PI) / 30 / gearing });
+    since += dt;
+    while (reached < MAX && state.vx >= reached + 1) { accel[reached++] = 1 / Math.max(since, 1e-3); since = 0; }
+  }
+  const top = state.vx;
+
+  // ブレーキ：同じように、1m/s ごとの時間から
+  const brake = new Float32Array(MAX + 1);
+  dyn.reset(MAX);
+  for (let at = MAX, t = 0, last = 0; t < 30 && at > 0; t += dt) {
+    dyn.step(dt, { ...base, brake: 1 });
+    while (at > 0 && state.vx <= at - 1) { brake[--at] = 1 / Math.max(t + dt - last, 1e-3); last = t + dt; }
+  }
+
+  // 曲がる力：速さを保ったまま、少しずつ切っていって、いちばん大きかった所
+  const corner = new Float32Array(MAX + 1);
+  const SPAN = 10;
+  for (let v = SPAN; v <= MAX; v += SPAN) {
+    dyn.reset(v);
+    for (let i = 0; i < 960; i++) {
+      dyn.step(dt, { ...base, delta: (dyn.steerLimit(v) * i) / 800, drive: clamp((v - state.vx) * CAR.mass * 4, 0, CAR.mass * 6) });
+      corner[v] = Math.max(corner[v], state.ay);
+    }
+  }
+  for (let v = 0; v <= MAX; v++) {
+    const a = Math.max(SPAN, Math.floor(v / SPAN) * SPAN);
+    const b = Math.min(MAX, a + SPAN);
+    if (v % SPAN) corner[v] = v < SPAN ? corner[SPAN] : corner[a] + ((corner[b] - corner[a]) * (v - a)) / SPAN;
+  }
+  corner[0] = corner[SPAN];
+  /** 1m/s ごとの表を、あいだをつないで読む（区間の真ん中の値） */
+  const read = (list, v) => { const x = clamp(v, 0, MAX); const i = Math.min(MAX - 1, Math.floor(x)); return list[i] + (list[i + 1] - list[i]) * (x - i); };
+  return { top, accel: (v) => (v >= top ? 0 : read(accel, v)), brake: (v) => read(brake, v), corner: (v) => read(corner, v) };
 }

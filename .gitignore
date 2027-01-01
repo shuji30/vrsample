@@ -15,3 +15,6 @@ blender/girl-street/export/
 models/porsche_gt3_rs.glb
 models/modular_go-kart.glb
 models/lexus-lc-500-wald-sports-line-wwwvecarzcom.zip
+# アセットコルサ用に書き出した mod と、確認用の絵（ac/README.md）
+ac/*/out/
+ac/*/check/

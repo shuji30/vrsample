@@ -82,7 +82,7 @@ function followTable(table, fps = 120) {
   let prev = car.state.s;
   let went = 0;
   let start = null;
-  for (let t = 0; t < 200; t += dt) {
+  for (let t = 0; t < 400; t += dt) {
     const { s, yaw } = car.state;
     const v = Math.max(1, car.speed);
     const p = car.group.position;

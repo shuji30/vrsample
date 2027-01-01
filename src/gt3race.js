@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CIRCUIT, CIRCUIT_LENGTH, circuitFrame, circuitCurvature, circuitElevation } from './circuit.js';
+import { CIRCUIT, CIRCUIT_LENGTH, circuitBank, circuitCurvature, circuitElevation, circuitFrame, circuitHalf, circuitSurface } from './circuit.js';
 import { CARS, carPerformance } from './cardynamics.js';
 import { carCrash, carOverlap } from './carcrash.js';
 import { createGT3Model, GT3, GT3_SEAT } from './gt3.js';
@@ -24,7 +24,7 @@ const SEAT_TOP = 0.42;
 /**
  * 女の子の車の速さ。**プレイヤーの車と同じ性能**（cardynamics.js の carPerformance が、CARS.gt3 を走らせて測った
  * 加速・ブレーキ・曲がる力）で、その限界の何割まで使うかだけが、子によって違う（girlpersonality.js の gt3）。
- * 限界まで使うと 1 周 53 秒ほど。前は別の数字で作っていて 46〜51 秒＝プレイヤーの車では出せない速さだった。
+ * 限界まで使うと 1 周 70 秒ほど。
  * 追い上げるときも、この限界は超えない
  */
 const FULL = { corner: 1, brake: 1, accel: 1 };
@@ -41,16 +41,19 @@ export function speedTable(style = FULL) {
   const v = new Float32Array(n);
   const bend = new Float32Array(n);
   const pull = new Float32Array(n);
+  const lean = new Float32Array(n);   // 路面の横の傾きが、コーナーの内側へ引く力（m/s²。外へなら -）
   for (let i = 0; i < n; i++) {
-    bend[i] = Math.abs(circuitCurvature(i, 8));
+    const k = circuitCurvature(i, 8);
+    bend[i] = Math.abs(k);
+    lean[i] = -Math.sign(k) * G * circuitBank(i);
     pull[i] = slopePull(i);
     // 曲がれる速さ：速いほどダウンフォースで踏ん張るので、上から下げて探す
     let w = car.top;
-    while (w > 3 && w * w * bend[i] > car.corner(w) * style.corner) w -= 0.1;
+    while (w > 3 && w * w * bend[i] - lean[i] > car.corner(w) * style.corner) w -= 0.1;
     v[i] = w;
   }
   // 曲がっているあいだは、タイヤの残りの力でしか加減速できない
-  const spare = (w, i) => Math.sqrt(Math.max(0, 1 - ((w * w * bend[i]) / car.corner(w)) ** 2));
+  const spare = (w, i) => Math.sqrt(Math.max(0, 1 - (Math.max(0, w * w * bend[i] - lean[i]) / car.corner(w)) ** 2));
   // 手前からブレーキ（うしろ向きに 2 周ぶん回して、つなぎ目もなめらかに）
   for (let pass = 0; pass < 2; pass++) {
     for (let i = n - 1; i >= 0; i--) {
@@ -128,10 +131,10 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   const wrapD = (d) => ((d + CIRCUIT_LENGTH / 2) % CIRCUIT_LENGTH + CIRCUIT_LENGTH) % CIRCUIT_LENGTH - CIRCUIT_LENGTH / 2;
   const fmt = (t) => (t === null ? '--' : `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`);
 
-  /** 枠の線に鼻先を合わせて並ぶ（circuit.js の枠。女の子が左の先頭、プレイヤーは右の 4m 後ろ） */
+  /** 枠の線に鼻先を合わせて並ぶ（circuit.js の枠。女の子が左の先頭、プレイヤーは右の 1 枠後ろ） */
   function gridSlots() {
     const nose = CIRCUIT.startAt - CIRCUIT.grid - 2.7;
-    return { her: { s: nose, lat: 3 }, player: { s: nose - 4, lat: -3 } };
+    return { her: { s: nose, lat: 3 }, player: { s: nose - CIRCUIT.slot, lat: -3 } };
   }
 
   function placeHer(s, lat) {
@@ -144,7 +147,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
 
   function poseHer(steer) {
     circuitFrame(herS, f);
-    her.root.position.copy(f.p).addScaledVector(f.n, herLat);
+    her.root.position.copy(f.p).addScaledVector(f.n, herLat).setY(CIRCUIT.origin.y + circuitSurface(herS, herLat));
     const yaw = Math.atan2(f.t.x, f.t.z);
     // お尻を流して走る子は、先の道の向きへ鼻先を向ける（速いほど。最大 12°）
     let slide = 0;
@@ -153,7 +156,9 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
       const turn = Math.atan2(f.t.x, f.t.z) - yaw;
       slide = THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)) * style.drift * Math.min(1, (herV - 12) / 12), -0.21, 0.21);
     }
-    her.root.rotation.set(0, yaw + slide + herTwist, 0);
+    // 路面の坂と横の傾きに合わせて、車も傾ける
+    const pitch = -Math.atan((circuitElevation(herS + 1.3) - circuitElevation(herS - 1.3)) / 2.6);
+    her.root.rotation.set(pitch, yaw + slide + herTwist, Math.atan(circuitBank(herS, herLat)), 'YXZ');
     for (const w of her.wheels) {
       w.spin.rotation.x += 0;
       if (w.front) w.hold.rotation.y = steer * 0.4;
@@ -242,7 +247,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     const ahead = wrapD(ps - herS);
     if (go && ahead > 0 && ahead < 14 * style.pass && Math.abs(pl - herLat) < 2.6) {
       const other = pl > 0 ? pl - 3.4 : pl + 3.4;
-      if (Math.abs(other) < CIRCUIT.width / 2 - 0.8) lineLat = other;
+      if (Math.abs(other) < circuitHalf(herS) - 0.8) lineLat = other;
       else want = Math.min(want, Math.max(0, playerCar.state.speed - 0.5));
     }
     // 当たって乱れているあいだは、立て直しが先（寄せるのも踏むのも控える）
@@ -263,7 +268,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
    * 女の子の車は道に沿って走らせているので、道からのずれ（横の速さ herSide・向き herTwist）として持ち、少しずつ立て直す（recover）
    */
   const BOX = { halfL: 2.3, halfW: 1, mass: CARS.gt3.mass, inertia: CARS.gt3.inertia };
-  const EDGE = CIRCUIT.width / 2 - 1.1;
+  const edge = () => circuitHalf(herS) - 1.1;
   let bumpSaidAt = -99;
   function collide() {
     const hp = her.root.position;
@@ -281,7 +286,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     // 押し戻す。女の子の車が道の端で止まったら、残りはプレイヤーの車が下がる
     const half = hit.depth / 2;
     const wantLat = herLat - (hit.n[0] * n.x + hit.n[1] * n.z) * half;
-    const lat = THREE.MathUtils.clamp(wantLat, -EDGE, EDGE);
+    const lat = THREE.MathUtils.clamp(wantLat, -edge(), edge());
     herS = (herS - (hit.n[0] * t.x + hit.n[1] * t.z) * half + CIRCUIT_LENGTH) % CIRCUIT_LENGTH;
     herLat = lat;
     const mineMove = half + Math.abs(wantLat - lat);
@@ -306,7 +311,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     herTwistV += (-16 * herTwist - 6 * herTwistV) * dt;
     herTwist = THREE.MathUtils.clamp(herTwist + herTwistV * dt, -0.7, 0.7);
     herLat += herSide * dt;
-    if (Math.abs(herLat) > EDGE) { herLat = Math.sign(herLat) * EDGE; herSide = 0; }
+    if (Math.abs(herLat) > edge()) { herLat = Math.sign(herLat) * edge(); herSide = 0; }
     herSide *= Math.exp(-dt / 0.3);
     herV = Math.max(0, herV - Math.abs(Math.sin(herTwist)) * 12 * Math.min(1, herV / 5) * dt);
   }
@@ -320,7 +325,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   /** グリッド（枠のあるあたり。信号が見える所）に止まっている秒数 */
   function onGrid(dt) {
     const d = wrapD(playerCar.state.s - CIRCUIT.startAt);
-    stillFor = d < 6 - CIRCUIT.grid && d > -CIRCUIT.grid - 36 && Math.abs(playerCar.state.speed) < 1 ? stillFor + dt : 0;
+    stillFor = d < 6 - CIRCUIT.grid && d > -CIRCUIT.grid - 8 * CIRCUIT.slot && Math.abs(playerCar.state.speed) < 1 ? stillFor + dt : 0;
     return stillFor;
   }
   function restart() {

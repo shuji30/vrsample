@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { roadCorridor, nearRoad } from './roaddata.js';
-import { CIRCUIT_ZONE } from './circuit.js';
+import { CIRCUIT_ZONE, CIRCUIT_ZONES } from './circuit.js';
 import { waveCalm, waveHeight, waveUniforms, waveVertex } from './waves.js';
 
 /**
@@ -94,10 +94,9 @@ export function hillHeight(x, z) {
 
 /** サーキットの平らな所にどれだけ入っているか（1 = 中、0 = 70m より外） */
 export function circuitFlat(x, z) {
-  const Z = CIRCUIT_ZONE;
-  const dx = Math.max(Z.minX - x, 0, x - Z.maxX);
-  const dz = Math.max(Z.minZ - z, 0, z - Z.maxZ);
-  return 1 - smooth(Math.hypot(dx, dz) / 70);
+  let d = Infinity;
+  for (const Z of CIRCUIT_ZONES) d = Math.min(d, Math.hypot(Math.max(Z.minX - x, 0, x - Z.maxX), Math.max(Z.minZ - z, 0, z - Z.maxZ)));
+  return 1 - smooth(d / 70);
 }
 
 /** 格子の座標：dense の範囲は step 間隔、その外は ratio 倍ずつ広げて limit まで。must は必ず入れる */
@@ -310,9 +309,9 @@ export function createHill(tex) {
   // サーキットの平らな所の縁にも入れる（最初のコーナーは敷地の東の端の近くで、粗い格子が外の下り坂まで一またぎし、
   // 道の下の地面が 5m 下がって、道の左に海が透けて見えた）。+35・+70 は、外の坂の途中とすそ
   const A = AIRFIELD_ZONE;
-  const C = CIRCUIT_ZONE;
-  const xs = axis(-130, 130, 2.5, 1800, 1.14, [P.minX, P.maxX, A.minX, A.minX + 20, A.maxX - 20, A.maxX, C.maxX, C.maxX + 35, C.maxX + 70]);
-  const zs = axis(-150, 80, 2.5, 1800, 1.14, [P.minZ, P.maxZ, A.minZ, A.minZ + 12, 204, 226, A.maxZ - 8, A.maxZ, C.minZ, C.maxZ, C.maxZ + 35, C.maxZ + 70]);
+  const edges = (low, high) => CIRCUIT_ZONES.flatMap((b) => [b[low] - 70, b[low] - 35, b[low], b[high], b[high] + 35, b[high] + 70]);
+  const xs = axis(-130, 130, 2.5, 1800, 1.14, [P.minX, P.maxX, A.minX, A.minX + 20, A.maxX - 20, A.maxX, ...edges('minX', 'maxX')]);
+  const zs = axis(-150, 80, 2.5, 1800, 1.14, [P.minZ, P.maxZ, A.minZ, A.minZ + 12, 204, 226, A.maxZ - 8, A.maxZ, ...edges('minZ', 'maxZ')]);
   const nx = xs.length;
   const nz = zs.length;
   const pos = new Float32Array(nx * nz * 3);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CIRCUIT_ZONE } from './circuit.js';
 import { AIRFIELD_ZONE, PLATEAU } from './hill.js';
 import { AIRFIELD_ARRIVAL, APRON, RUNWAY } from './cessna.js';
 
@@ -144,7 +145,7 @@ export function createCessnaGame({ character, cessna, voice = null, scene = null
       const P = PLATEAU;
       if (!flight.house && p.x > P.minX - 40 && p.x < P.maxX + 40 && p.z > P.minZ - 40 && p.z < P.maxZ + 40) { flight.house = true; say('cessnaHouse'); return; }
       if (!flight.sea && p.z < -120) { flight.sea = true; say('cessnaSea'); return; }
-      if (!flight.circuit && p.x > 150 && p.x < 950 && p.z > -130 && p.z < 140) { flight.circuit = true; say('cessnaCircuit'); return; }
+      if (!flight.circuit && p.x > CIRCUIT_ZONE.minX && p.x < CIRCUIT_ZONE.maxX && p.z > CIRCUIT_ZONE.minZ && p.z < CIRCUIT_ZONE.maxZ) { flight.circuit = true; say('cessnaCircuit'); return; }
       flight.turnCool = (flight.turnCool ?? 0) - dt;
       if (Math.abs(cessna.bank) > 0.48 && flight.turnCool < 0) { flight.turnCool = 25; say('cessnaTurn', { chance: 0.8 }); return; }
     } else if (!flight.roll && cessna.speed > 12) {

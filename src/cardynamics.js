@@ -262,10 +262,10 @@ export function createCarDynamics(CAR) {
    * 1 フレーム進める。
    * @param {number} dt
    * @param {{ delta: number, drive: number, engineBrake: number, brake: number, handbrake: number,
-   *   grip: number | number[], rolling: number | number[], slope: number, assist: number, reverse: boolean,
+   *   grip: number | number[], rolling: number | number[], slope: number, bank?: number, assist: number, reverse: boolean,
    *   gearing?: number, omegaMax?: number, tc?: number, abs?: number }} c
    *   delta 前輪の角度（左が +）、drive 駆動力（N。R では負）、brake・handbrake 0〜1、grip 路面のすべりやすさ（1 = 舗装）と
-   *   rolling 転がりの抵抗（N、4 輪の合計）は、配列なら車輪ごと（rolling は 1 輪ぶんの値）、slope 坂（上りが +、rad）、
+   *   rolling 転がりの抵抗（N、4 輪の合計）は、配列なら車輪ごと（rolling は 1 輪ぶんの値）、slope 坂（上りが +、rad）、bank 横の傾き（左が高いと +）、
    *   assist 立て直しの助け（0〜1）、gearing エンジンから車輪までの減速比（切れていれば 0）、omegaMax レッドラインでの車輪の速さ（rad/s）、
    *   tc・abs 電子制御の強さ（0 = 切る、1 = 山の手前で止める。あいだは、少し滑らせてから効く）
    */
@@ -398,7 +398,8 @@ export function createCarDynamics(CAR) {
     if (idle && going < 0.15 && (c.brake > 0.05 || c.handbrake > 0.05)) vx = 0;
     if (c.reverse) vx = clamp(vx, -CAR.reverseMax, 0);
     else if (was >= 0 && vx < 0 && going < LOW.still) vx = 0;
-    const vyDyn = s.vy + (forceY / mass - s.vx * s.r) * h;
+    // 横に傾いた路面では、低い側へ引かれる（体に感じる ay には入れない）
+    const vyDyn = s.vy + (forceY / mass - G * (c.bank ?? 0) - s.vx * s.r) * h;
     const rDyn = s.r + (moment / CAR.inertia) * h;
     // ごくゆっくりのときはタイヤが滑らないので、切った向きのとおりに曲がる
     const w = c.reverse ? 0 : smooth((going - LOW.from) / LOW.span);

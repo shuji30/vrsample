@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { playMaterials, dressPlay, footing } from './playground.js';
 import { roundedBox } from './shapes.js';
+import { dressCraft } from './craftmodel.js';
 
 /**
  * シーソー。庭の左の芝生（ポケバイのコースの手前）に置く。プレイヤーは片方の席に乗り、
@@ -93,6 +94,8 @@ export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color
     bumper.position.set(end * (SEESAW.halfLength - 0.1), -0.035, 0);
   }
   dressPlay(group);
+  // 見た目は models/seesaw.glb（blender/craft/build_seesaw.py）。読めるまで・読めないときは、上の模型のまま
+  dressCraft('./models/seesaw.glb', { shell: [group], parts: { Body: group, Beam: beam } });
 
   const state = {
     angle: -MAX_ANGLE,   // はじめはプレイヤーの側が下
@@ -165,6 +168,8 @@ export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color
       beam.updateMatrixWorld(true);
       return out.set(0, 1, 0).transformDirection(beam.matrixWorld);
     },
+    /** 女の子がまたぐ板（スカートを乗せる。clothboard.js）：ワールド行列（+X が女の子の前）と、上面の高さ・幅の半分・布を上げ始める位置（席の前の縁の手前） */
+    board: { matrix: beam.matrixWorld, top: 0.08, half: 0.11, from: -SEESAW.seatAt + 0.04 },
     /** 女の子の乗り降りする所 */
     girlSide(out = new THREE.Vector3()) {
       group.updateMatrixWorld(true);

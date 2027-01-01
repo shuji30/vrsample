@@ -5,6 +5,7 @@ import { createGirlModel } from './girlmodel.js';
 import { SOFA } from './furniture.js';
 import { FEELINGS } from './emotions.js';
 import { createHairWind } from './hairwind.js';
+import { createClothBoard } from './clothboard.js';
 
 /**
  * 部屋を歩きまわる VRM キャラクター。
@@ -685,6 +686,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   let napAmount = 0;      // 横になっている度合い
   let kartSeat = 0;       // カートの座り方の度合い（setSeat から）
   let tuck = 0;           // 横になる途中で脚を引き寄せる度合い
+  let clothBoard = null;  // またいだ板の上に布を乗せる（clothboard.js）
   let straddle = 0;       // 細い板をまたいで脚を開く度合い（シーソー。setSeat の straddle）
   let legCross = 0;       // 足を組んでいる度合い（ふつうの座りのとき）
   let legCrossWant = 0;
@@ -821,6 +823,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       footNodes = ['leftFoot', 'rightFoot'].map((n) => vrm.humanoid?.getRawBoneNode(n) ?? null);
       hairWind = createHairWind(vrm.scene);
       addRimLight(vrm.scene, rimUniform);
+      clothBoard = createClothBoard(vrm.scene);
       curlFingers(vrm.humanoid);
       fixUnskinnedVertices(vrm);
       relaxSkirtWeights(vrm);
@@ -3646,6 +3649,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       legCross = 0;
       legCrossWant = 0;
     },
+    /** またいで座った板の上に、スカートの前を乗せる。matrix は板のワールド行列、shape は clothboard.js。amount 0 で元へ戻す */
+    setClothBoard(matrix, shape, amount) { clothBoard?.set(matrix, shape, amount); },
     /** 座面の高さ top に、脚を前へ伸ばして座るときのルート（足元）の高さ */
     seatRootY(top) { return top + LOUNGE_LIFT - hipsRestY - legTopOffset; },
     /**

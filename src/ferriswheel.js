@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addBulbGlow, addLightPool } from './nightglow.js';
+import { dressCraft, instances } from './craftmodel.js';
 
 /**
  * 観覧車。家の左の芝生の奥（池とメリーゴーランドのあいだの南）に立つ、高さ 30m の観覧車。
@@ -42,6 +43,8 @@ export function ferrisBlocks(x, z, margin = 0) {
       if (Math.abs(x - (FERRIS.x + dx)) < 0.5 + margin && Math.abs(z - (FERRIS.z + dz)) < 0.5 + margin) return true;
     }
   }
+  // 乗り場の両わきの、短い手すり
+  if (Math.abs(x - FERRIS.x - 1.85) < 0.78 + margin && Math.abs(Math.abs(z - FERRIS.z) - 1.58) < 0.04 + margin) return true;
   // いちばん下を通るゴンドラ（床が低いあいだの前後）
   if (Math.abs(x - FERRIS.x) < 1.2 + margin && Math.abs(z - FERRIS.z) < 2.2 + margin) return true;
   return false;
@@ -241,6 +244,37 @@ export function createFerrisWheel() {
     return out.set(F.x, F.hub - Math.cos(a) * F.radius, F.z + Math.sin(a) * F.radius);
   }
   const tmp = new THREE.Vector3();
+
+  // 見た目は models/ferris.glb（blender/craft/build_ferris.py）。読めるまで・読めないときは、上の模型のまま。
+  // ゴンドラと戸は 16 台とも同じ形なので、部品ごとに 1 回で描く（InstancedMesh。塗装の色だけ 1 台ずつ変える）
+  const fleet = new THREE.Group();
+  let cabins = null;
+  let doors = null;
+  dressCraft('./models/ferris.glb', {
+    shell: [group],
+    keep: [bulbs, pool.mesh, sign, post, body],
+    parts: { Body: group, Wheel: wheel },
+    colors: { Paint: 0xffffff },
+    make: (part) => {
+      const sphere = new THREE.Sphere(new THREE.Vector3(0, F.hub, 0), F.radius + 3.5);
+      cabins = instances(part('Gondola'), F.gondolas, { key: 'ferris:Gondola', sphere, tints: { Paint: COLORS } });
+      doors = instances(part('Door'), F.gondolas, { key: 'ferris:Door', sphere, tints: { Paint: COLORS } });
+      return fleet.add(cabins.group, doors.group);
+    },
+    after: () => { group.add(fleet); pose(); },
+  });
+  const slide = new THREE.Matrix4();
+  function placeFleet() {
+    if (!doors) return;
+    gondolas.forEach((gd, i) => {
+      gd.g.updateMatrix();
+      cabins.place(i, gd.g.matrix);
+      doors.place(i, slide.makeTranslation(0, 0, -gd.open * 0.72).premultiply(gd.g.matrix));
+    });
+    cabins.commit();
+    doors.commit();
+  }
+
   function pose() {
     // 車輪の x 回転は、ゴンドラの角度（真下から南→上）と逆向きの符号になる
     wheel.rotation.x = -state.angle;
@@ -252,6 +286,7 @@ export function createFerrisWheel() {
       gd.open += (open - gd.open) * 0.12;
       gd.g.userData.door.position.z = -gd.open * 0.72;
     });
+    placeFleet();
     group.updateMatrixWorld(true);
   }
   /** いまいちばん下にあるゴンドラ */

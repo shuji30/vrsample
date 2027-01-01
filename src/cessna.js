@@ -4,6 +4,7 @@ import { roundedBox, postCap } from './shapes.js';
 import { SEA_LEVEL, hillHeight, AIRFIELD_ZONE, COASTER_ZONE, PLATEAU } from './hill.js';
 import { FERRIS } from './ferriswheel.js';
 import { girlName } from './girlname.js';
+import { dressCraft } from './craftmodel.js';
 
 /**
  * 飛行場とセスナ（高翼の 4 人乗りの軽飛行機ふう。実在の会社の塗装・登録記号は付けない）。
@@ -344,7 +345,7 @@ function makePlane() {
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.95, 24), new THREE.MeshBasicMaterial({ color: 0xb8bcc2, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
   prop.add(disc);
   g.add(prop);
-  return { g, yokes, blades, disc, panelCanvas, panelTex };
+  return { g, yokes, blades, disc, panel, panelCanvas, panelTex };
 }
 
 export function createCessna({ onTravel = () => {} } = {}) {
@@ -352,7 +353,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
   const field = makeField(interactables, (dest) => onTravel(dest));
   const group = new THREE.Group();
   group.name = 'cessna';
-  const { g: model, yokes, blades, disc, panelCanvas, panelTex } = makePlane();
+  const { g: model, yokes, blades, disc, panel, panelCanvas, panelTex } = makePlane();
   group.add(model);
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 7.6), new THREE.MeshBasicMaterial({ visible: false }));
   body.geometry.translate(0, 1.3, -1.2);
@@ -364,6 +365,19 @@ export function createCessna({ onTravel = () => {} } = {}) {
   const girlPivot = new THREE.Object3D();
   girlPivot.position.set(-0.28, SEAT_TOP, -0.22);
   model.add(girlPivot);
+  // 見た目は models/cessna.glb（blender/craft/build_cessna.py）。読めるまで・読めないときは、上の模型のまま
+  let surfaces = null;    // 動く翼（補助翼・昇降舵・方向舵）：[部品, 軸, 角度を出す関数]
+  dressCraft('./models/cessna.glb', {
+    shell: [model], keep: [panel, disc, girlPivot],
+    parts: { Body: model, Prop: blades, Steer: yokes[0], Steer2: yokes[1] },
+    after: (part) => {
+      const hinge = (name, angle) => { const o = part(name); model.add(o); return [o, new THREE.Vector3(...o.userData.axis), angle]; };
+      surfaces = [
+        hinge('Aileron_L', () => state.steer * 0.35), hinge('Aileron_R', () => -state.steer * 0.35),
+        hinge('Elevator', () => THREE.MathUtils.clamp(pitch * 1.4, -0.35, 0.35)), hinge('Rudder', () => -state.steer * 0.3),
+      ];
+    },
+  });
   const real = typeof location !== 'undefined' && new URLSearchParams(location.search).get('flight') === 'real';
 
   const state = { speed: 0, yaw: PARK.yaw, travelYaw: PARK.yaw, steer: 0, onGrass: false, lateral: 0, u: 0 };
@@ -537,6 +551,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
     disc.material.opacity = Math.min(0.1, Math.max(0, rpm - 0.35) * 0.25);
     blades.visible = rpm < 0.8;
     for (const y of yokes) { y.rotation.z = -state.steer * 0.7; y.position.z = 0.72 - (onGround ? 0 : pitch * 0.4); }
+    if (surfaces) for (const [o, axis, angle] of surfaces) o.quaternion.setFromAxisAngle(axis, angle());
     panelIn -= dt;
     if (panelIn < 0) { drawPanel(); panelIn = 0.25; }
     place();

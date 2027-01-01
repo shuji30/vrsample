@@ -9,8 +9,7 @@ blender -b --factory-startup --python blender/cars/build_gt3.py -- models/gt3.gl
 # ガレージの赤いカブリオレ（架空の車。元データは要らない）
 blender -b --factory-startup --python blender/cars/build_cabriolet.py -- models/cabriolet.glb
 
-# カート（"Modular Go-kart" by Jungle Jim、CC BY 4.0。最後の数字はポリゴンを減らす割合）
-blender -b --factory-startup --python blender/cars/build_kart.py -- models/modular_go-kart.glb models/kart.glb 0.25
+# カートは blender/craft/build_kart.py で作る（ここの build_kart.py は、前に使っていた配布モデルを軽くする道具。いまは使わない）
 ```
 
 GT3 風レースカーとカブリオレは、実在の車の形・名前・マークを使わず、配布データも画像も使っていません。形と材質だけで、1 台 3MB ほど・約 10 万面です。

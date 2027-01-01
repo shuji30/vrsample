@@ -17,7 +17,13 @@ models/horse.glb        Blender で作った自前のモデル・馬（GLB。骨
 models/nature.glb       Blender で作った自前のモデル・木、岩、草花（GLB。作り方は blender/nature/make_nature.py。src/nature.js が読む）
 models/sarusuberi.glb   Blender で作った自前のモデル・さるすべりの木（GLB。満開のピンク。作り方は blender/sarusuberi/）
 models/gt3.glb          GT3 風のレースカー（架空の車。一から作った。作り方は blender/cars/build_gt3.py）
-models/kart.glb         カート。modular_go-kart.glb（"Modular Go-kart" by Jungle Jim、Sketchfab、CC BY 4.0）を Blender で軽くし、塗装を色を掛けられる灰色に抜いたもの（blender/cars/build_kart.py。src/kart.js が読む）
+models/kart.glb         カート（架空。一から作った。作り方は blender/craft/build_kart.py。下の 6 つも同じ blender/craft/）
+models/bike.glb         ポケバイ（build_bike.py）
+models/jetski.glb       ジェットスキー（build_jetski.py）
+models/cessna.glb       セスナ風の小型機（build_cessna.py）
+models/ferris.glb       観覧車（build_ferris.py）
+models/carousel.glb     メリーゴーランド（build_carousel.py）
+models/seesaw.glb       シーソー（build_seesaw.py）
 models/cabriolet.glb    ガレージの赤いカブリオレ（架空の車。一から作った。作り方は blender/cars/build_cabriolet.py）
 ```
 

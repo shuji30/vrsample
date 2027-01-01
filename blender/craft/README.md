@@ -13,6 +13,9 @@ blender -b --factory-startup --python blender/craft/build_carousel.py -- models/
 blender -b --factory-startup --python blender/craft/build_seesaw.py   -- models/seesaw.glb
 blender -b --factory-startup --python blender/craft/build_coaster.py  -- models/coaster.glb
 blender -b --factory-startup --python blender/craft/build_cruiser.py  -- models/cruiser.glb
+blender -b --factory-startup --python blender/craft/build_pier.py     -- models/pier.glb
+blender -b --factory-startup --python blender/craft/build_slide.py    -- models/slide.glb
+blender -b --factory-startup --python blender/craft/build_buranko.py  -- models/buranko.glb
 ```
 
 うしろに 2 つめのファイル名（.blend）を足すと、確かめる用の Blender ファイルも書き出します。
@@ -24,3 +27,5 @@ blender -b --factory-startup --python blender/craft/build_cruiser.py  -- models/
 - GLB が読めないときは、`src/` の各ファイルがコードで組む簡単な模型のまま遊べる
 - 観覧車のゴンドラと木馬は、同じ形を並べてまとめて描く（`craftmodel.js` の `instances`）。ジェットコースターの 2 両目からと安全バーも同じ
 - `coaster.glb` は車両（`Body` が先頭、`CarR` が 2 両目から）・安全バー（`Bar`）・駅（`Station`）。線路と支柱は、コースに沿って `src/coaster.js` が組む
+- `pier.glb`（桟橋）の木目は、ゲームの木の模様（`src/textures.js`）を `src/cruiser.js` の `dressPier` が貼る。板の高さ・幅・長さは `PIER` に合わせる
+- `slide.glb`（滑り台）と `buranko.glb`（ブランコ）の塗装・鉄・コンクリートは、ほかの遊具と同じ素材（`src/playground.js`）に差し替え、根もとの土の汚れも同じように付ける（`dressModel`）。ブランコの鎖（`Chain_P`・`Chain_G`）は原点が吊り元、席（`Seat_P`・`Seat_G`）は原点が座板の中心

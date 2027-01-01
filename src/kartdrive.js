@@ -119,6 +119,12 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // ハンコンをつなぎ直す。車（ハンドルで運転する乗り物）は、開いていても一度閉じてから開き直す
     // （開いたままでも入力や FFB が届かなくなっていることがあるため）。ほかの乗り物は、切れているときだけ。
     // Gamepad API のハンコンはボタンを 1 回押すまで見えないので、そう知らせる
+    // 降りるときに押していたキーの「離した」が届いていないと、ハンドルがキーの値のままになるので、忘れる
+    for (const code of ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight']) keys.delete(code);
+    steerBy.by = 'wheel';
+    steerBy.wheelAt = performance.now();
+    steerBy.angle = null;
+    steerBy.extra = null;
     if (DRIVEN.has(vehicle.kind ?? 'kart')) reconnectWheel();
     else {
       bridgeTry();
@@ -146,7 +152,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // デバイスブリッジ：切れていればすぐつなぎ直し、つながっていれば FFB の機器を開き直す（エフェクトを作り直す）
     bridgeTry();
     // 入力（wheel.js）を先に開き直し、FFB はそのあとで始め直す（同じ機器のことがあるので、順番に）
-    reconnecting = wheel.reconnect()
+    // H（beep）は、入力が届いていても必ず開き直す。乗ったときは、届いていない機器だけ
+    reconnecting = wheel.reconnect({ force: beep })
       .then(async (r) => { await (ffb.forceReconnect?.(r.devices) ?? false); return r; })
       .then((r) => {
         if (!r.visible) notice('ハンコンが見えません。ハンコンのボタンを 1 回押すと、つながります');
@@ -425,9 +432,26 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   }
 
   /**
+   * ハンコンがあるとき、ゲームパッドや VR の手・スティックがハンドルを取ってよいか。最後に動かしたほうを使う。
+   * （以前は、少しでも入っていればそちらを使っていて、ハンコンのそばに置いた VR のコントローラーが「両手でハンドルを
+   * 握っている」と見なされると、ハンコンを回しても効かなくなった）
+   */
+  const steerBy = { by: 'wheel', angle: null, wheelAt: -1e9, extra: null };
+  function extraSteers(angle, steer) {
+    const now = performance.now();
+    steerBy.angle ??= angle;
+    steerBy.extra ??= steer;
+    if (Math.abs(angle - steerBy.angle) > 6) { steerBy.angle = angle; steerBy.wheelAt = now; steerBy.by = 'wheel'; steerBy.extra = steer; }
+    // ハンコンを回していないあいだ（1 秒）に、はっきり動かしたら、そちらへ
+    else if (now - steerBy.wheelAt < 1000) steerBy.extra = steer;
+    else if (Math.abs(steer - steerBy.extra) > 0.12) { steerBy.by = 'extra'; steerBy.extra = steer; }
+    return steerBy.by === 'extra';
+  }
+
+  /**
    * いくつかの入力のうち、いちばん大きく入っているものを使う。ハンコンがつながって
    * いても、キー（W / S / A / D）とゲームパッドは効く。アクセル・ブレーキは大きいほう、
-   * ハンドルはキーやスティックを入れているあいだだけそちらを使う
+   * ハンドルはキーを押しているあいだと、スティックや VR の手を最後に動かしたとき（extraSteers）だけそちらを使う
    * （以前はハンコンを常に優先していて、ペダルが読めないとキーでも進めなかった）
    */
   function readInput(dt) {
@@ -441,15 +465,20 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       const active = (i) => i.throttle > 0.02 || i.brake > 0.02 || Math.abs(i.steer) > 0.05;
       // ハンドブレーキは、どれで引いても効く
       out.handbrake = Math.max(out.handbrake ?? 0, ...[keyboardInput(), wheel.readPad(), xr].filter(Boolean).map((i) => i.handbrake ?? 0));
-      const extras = [keyboardInput(), wheel.readPad(), xr].filter((i) => i && active(i));
+      const keysIn = keyboardInput();
+      const padIn = wheel.readPad();
+      const extras = [keysIn, padIn, xr].filter((i) => i && active(i));
       if (extras.length) {
         out.throttle = Math.max(...extras.map((i) => i.throttle));
         out.brake = Math.max(...extras.map((i) => i.brake));
       }
-      for (const extra of extras) {
-        if (Math.abs(extra.steer) > 0.05) { out.steer = extra.steer; out.angle = extra.steer * wheel.fullDegrees; }
-      }
-      if (xr?.hands) out.hands = true;
+      const other = Math.abs(xr?.steer ?? 0) > 0.05 ? xr : padIn;
+      const byOther = extraSteers(w.angle, other?.steer ?? 0);
+      const extra = Math.abs(keysIn.steer) > 0.05 ? keysIn : byOther && Math.abs(other?.steer ?? 0) > 0.05 ? other : null;
+      if (extra) { out.steer = extra.steer; out.angle = extra.steer * wheel.fullDegrees; }
+      // 手やスティックで運転しているあいだは、ハンコンへ力を出さない（力で回ると、ハンコンを動かしたと見なしてしまう）
+      if (extra && extra !== keysIn) out.noForce = true;
+      if (xr?.hands && extra === xr) out.hands = true;
       return out;
     }
     const candidates = [keyboardInput(), xr, w].filter(Boolean);
@@ -572,6 +601,16 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     }
     const input = readInput(dt);
     if (!driving) return;       // 入力を読むあいだに降りた
+    // 運転中も、ハンコンが見えなくなっていたら 2 秒ごとにつなぎ直す（以前は歩いているあいだだけで、乗ったときの
+    // 開き直しに失敗すると、降りるまでハンドルが効かなかった）
+    if (input.kind !== 'wheel' && wheel.config.steer) {
+      const now = performance.now();
+      if (now - walkArmed.retryAt > 2000) {
+        walkArmed.retryAt = now;
+        if (!reconnecting) wheel.refresh();
+        if (bridge.seen && !bridge.connected) bridge.connectNow();
+      }
+    }
     // パッドの RB / LB（押した瞬間）でもシフト
     const pad = wheel.readPad();
     if (pad) {
@@ -621,7 +660,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       curb: vehicle.state.curb ?? 0,
       onGrass: vehicle.state.onGrass,
       rpm,
-      driving: input.kind === 'wheel',
+      driving: input.kind === 'wheel' && !input.noForce,
     });
     placeView();
   }

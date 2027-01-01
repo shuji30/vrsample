@@ -178,15 +178,30 @@ export function dressPlay(root, { dirt = 1 } = {}) {
     for (let i = 0; i < g.attributes.position.count; i++) { const y = height(i); low = Math.min(low, y); high = Math.max(high, y); }
     for (const cut of [DIRT_TOP * 0.35, DIRT_TOP]) if (low < cut && high > cut) g = splitAt(g, height, cut);
     const color = new Float32Array(g.attributes.position.count * 3);
+    const shade = g.attributes.color;          // GLB の、すみの暗がり。汚れと掛け合わせる
     for (let i = 0; i < color.length / 3; i++) {
       const k = Math.pow(Math.max(0, Math.min(1, 1 - height(i) / DIRT_TOP)), 1.4) * 0.75 * dirt;
       color[i * 3] = 1 + (DIRT.r - 1) * k; color[i * 3 + 1] = 1 + (DIRT.g - 1) * k; color[i * 3 + 2] = 1 + (DIRT.b - 1) * k;
+      if (shade) { color[i * 3] *= shade.getX(i); color[i * 3 + 1] *= shade.getY(i); color[i * 3 + 2] *= shade.getZ(i); }
     }
     g.setAttribute('color', new THREE.BufferAttribute(color, 3));
     g.userData = { dressed: true };            // clone() は userData を元と共有するので、新しく作る（元の形は使い回し）
     o.geometry = g;
   });
   return root;
+}
+
+/**
+ * GLB の遊具（blender/craft/）の部品 o の材質を、名前で遊具の素材に替えて仕上げる。表に無い名前は GLB の材質のまま。
+ * @param {Record<string, number | 'steel' | 'concrete'>} looks 材質の名前 → 塗装の色か、素材の名前
+ */
+export function dressModel(tex, o, looks, options) {
+  const set = playMaterials(tex);
+  o.traverse((m) => {
+    const look = m.isMesh ? looks[m.material.name] : undefined;
+    if (look !== undefined) m.material = typeof look === 'number' ? set.paint(look) : set[look];
+  });
+  return dressPlay(o, options);
 }
 
 /** 板の色の濃淡 3 種（1 枚ごとに色が違って見える。絵は共有なので 1 つにまとまる） */

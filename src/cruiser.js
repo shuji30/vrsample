@@ -98,6 +98,34 @@ export function makeWake() {
   return wake;
 }
 
+/** 桟橋の木（models/pier.glb の材質の名前 → 木の模様と、掛ける色。模様が濃い茶なので、1 より大きくして、潮と日で灰色に焼けた木にする）。板は 1 枚ずつ、焼け具合の違う 4 色 */
+const PIER_WOOD = {
+  WoodA: ['timber', [1.42, 1.5, 1.62]], WoodB: ['timber', [1.2, 1.24, 1.32]], WoodC: ['timber', [1.62, 1.68, 1.78]], WoodD: ['timber', [1.3, 1.4, 1.55]],
+  WoodPost: ['timber', [1.35, 1.38, 1.45]], WoodBeam: ['timber', [1.0, 1.02, 1.08]], WoodPile: ['timber', [0.95, 0.96, 1.0]], WoodWet: ['timber', [0.28, 0.36, 0.25]], WoodWhite: ['whitewood', [1.05, 1.04, 1.0]],
+};
+/** 見た目を models/pier.glb（blender/craft/build_pier.py）に入れ替える。読めないときは、下の簡単な桟橋のまま */
+function dressPier(pier, tex) {
+  const to = new THREE.Group();
+  to.position.set(PIER.x, SEA_LEVEL, -100);      // GLB の原点
+  pier.add(to);
+  dressCraft('./models/pier.glb', {
+    shell: [pier],
+    parts: { Body: to },
+    make(part) {
+      if (!tex) return null;
+      const made = {};
+      part('Body').traverse((m) => {
+        const wood = m.isMesh && PIER_WOOD[m.material.name];
+        if (!wood) return;
+        const { name } = m.material;
+        made[name] ??= Object.assign(tex.material(wood[0], { uvInMeters: true, color: new THREE.Color(...wood[1]), vertexColors: true, normalScale: new THREE.Vector2(0.7, 0.7) }), { name });
+        m.material = made[name];
+      });
+      return null;
+    },
+  });
+}
+
 function makePier() {
   const g = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0xa27b52, roughness: 0.85 });
@@ -290,10 +318,12 @@ function makeBoat() {
   return g;
 }
 
-export function createCruiser({ blocked = () => false } = {}) {
+export function createCruiser({ blocked = () => false, tex = null } = {}) {
   const group = new THREE.Group();
   group.name = 'cruiser';
-  group.add(makePier());
+  const pier = makePier();
+  group.add(pier);
+  dressPier(pier, tex);
   const boat = new THREE.Group();
   const model = makeBoat();
   boat.add(model);

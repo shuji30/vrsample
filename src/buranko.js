@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { playMaterials, dressPlay, footing, chainGeometry } from './playground.js';
+import { playMaterials, dressPlay, dressModel, footing, chainGeometry } from './playground.js';
+import { dressCraft } from './craftmodel.js';
 import { roundedBox } from './shapes.js';
 
 /**
@@ -83,13 +84,29 @@ export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
     const pivot = new THREE.Group();
     pivot.position.set(side * BURANKO.seatGap / 2, BURANKO.pivotHeight, 0);
     group.add(pivot);
-    const board = add(new THREE.Mesh(roundedBox(0.46, 0.04, 0.2, 0.014), seatMat), pivot);
-    board.position.y = -BURANKO.rope;
+    // 席の板。女の子の席は鎖に対して回すので、部品をまとめない（merge.js）
+    const tilt = new THREE.Group();
+    tilt.position.y = -BURANKO.rope;
+    tilt.userData.mover = true;
+    pivot.add(tilt);
+    add(new THREE.Mesh(roundedBox(0.46, 0.04, 0.2, 0.014), seatMat), tilt);
     for (const s of [-1, 1]) add(new THREE.Mesh(chainGeometry(BURANKO.rope, s * 0.21), metal), pivot);
-    seats.push({ pivot, board, pendulum: createPendulum() });
+    seats.push({ pivot, tilt, pendulum: createPendulum() });
   }
   dressPlay(group);
   const [girlSeat, playerSeat] = seats;
+  // 見た目を models/buranko.glb（blender/craft/build_buranko.py）に入れ替える。読めないときは、上の簡単な形のまま
+  dressCraft('./models/buranko.glb', {
+    shell: [group],
+    parts: { Body: group, Chain_P: playerSeat.pivot, Chain_G: girlSeat.pivot, Seat_P: playerSeat.tilt, Seat_G: girlSeat.tilt },
+    make(part) {
+      const looks = { PaintGreen: 0x3a8558, PaintYellow: 0xe0ae40, Steel: 'steel', Concrete: 'concrete' };
+      dressModel(tex, part('Body'), looks);
+      // 鎖と席は、原点が地面の高さではないので、土の汚れを付けない
+      for (const name of ['Chain_P', 'Chain_G', 'Seat_P', 'Seat_G']) dressModel(tex, part(name), looks, { dirt: 0 });
+      return null;
+    },
+  });
   const body = playerSeat.pivot;   // 乗るときにつかめる所（プレイヤーの席と鎖）
 
   const state = {
@@ -100,13 +117,12 @@ export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
   let girlBrake = 0;
   let girlSeated = false;
   let girlLevel = 0;      // 女の子の座面を水平に保つ度合い（座っているあいだ 1 へ）
-  girlSeat.board.userData.mover = true;     // 鎖に対して回すので、部品をまとめない（merge.js）
 
   function pose() {
     for (const s of seats) s.pivot.rotation.x = s.pendulum.angle;
     // 腿は上げないので（前から中が見えてしまう）、座面のほうを水平に近く保つ。鎖といっしょに傾けると、前の縁が腿を突き抜けた
     const swingAngle = girlSeat.pendulum.angle;
-    girlSeat.board.rotation.x = -swingAngle * (swingAngle > 0 ? GIRL_LEVEL.back : GIRL_LEVEL.front) * girlLevel;
+    girlSeat.tilt.rotation.x = -swingAngle * (swingAngle > 0 ? GIRL_LEVEL.back : GIRL_LEVEL.front) * girlLevel;
     group.updateMatrixWorld(true);
   }
   pose();

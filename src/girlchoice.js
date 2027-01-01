@@ -56,7 +56,7 @@ export const GIRL_VOICES = {
   onepiece: { speaker: 4, speed: 1.15, intonation: 1.15 },    // 四国めたん（セクシー）
   onepiece2: { speaker: 10, speed: 1.0, intonation: 1.1 },    // 雨晴はう（ノーマル）
   dress: { speaker: 16, speed: 1.35, intonation: 1.25 },      // 九州そら（ノーマル）
-  blouse: { speaker: 122, speed: 1.1, intonation: 1.0 },      // 暁記ミタマ（ノーマル）
+  blouse: { speaker: 14, speed: 0.98, intonation: 1.0 },      // 冥鳴ひまり（ノーマル）
   knit: { speaker: 0, speed: 1.0, intonation: 1.0 },          // 四国めたん（あまあま）
   swim: { speaker: 46, speed: 1.3, intonation: 1.35 },        // 小夜/SAYO（ノーマル）
   street: { speaker: 9, speed: 1.08, intonation: 1.25 },      // 波音リツ（ノーマル）

@@ -33,6 +33,7 @@ const { createKart, gridSlot } = await load('kart.js');
 const { createKartAI } = await load('kartai.js');
 const { KART_TRACK } = await load('karttrack.js');
 const { LINES } = await load('voice.js');
+const { FEELINGS } = await load('emotions.js');
 
 function run({ attack, skill, perf }, { boost = 1, laps = 10, fps = 60 } = {}) {
   const kart = createKart({ perf });
@@ -120,6 +121,7 @@ for (const { id } of GIRL_MODELS) {
   for (const [kind, lines] of Object.entries(g.lines)) for (const l of lines) if (!LINES[kind]?.includes(l)) { bad++; console.log(`外れ：${id} のせりふ「${l}」が voice.js の ${kind} にない`); }
   // その子だけのせりふ：場面の名前が正しいか、声が読める仮名だけか
   for (const [kind, lines] of Object.entries(g.own)) for (const l of lines) if (!LINES[kind] || !/^[ぁ-ゖァ-ヶー、。！？… ]+$/.test(l)) { bad++; console.log(`外れ：${id} のせりふ「${l}」（${kind}）は、場面が無いか、仮名でない字がある`); }
+  for (const [kind, name] of Object.entries(g.feel ?? {})) if (!LINES[kind] || !FEELINGS[name]) { bad++; console.log(`外れ：${id} の顔「${name}」（${kind}）は、場面か顔の名前が無い`); }
 }
 console.table(table);
 if (process.argv.includes('--check')) {

@@ -246,7 +246,7 @@ export function createWorld(renderer, scene, {
   const voice = camera ? createVoice({
     character, scene, camera, muted: !voiceOn, ...girlVoice(), personality: girlPersonality(),
     // セリフに合う気持ちを顔に出す（emotions.js）
-    onLine: (kind, line) => { const f = feelingFor(kind, line); if (f) character.body.emote(f.name, f.seconds); },
+    onLine: (kind, line) => { const f = feelingFor(kind, line, girlPersonality().feel); if (f) character.body.emote(f.name, f.seconds); },
   }) : null;
   // 庭に出るとキャッチボールが始まる（プレイヤーの頭 = camera の位置で判定）
   const catchGame = camera

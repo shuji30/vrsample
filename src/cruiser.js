@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SEA_LEVEL, hillHeight, seaCalm } from './hill.js';
 import { floatOnWaves, waveHeight } from './waves.js';
 import { HULLS, createBoatMotion, softHeave } from './boatdynamics.js';
+import { dressCraft } from './craftmodel.js';
 
 /**
  * 船着き場とクルーザー。砂浜の東寄り（パラソルから 20m ほど東）から、北の沖へ桟橋が延びる。
@@ -309,6 +310,8 @@ export function createCruiser({ blocked = () => false } = {}) {
   const girlPivot = new THREE.Object3D();
   girlPivot.position.set(0.5, DECK + 0.55, -1.2);
   model.add(girlPivot);
+  // 見た目は models/cruiser.glb（blender/craft/build_cruiser.py）。読めるまで・読めないときは、上の模型のまま
+  dressCraft('./models/cruiser.glb', { shell: [model], keep: [girlPivot], parts: { Body: model, Steer: wheel } });
 
   const state = { speed: 0, yaw: DOCK.yaw, travelYaw: DOCK.yaw, steer: 0, onGrass: false, lateral: 0, u: 0 };
   const pos = new THREE.Vector2(DOCK.x, DOCK.z);
@@ -327,10 +330,15 @@ export function createCruiser({ blocked = () => false } = {}) {
   let bumpCool = 0;
   // 船体の当たり（船のローカル：横 x・前 z）。とがった船首から船尾の角まで
   const hull = [[0, 7.2], [1.3, 4.6], [-1.3, 4.6], [1.8, 1.2], [-1.8, 1.2], [1.8, -2.5], [-1.8, -2.5], [1.75, -5.4], [-1.75, -5.4]];
+  /**
+   * いまの所から (x, z) へ動けるか。船体のどの点も、新しくぶつからなければよい。つないである所は桟橋の縁に近く、
+   * はじめから当たっている点があるので、その点だけは見のがして抜けられるようにする
+   * （以前は、1 点でも当たっているあいだは何でも通れて、そのまま砂浜へ乗り上げた）
+   */
   const free = (x, z, yaw) => {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    return hull.every(([r, f]) => { const px = x + fx * f + fz * r; const pz = z + fz * f - fx * r; return !blocked(px, pz); });
+    return hull.every(([r, f]) => { const dx = fx * f + fz * r; const dz = fz * f - fx * r; return !blocked(x + dx, z + dz) || blocked(pos.x + dx, pos.y + dz); });
   };
 
   /** ctx：乗っているとき kartdrive.js から（xr = VR） */
@@ -398,9 +406,8 @@ export function createCruiser({ blocked = () => false } = {}) {
     state.travelYaw += slip * Math.min(1, dt * 1.2);
     const nx = pos.x + Math.sin(state.travelYaw) * v * dt;
     const nz = pos.y + Math.cos(state.travelYaw) * v * dt;
-    // ぶつかる（浅瀬・岩場・桟橋・島・橋脚）：止めて少し跳ね返す。斜めなら沿って滑る。
-    // つないである所は桟橋の縁に近いので、はじめから当たっているときは、抜ける向きへは動ける
-    if (free(nx, nz, state.yaw) || !free(pos.x, pos.y, state.yaw)) {
+    // ぶつかる（浅瀬・岩場・桟橋・島・橋脚）：止めて少し跳ね返す。斜めなら沿って滑る
+    if (free(nx, nz, state.yaw)) {
       pos.set(nx, nz);
     } else if (free(nx, pos.y, state.yaw) && Math.abs(nx - pos.x) > 1e-4) {
       pos.x = nx;

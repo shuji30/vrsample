@@ -191,6 +191,8 @@ export function createWorld(renderer, scene, {
   let warmWait = 3;       // 全部読み込んで、新しいシェーダーが増えなくなってから、この秒数だけ待って用意を始める
   let shaders = 0;
   let allLoaded = false;
+  let onRide = false;       // 乗り物に乗っているあいだ、裏の用意を止める（GT3 の最初の直線で、画面が引っかかっていた）
+  let hidden = null;        // 隠れている物（サーキットなど）の用意。済んでから、反対の明かりの用意へ進む
   function requestTheme(key) {
     if (!lighting || !camera || lighting.canSwitch(key)) { wantedTheme = null; applyTheme(key); return; }
     wantedTheme = key;
@@ -202,7 +204,10 @@ export function createWorld(renderer, scene, {
       wantedFor += dt;
       lighting.warm(camera, 12, 12);
       if (lighting.canSwitch(wantedTheme) || wantedFor > 30) { const key = wantedTheme; wantedTheme = null; applyTheme(key); }
-    } else if (allLoaded) {
+    } else if (allLoaded && !onRide) {
+      // サーキットなど、まだ一度も描いていない物を先に用意する（初めて GT3 に乗るとき、3 秒ほど固まっていた）
+      if (!hidden) { hidden = { done: false }; prepare(scene, () => onRide).finally(() => { hidden.done = true; }); }
+      if (!hidden.done) return;
       if (warmWait > 0) {
         warmWait = renderer.info.programs.length === shaders ? warmWait - dt : 3;
         shaders = renderer.info.programs.length;
@@ -1774,6 +1779,7 @@ export function createWorld(renderer, scene, {
     kartRace,
     /** kartdrive.js から：プレイヤーがカートに乗った / 降りた */
     onKartEnter: (v) => {
+      onRide = v.kind !== 'seat';
       if (v.kind === 'seat') { if (seatGame) seatGame.playerSeat = v; if (character.seats) seats.useBodySeats(character.seats); v.aimAtGirl?.(); return; }
       if (v === bike) { if (bikeGame) bikeGame.playerRiding = true; } else if (v === seesaw) { if (seesawGame) seesawGame.playerRiding = true; } else if (v === buranko) { if (burankoGame) burankoGame.playerRiding = true; } else if (v === fishing) { if (fishingGame) fishingGame.playerRiding = true; } else if (v === horse) { horseRidden = true; if (horseGame) horseGame.playerRiding = true; } else if (v === carousel) { carouselRidden = true; if (carouselGame) carouselGame.playerRiding = true; } else if (v === ferris) {
         // 暗くして、いちばん下のゴンドラを乗り場にぴったり止めてから乗る
@@ -1817,6 +1823,7 @@ export function createWorld(renderer, scene, {
       } else if (kartGame) kartGame.playerDriving = true;
     },
     onKartExit: (v) => {
+      onRide = false;
       if (v.kind === 'seat') { if (seatGame) seatGame.playerSeat = null; return; }
       if (v === bike) { if (bikeGame) bikeGame.playerRiding = false; } else if (v === seesaw) { if (seesawGame) seesawGame.playerRiding = false; } else if (v === buranko) { if (burankoGame) burankoGame.playerRiding = false; } else if (v === fishing) { fishing.leave(); if (fishingGame) fishingGame.playerRiding = false; } else if (v === horse) { horseRidden = false; horse.leave(); if (horseGame) horseGame.playerRiding = false; } else if (v === carousel) { carouselRidden = false; if (carouselGame) carouselGame.playerRiding = false; } else if (v === ferris) {
         // 1 周して乗り場に着いていればそのまま降りる。途中なら暗くして乗り場へ（女の子も）

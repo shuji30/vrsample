@@ -465,12 +465,12 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
    * つながっているときだけ返す（ゲームパッドは、これまでどおり左スティックで歩く）。
    * 軸ごとに、一度「離した（まっすぐの）」値を見るまでは 0 とする。ペダルを踏んだまま降りたときや、
    * ペダルの軸の読み違いで踏まれたままに見えるときに、勝手に歩き出さないように。
-   * ハンドルは、切ったまま降りるとその角度で残る（FFB が止まり、自分では戻らない）。降りたときの角度（zero）をまっすぐと見なし、
-   * そこからどちらへ回してもすぐ曲がれるようにする。本当の真ん中（WALK_CENTER 度以内）を通ったら、ふだんの真ん中へなめらかに戻す。
-   * （以前は本当の角度のまま使っていて、90° より大きく切って降りると、いっぱいに張りついて、回しても変わらなかった）
+   * ハンドルは、切ったまま降りるとその角度で残る（FFB が止まり、自分では戻らない）。降りたときの角度（zero）では曲がらず、
+   * そこからさらに切ると、その分だけ曲がる。真ん中へ戻すあいだは zero がついてきて、曲がらない（真ん中を通れば、ふだんどおり）。
+   * 曲がる向きは、いつもハンドルの本当の左右と同じ。（以前は zero をまっすぐと見なしていて、右へ切ったまま降りて
+   * 真ん中へ戻すと、ハンドルはまだ右なのに左へ曲がり、左右が逆に感じられた）
    */
-  const WALK_CENTER = 10;
-  const walkArmed = { throttle: false, brake: false, zero: null, centered: false, at: 0, retryAt: 0 };
+  const walkArmed = { throttle: false, brake: false, zero: null, retryAt: 0 };
   function walkInput() {
     if (driving) return null;
     // 設定の画面でキャリブレーションしているあいだは、回しても踏んでも歩かない（閉じたら、離すまで待つ）
@@ -482,10 +482,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       if (now - walkArmed.retryAt > 2000) { walkArmed.retryAt = now; if (!reconnecting) wheel.refresh(); }
       return null;
     }
-    if (walkArmed.zero === null) { walkArmed.zero = w.angle; walkArmed.centered = false; }
-    if (Math.abs(w.angle) < WALK_CENTER) walkArmed.centered = true;
-    if (walkArmed.centered) walkArmed.zero *= Math.exp(-Math.min(0.1, (now - walkArmed.at) / 1000) / 0.15);
-    walkArmed.at = now;
+    walkArmed.zero ??= w.angle;
+    walkArmed.zero = walkArmed.zero > 0 ? THREE.MathUtils.clamp(w.angle, 0, walkArmed.zero) : THREE.MathUtils.clamp(w.angle, walkArmed.zero, 0);
     const steer = THREE.MathUtils.clamp((w.angle - walkArmed.zero) / FULL_DEGREES, -1, 1);
     if (w.throttle < 0.05) walkArmed.throttle = true;
     if (w.brake < 0.05) walkArmed.brake = true;

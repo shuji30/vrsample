@@ -454,7 +454,7 @@ export function createWorld(renderer, scene, {
     x.fillStyle = '#fff'; x.font = 'bold 64px sans-serif'; x.textAlign = 'center';
     x.fillText('サーキットへ', 256, 84);
     x.font = '30px sans-serif';
-    x.fillText('GT3 に乗ると移動します', 256, 150);
+    x.fillText('GTカーに乗ると移動します', 256, 150);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.9), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }));

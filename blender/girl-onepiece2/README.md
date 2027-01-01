@@ -117,6 +117,7 @@
 前に試した靴（計算で作った `OP_Shoes`・`make_pump_onepiece2.py`、既製のパンプス `OP_PumpL`/`OP_PumpR`・`make_pump_asset_onepiece2.py`）は使っていません（隠してある）。
 
 - クレジット（CC BY 4.0）："Burgundy Mary Jane Shoes" by mangoon14 — https://sketchfab.com/3d-models/f76677f9923346ba960d4693d0a09fdc
+- クレジット（CC BY 4.0。.blend の中にだけ残る、使っていないパンプス）："Classic high heel pumps" by Earl_1（Sketchfab）
 
 ## 完成したモデルの後処理（2026-12-31）
 

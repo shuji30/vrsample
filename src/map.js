@@ -74,7 +74,7 @@ export const PLACES = [
   { key: 'ferris', label: '観覧車', x: -21.4, z: 4.4, look: { x: -1, z: 0 }, lx: -24, lz: 4 },
   { key: 'golf', label: 'パットゴルフ', x: -34.95, z: 16.8, look: { x: 0, z: 1 }, lx: -26, lz: 26 },
   { key: 'coaster', label: 'コースター', x: 10.7, z: 9.2, look: { x: 0, z: 1 }, lx: 10, lz: 12.5 },
-  { key: 'gt3', label: 'GT3', x: 14.5, z: 1.2, look: { x: 0, z: -1 }, lz: -0.6 },
+  { key: 'gt3', label: 'GTレース', x: 14.5, z: 1.2, look: { x: 0, z: -1 }, lz: -0.6 },
   { key: 'f40', label: 'カブリオレ', x: 21.6, z: 1.6, look: { x: 0, z: 1 }, lz: 3.4 },
   { key: 'stairs', label: '崖の階段', x: -18.8, z: -37.8, look: { x: 0, z: -1 } },
   { key: 'airfield', label: '✈ 飛行場へ', travel: 'airfield', x: -3.0, z: 5.5, lx: 30, lz: 35 },

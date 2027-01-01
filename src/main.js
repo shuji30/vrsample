@@ -813,7 +813,7 @@ const talkEye = new THREE.Vector3();
       for (const m of GIRL_MODELS) modelEl.add(new Option(`${m.label}：${girlPersonality(m.id).name}`, m.id));
       modelEl.value = girlModelId();
       const personalityEl = document.getElementById('girl-personality');
-      if (personalityEl) personalityEl.textContent = `性格：${girlPersonality().name}。${girlPersonality().about}（カートと GT3 の走り、せりふ、会話に出ます）`;
+      if (personalityEl) personalityEl.textContent = `性格：${girlPersonality().name}。${girlPersonality().about}（カートと GTレースの走り、せりふ、会話に出ます）`;
       // ?vrm= や ?girl=original で開いているあいだは、そちらが先に効く
       if (params.get('vrm') || params.get('girl') === 'original') modelEl.disabled = true;
       modelEl.addEventListener('change', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BIKE_TRACK, nearestOnBikeTrack } from './biketrack.js';
+import { createBikeDynamics } from './bikedynamics.js';
 import { dressCraft } from './craftmodel.js';
 import { mergeShadows } from './merge.js';
 
@@ -7,16 +8,15 @@ import { mergeShadows } from './merge.js';
  * ポケバイ（小さなバイク）。カート（kart.js）と同じ窓口（group / body / state / steering /
  * place / update / eye / side / speed）にして、kartdrive.js の乗り降り・入力・視点をそのまま使う。
  *
- * 走り：前輪の切れ角で曲がる（ヨーレート = v tanδ / L）。横の加速度はグリップを超えない。
- * 見た目は、曲がるときの横の加速度に合わせて内側へ傾ける（atan(a / g)、最大 40°）。
+ * 走りの計算は bikedynamics.js：ハンドルを入れると車体が傾き、傾いた深さで曲がる（最大 38°）。
+ * 倒したまま強くブレーキをかけると外へふくらみ、サイドブレーキではお尻が流れる。エンジンの力と最高速は、ここ（BIKE）。
  * 乗っている人の目もいっしょに傾くが、VR ではリグは傾けない（酔いやすいので、目の位置だけ動く）。
  *
  * バックは歩くくらい（ブレーキを踏み続けて止まってから）。
  */
 export const BIKE = {
   length: 0.92,
-  wheelBase: 0.655,     // 見た目の前輪と後輪の間
-  turnBase: 0.78,       // 曲がり方の計算に使う長さ（大きいほどゆるく曲がる）
+  wheelBase: 0.655,     // 見た目の前輪と後輪の間（曲がり方は bikedynamics.js の値）
   wheelRadius: 0.13,
   eyeHeight: 0.95,
   seatZ: -0.05,
@@ -24,14 +24,11 @@ export const BIKE = {
   grassMaxSpeed: 2.5,
   reverseMax: 1.0,
   accel: 3.2,
-  brake: 6.5,
+
   coast: 0.8,
   grassDrag: 3.5,
-  steerMax: 0.5,
-  steerMaxFast: 0.16,
-  grip: 6.5,
-  steerRate: 4,
-  maxLean: 0.7,
+  /** ハンドルを入れる速さ（1/s。ハンコンはほぼ直結） */
+  steerRate: 6,
 };
 
 export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
@@ -128,24 +125,23 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
     perf: { top: 1, accel: 1, grip: 1 },
   };
   let spin = 0;
-
-  function steerLimit() {
-    const k = Math.min(1, Math.abs(state.speed) / BIKE.maxSpeed);
-    return BIKE.steerMax + (BIKE.steerMaxFast - BIKE.steerMax) * k;
-  }
+  let rearSpin = 0;
+  const dyn = createBikeDynamics();
 
   function pose() {
     group.rotation.set(0, state.yaw, 0);
     // 内側へ傾ける。ローカル +X は左（カートと同じ。yaw が増えると +X の側へ曲がる）なので、
     // 左へ曲がる（lean > 0）ときは +Z まわりに負へ回して +X（左）を下げる
     lean.rotation.z = -state.lean;
-    const angle = state.steer * steerLimit();
+    const angle = dyn.state.front;
     steering.rotation.y = angle;
     front.quaternion.setFromAxisAngle(rake, angle);
+    // ブレーキで前が沈み、加速で少し上がる
+    body.rotation.x = THREE.MathUtils.clamp(-dyn.state.ax * 0.006, -0.03, 0.045);
     for (const w of wheels) {
       if (w.front) w.knuckle.rotation.y = angle;
-      w.wheel.rotation.x = spin;
-      w.hub.rotation.x = spin;
+      w.wheel.rotation.x = w.front ? spin : rearSpin;
+      w.hub.rotation.x = w.wheel.rotation.x;
     }
   }
 
@@ -162,12 +158,14 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
       state.speed = 0;
       state.steer = 0;
       state.lean = 0;
+      state.slip = 0;
+      dyn.reset();
       state.trackIndex = -1;
       pose();
     },
-    update(dt, { throttle = 0, brake = 0, steer = 0, handbrake = 0 }, clamp = null) {
+    update(dt, { throttle = 0, brake = 0, steer = 0, handbrake = 0, kind = 'keys' }, clamp = null) {
       const ds = steer - state.steer;
-      state.steer += Math.sign(ds) * Math.min(Math.abs(ds), BIKE.steerRate * dt);
+      state.steer += Math.sign(ds) * Math.min(Math.abs(ds), (kind === 'wheel' ? 14 : BIKE.steerRate) * dt);
 
       const near = nearestOnBikeTrack(group.position.x, group.position.z, state.trackIndex);
       state.trackIndex = near.index;
@@ -175,41 +173,36 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
       state.lateral = near.lateral;
       state.onGrass = Math.abs(near.lateral) > BIKE_TRACK.width / 2 + BIKE_TRACK.curb;
 
+      // エンジン：速さが上限に近いほど伸びなくなる。止まってからもブレーキを踏み続けると（0.4 秒）、歩くくらいでバック
       const top = state.onGrass ? BIKE.grassMaxSpeed : BIKE.maxSpeed;
-      let a = 0;
-      if (throttle > 0.01) a += BIKE.accel * throttle * Math.max(0, 1 - state.speed / top);
-      const stop = Math.max(brake, handbrake);
-      if (stop > 0.01 && state.speed <= 0.2) state.brakeHeld += dt;
-      else if (stop <= 0.01) state.brakeHeld = 0;
-      if (stop > 0.01) {
-        if (state.speed > 0.2) a -= BIKE.brake * stop;
-        else if (state.brakeHeld > 0.4 || state.speed < -0.05) a -= BIKE.accel * 0.4 * brake * Math.max(0, 1 + state.speed / BIKE.reverseMax);
-        else if (state.speed > 0) state.speed = Math.max(0, state.speed - BIKE.brake * stop * dt);
-      }
-      const drag = (state.onGrass ? BIKE.grassDrag : BIKE.coast) + (state.speed > top ? 4 : 0);
-      state.speed += a * dt;
-      if (Math.abs(state.speed) > 1e-3 && throttle < 0.01 && (stop < 0.01 || state.speed > 0)) {
-        state.speed -= Math.sign(state.speed) * Math.min(Math.abs(state.speed), drag * dt);
-      }
-      state.speed = Math.max(-BIKE.reverseMax, state.speed);
-
-      const delta = state.steer * steerLimit();
-      const turnSpeed = Math.sign(state.speed || 1) * Math.max(Math.abs(state.speed), throttle * 0.8, brake * 0.5);
-      let yawRate = (turnSpeed * Math.tan(delta)) / BIKE.turnBase;
-      const speed = Math.abs(state.speed);
-      if (speed > 0.5) {
-        const limit = BIKE.grip / speed;
-        yawRate = Math.max(-limit, Math.min(limit, yawRate));
-      }
-      state.yaw += yawRate * dt;
-      state.travelYaw = state.yaw;
-      // 傾き：横の加速度（v × ヨーレート）に合わせる。ゆっくり追う
-      const want = THREE.MathUtils.clamp(Math.atan((state.speed * yawRate) / 9.8), -BIKE.maxLean, BIKE.maxLean);
-      state.lean += (want - state.lean) * Math.min(1, 6 * dt);
+      const v = state.speed;
+      if (brake > 0.01 && v <= 0.2) state.brakeHeld += dt;
+      else if (brake <= 0.01) state.brakeHeld = 0;
+      const back = brake > 0.01 && v <= 0.05 && (state.brakeHeld > 0.4 || v < -0.05);
+      let drive = 0;
+      if (back) drive = -BIKE.accel * 0.4 * brake * Math.max(0, 1 + v / BIKE.reverseMax);
+      else if (throttle > 0.01) drive = BIKE.accel * throttle * Math.max(0, 1 - v / top);
+      const drag = (state.onGrass ? BIKE.grassDrag : BIKE.coast) + (v > top ? 4 : 0);
+      // 踏んでいるあいだ（速さの上限まで）は、転がりの抵抗を数えない
+      const pushing = back || (throttle > 0.01 && v <= top);
+      dyn.state.v = v;
+      dyn.step(dt, {
+        steer: state.steer, drive, brake: back ? 0 : brake, handbrake, grass: state.onGrass,
+        drag: pushing ? 0 : drag, creep: Math.max(throttle * 0.8, brake * 0.5),
+      });
+      const d = dyn.state;
+      state.speed = d.v;
+      state.lean = d.lean;
+      state.slip = d.slide;
+      // 進む向きと、車の向き（お尻が流れているぶん、内側を向く）
+      const before = state.travelYaw;
+      state.travelYaw += d.course;
+      state.yaw = state.travelYaw + d.slide;
 
       const from = { x: group.position.x, z: group.position.z };
-      let nx = from.x + Math.sin(state.yaw) * state.speed * dt;
-      let nz = from.z + Math.cos(state.yaw) * state.speed * dt;
+      const along = before + d.course / 2;
+      let nx = from.x + Math.sin(along) * d.dist;
+      let nz = from.z + Math.cos(along) * d.dist;
       state.hit = 0;
       if (clamp) {
         const c = clamp(nx, nz, from);
@@ -217,7 +210,7 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
         const pz = c.z - nz;
         const push = Math.hypot(px, pz);
         if (push > 1e-4) {
-          const facing = Math.abs(Math.sin(state.yaw) * px + Math.cos(state.yaw) * pz) / push;
+          const facing = Math.abs(Math.sin(state.travelYaw) * px + Math.cos(state.travelYaw) * pz) / push;
           state.hit = Math.abs(state.speed) * facing;
           state.speed *= 1 - 0.75 * facing;
         }
@@ -226,8 +219,23 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
       }
       group.position.x = nx;
       group.position.z = nz;
-      spin += (state.speed / BIKE.wheelRadius) * dt;
+      spin += d.dist / BIKE.wheelRadius;
+      // サイドブレーキで、後輪は止まる
+      rearSpin += (d.dist / BIKE.wheelRadius) * (1 - Math.min(1, handbrake * 1.5));
       pose();
+    },
+    /** 動きの中身（検証用。bikedynamics.js） */
+    dynamics: dyn.state,
+    /** タイヤの鳴き（kartdrive.js） */
+    squeal: () => dyn.squeal(state.onGrass),
+    /**
+     * ハンドルを戻そうとする力（左へが +）。速いほど重く、外へふくらむと抜けて軽くなる。
+     * 傾きではなくハンドルの位置から作る（傾きは遅れてついてくるので、そこから作るとハンドルの揺れを育てる）
+     */
+    get steerTorque() {
+      const d = dyn.state;
+      const moving = THREE.MathUtils.smoothstep(Math.abs(d.v), 0.5, 4);
+      return -Math.tanh(state.steer * 1.3) * (0.2 + 0.5 * moving) * (1 - 0.6 * d.wide) * (1 + THREE.MathUtils.clamp(-d.ax * 0.03, 0, 0.2));
     },
     /** 乗っている人の目の位置（ワールド）。傾くといっしょに動く */
     eye(out = new THREE.Vector3()) {

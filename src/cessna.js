@@ -4,6 +4,7 @@ import { roundedBox, postCap } from './shapes.js';
 import { SEA_LEVEL, hillHeight, AIRFIELD_ZONE, COASTER_ZONE, PLATEAU } from './hill.js';
 import { FERRIS } from './ferriswheel.js';
 import { girlName } from './girlname.js';
+import { WIND_TOWARD, groundEffect, windAt } from './wind.js';
 import { dressCraft } from './craftmodel.js';
 
 /**
@@ -20,11 +21,14 @@ import { dressCraft } from './craftmodel.js';
  * - 空：W で上昇（エンジン全開・機首上げ）、S で降下（エンジンをしぼって機首下げ）、何も押さなければ水平飛行。
  *   A / D で機体を傾けて旋回する。遅すぎる（21m/s より下）と機首が下がる
  * - 着陸：飛行場の平らな所へ、ゆるく降りてくる（降下 5m/s まで・傾き 17° まで）と接地する。S でブレーキ
+ * - 風（wind.js）：上空では、ゆるい風で少し流され、上下する。地面の近くでは沈みにくくなり、ふわっと接地する
  * - 地面・海・観覧車・ジェットコースター・家・島にぶつかると、暗くしてから駐機場へ戻す
  *
  * VR 酔いにくいように、ふだんはリグ（とカメラ）を機体の向きだけ回し、機内も水平のまま見せる
  * （機体の傾き・機首の上げ下げは、PC の後ろからの視点 C でだけ見える）。?flight=real にすると、
- * 目も機体ごと傾く（ジェットコースターと同じく seatQuaternion）。
+ * 目も機体ごと傾き（ジェットコースターと同じく seatQuaternion）、操縦も本物に寄せる：風が強く、機体があおられる。
+ * 旋回すると沈む（W で支える）。W を 4 秒より長く引き続けると、機首が上がりすぎて遅くなり、機体が震え（ハンコンにも伝わる）、
+ * 失速して機首と片方の翼が落ちる。W を離して速さを取り戻すと直る。
  */
 export const RUNWAY = { x0: -405, x1: -55, z: 215, width: 22, y: AIRFIELD_ZONE.y + 0.03 };
 export const APRON = { minX: -415, maxX: -345, minZ: 226, maxZ: 250 };
@@ -151,8 +155,14 @@ function makeField(interactables, onTravel) {
     cone.position.x = 0.3 + i * 0.6;
     sock.add(cone);
   }
-  sock.rotation.y = 0.6;
   g.add(sock);
+  // 風の向かう先へなびく。見えているあいだ、強弱に合わせて揺れる
+  sock.children[0].onBeforeRender = () => {
+    const t = performance.now() / 1000;
+    const w = windAt(t, 6, 1);
+    const k = Math.min(1, Math.hypot(w.x, w.z) / 2);
+    sock.rotation.set(0, Math.atan2(-WIND_TOWARD.z, WIND_TOWARD.x) + w.roll * 0.3 + Math.sin(t * 5) * 0.03, -0.9 * (1 - k) - 0.05, 'YXZ');
+  };
   // 看板
   const wood = new THREE.MeshStandardMaterial({ color: 0x9a7650, roughness: 0.85 });
   const darkWood = new THREE.MeshStandardMaterial({ color: 0x6d5236, roughness: 0.9 });
@@ -392,6 +402,13 @@ export function createCessna({ onTravel = () => {} } = {}) {
   let hold = false;
   let held = 0;
   let propAngle = 0;
+  const WIND = real ? 1 : 0.3;
+  let windTime = Math.random() * 100;
+  let sway = 0;           // 風にあおられた傾き（ふだんは見た目だけ。目には入らない）
+  let shake = 0;          // 失速の手前の震え（0〜1）
+  let pulling = 0;        // 機首を上げ続けている時間（秒。?flight=real）
+  let stalled = false;
+  let dropSide = 1;       // 失速したとき、落ちる翼の側
   let firstPerson = () => false;
   let onEvent = null;     // 'liftoff' / 'touchdown' / 'crash'
   let panelIn = 0;
@@ -421,7 +438,8 @@ export function createCessna({ onTravel = () => {} } = {}) {
     group.rotation.set(0, state.yaw, 0);
     // 機内から見ているあいだは、機体を水平のまま（酔いにくいように）。後ろからの視点では傾ける
     const tilt = real || !firstPerson();
-    model.rotation.set(tilt ? -pitch : 0, 0, tilt ? -bank : 0, 'YXZ');
+    const tremble = shake * 0.008 * Math.sin(windTime * 75);
+    model.rotation.set(tilt ? -pitch + tremble : 0, 0, tilt ? -bank - (real ? 0 : sway) + tremble : 0, 'YXZ');
     group.updateMatrixWorld(true);
   }
 
@@ -437,8 +455,8 @@ export function createCessna({ onTravel = () => {} } = {}) {
     c.fillText(`${Math.max(0, Math.round(alt))} m`, 140, 34);
     c.fillStyle = '#ffd27a';
     c.font = '17px sans-serif';
-    c.fillText('速さ', 12, 58);
-    c.fillText('高さ', 140, 58);
+    c.fillText(stalled ? '失速！ 機首を下げる' : '速さ', 12, 58);
+    if (!stalled) c.fillText('高さ', 140, 58);
     c.fillStyle = '#cfd6de';
     c.font = '16px sans-serif';
     c.fillText(onGround ? '右トリガー/W：加速→離陸' : '右トリガー/W：上昇', 12, 86);
@@ -453,6 +471,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
     state.yaw = state.travelYaw = PARK.yaw;
     v = 0; pitch = 0; bank = 0; throttle = 0; onGround = true;
     state.speed = 0; state.steer = 0;
+    sway = shake = pulling = 0; stalled = false; state.onCurb = false;
     place();
     drawPanel();
   }
@@ -470,7 +489,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
     hud.style.display = on ? '' : 'none';
     if (!on) return;
     const alt = Math.max(0, Math.round(pos.y - Math.max(hillHeight(pos.x, pos.z), SEA_LEVEL)));
-    hud.textContent = `速さ ${Math.round(v * 3.6)} km/h　高さ ${alt} m${hold ? `　（${girlName()}を待っています）` : ''}\n`
+    hud.textContent = `速さ ${Math.round(v * 3.6)} km/h　高さ ${alt} m${hold ? `　（${girlName()}を待っています）` : ''}${stalled ? '　失速！ W を離して機首を下げる' : ''}\n`
       + (onGround ? 'W 加速（86km/h を超えると離陸）/ S ブレーキ / A・D 向き / C 視点 / E 降りる' : 'W 上昇 / S 降下 / A・D 旋回 / C 視点 / E 降りる（暗くして戻る）');
   }
 
@@ -480,8 +499,11 @@ export function createCessna({ onTravel = () => {} } = {}) {
     const up = hold ? 0 : input?.throttle ?? 0;
     const down = hold ? 0 : input?.brake ?? 0;
     const steer = input?.steer ?? 0;
+    windTime += dt;
     state.steer += (steer - state.steer) * Math.min(1, dt * 6);
     if (onGround) {
+      sway = shake = pulling = 0;
+      stalled = false;
       throttle += (up - throttle) * Math.min(1, dt * 2);
       v += (3.6 * throttle - down * 5 - 0.02 * v - (v > 0 ? 0.25 : 0)) * dt;
       v = Math.max(0, v);
@@ -502,12 +524,30 @@ export function createCessna({ onTravel = () => {} } = {}) {
     } else {
       const climb = up;
       const descend = down;
+      const high = pos.y - Math.max(hillHeight(pos.x, pos.z), SEA_LEVEL);
+      const wind = windAt(windTime, high, WIND);
+      const near = groundEffect(high);
       let pitchTarget = climb * 0.17 - descend * 0.12;
+      let roll = 0;
+      // 傾けているほど、失速する速さは上がる
+      const stallAt = STALL / Math.sqrt(Math.max(0.5, Math.cos(bank)));
+      if (real) {
+        pulling = climb > 0.5 ? pulling + dt : Math.max(0, pulling - dt * 3);
+        pitchTarget += climb * 0.32 * THREE.MathUtils.smoothstep(pulling, 4, 9) - (1 / Math.cos(bank) - 1) * 0.35;
+        roll = wind.roll * 0.14;
+        if (!stalled && v < stallAt) { stalled = true; dropSide = Math.random() < 0.5 ? -1 : 1; }
+        else if (stalled && v > stallAt + 5) stalled = false;
+        if (stalled) { pitchTarget = -0.32; roll += dropSide * 0.45; }
+      }
+      const edge = real ? THREE.MathUtils.clamp((stallAt + 4 - v) / 4, 0, 1) : 0;
+      shake += (Math.max(edge, stalled ? 0.7 : 0) - shake) * Math.min(1, dt * 6);
+      sway += ((real ? roll : wind.roll * 0.15) - sway) * Math.min(1, dt * 2);
       throttle += ((descend > 0.05 ? 0.12 : 0.62 + climb * 0.38) - throttle) * Math.min(1, dt * 1.5);
       if (v < STALL) pitchTarget = Math.min(pitchTarget, -0.1);
       if (pos.y > 520) pitchTarget = Math.min(pitchTarget, 0);
-      pitch += (pitchTarget - pitch) * Math.min(1, dt * 1.1);
-      v += (throttle * 6 - 0.002 * v * v - 9.8 * Math.sin(pitch)) * dt;
+      pitch += (pitchTarget - pitch) * Math.min(1, dt * (stalled ? 1.8 : 1.1));
+      // 地面の近くでは、空気の抵抗も少し減る
+      v += (throttle * (real ? 4.6 : 6) - 0.002 * v * v * (1 - 0.25 * near) - 9.8 * Math.sin(pitch)) * dt;
       v = Math.max(12, v);
       // 遠くへ行きすぎたら、ひとりでに戻る向きへ旋回する
       let bankIn = state.steer;
@@ -517,11 +557,14 @@ export function createCessna({ onTravel = () => {} } = {}) {
         const d = Math.atan2(Math.sin(home - state.yaw), Math.cos(home - state.yaw));
         bankIn = THREE.MathUtils.clamp(d * 2, -1, 1);
       }
-      bank += (bankIn * 0.6 - bank) * Math.min(1, dt * 1.4);
+      bank += (bankIn * 0.6 * (stalled ? 0.35 : 1) + (real ? sway : 0) - bank) * Math.min(1, dt * 1.4);
       state.yaw += (9.8 * Math.tan(bank) / Math.max(v, 15)) * dt;
-      pos.x += Math.sin(state.yaw) * Math.cos(pitch) * v * dt;
-      pos.z += Math.cos(state.yaw) * Math.cos(pitch) * v * dt;
-      pos.y += Math.sin(pitch) * v * dt;
+      pos.x += (Math.sin(state.yaw) * Math.cos(pitch) * v + wind.x) * dt;
+      pos.z += (Math.cos(state.yaw) * Math.cos(pitch) * v + wind.z) * dt;
+      // 上下：機首の向き・風・失速の沈み。地面の近くでは、翼の下の空気に支えられて沈みにくい
+      let sink = Math.sin(pitch) * v + wind.up - (stalled ? 3 : 0);
+      if (sink < 0) sink *= 1 - 0.5 * near;
+      pos.y += sink * dt;
       // 接地：飛行場の平らな所へ、ゆるく降りてきたとき
       airTime += dt;
       const g = Math.max(hillHeight(pos.x, pos.z), SEA_LEVEL);
@@ -529,7 +572,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
         if (airTime < 1.5 || pitch >= 0.03) {
           // 浮いた直後・上昇中：地面の上に保つ（滑走路は地面より 3cm 高いだけなので、すぐ「ぶつかった」にしない）
           pos.y = Math.max(pos.y, RUNWAY.y);
-        } else if (Math.sin(pitch) * v > -5 && Math.abs(bank) < 0.3) {
+        } else if (sink > -5 && Math.abs(bank) < 0.3) {
           // 接地：ゆるく降りてきたとき（降下 5m/s まで・傾き 17° まで）
           onGround = true;
           pos.y = RUNWAY.y;
@@ -544,6 +587,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
     }
     state.speed = v;
     state.travelYaw = state.yaw;
+    state.onCurb = shake > 0.25;   // 失速の震えを、縁石と同じ振動でハンコン・パッドへ
     // プロペラ・操縦かん
     const rpm = 0.25 + throttle * 0.75;
     propAngle += dt * (hold && !riding ? 0 : rpm * 55);
@@ -621,6 +665,9 @@ export function createCessna({ onTravel = () => {} } = {}) {
     set hold(x) { hold = Boolean(x); held = 0; },
     get hold() { return hold; },
     get rpm01() { return 0.2 + throttle * 0.75; },
+    /** ハンコンの手ごたえ：速いほど舵が重く、失速すると抜ける */
+    get steerFeel() { return THREE.MathUtils.clamp(0.25 + 0.75 * (v / 40) ** 2, 0.25, 1) * (stalled ? 0.35 : 1); },
+    get stalled() { return stalled; },
     get speed() { return v; },
     get onGround() { return onGround; },
     get altitude() { return pos.y - Math.max(hillHeight(pos.x, pos.z), SEA_LEVEL); },

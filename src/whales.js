@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
+import { floatOnWaves } from './waves.js';
 import { bendEvery, createSpine } from './spine.js';
 
 /**
@@ -521,7 +522,7 @@ export function createWhales({ blocked = () => false } = {}) {
   ringGeo.rotateX(-Math.PI / 2);
   const rings = [];
   for (let k = 0; k < 6; k++) {
-    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+    const m = new THREE.Mesh(ringGeo, floatOnWaves(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })));
     m.visible = false;
     group.add(m);
     rings.push({ m, t: 1, r: 1 });

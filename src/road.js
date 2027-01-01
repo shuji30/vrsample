@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { pavement } from './pavement.js';
+import {
+  RAIL, chevronSign, facing, girderProfile, guideSign, lampGeometry, messageSign, oldConcrete, pierCap, repeat, roadSurface, signGantry, slabProfile, speedSign, sweep, wallProfile,
+} from './highway.js';
 import { SEA_LEVEL, hillHeight } from './hill.js';
 import { routeCurve } from './cruiser.js';
 import {
@@ -8,7 +10,7 @@ import {
 } from './roaddata.js';
 
 /**
- * 高速道路・取り付け道路・ガレージの見た目と、車（gt3.js の createGT3 に track として渡す）の走れる所。
+ * 高速道路・取り付け道路・ガレージの見た目（部品は highway.js）と、車（gt3.js の createGT3 に track として渡す）の走れる所。
  *
  * 走れる所は、3 本の道（取り付け道路・高速道路・ループ橋）の路面を合わせたもの。車がいちばん「中に入っている」道を選んで、
  * その道の縁の壁（路面の端から 1m 内）で止める。合流の所では 2 本の路面が重なっているので、行き来できる。
@@ -21,38 +23,6 @@ export const LOOP_OFS = 10000;
 /** ループ橋の s に足す値 */
 export const RAMP_OFS = 20000;
 const { accessPts, accessTan, loopPts, loopTan, NA, NL, rampPts, rampTan, NR } = ROAD_SAMPLES;
-
-/** 路面の模様（アスファルト・両わきの白線・真ん中の破線）。v は 12m で 1 回 */
-function roadTexture(lanes) {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const x = c.getContext('2d');
-  x.fillStyle = '#44474d';
-  x.fillRect(0, 0, 256, 256);
-  // つぶ・むらは pavement.js のシェーダーが付ける（この絵の 1 画素は 5cm もあり、ここに描くとぼけた斑点になる）
-  x.fillStyle = '#f2f2ee';
-  x.fillRect(8, 0, 5, 256);
-  x.fillRect(243, 0, 5, 256);
-  // 車線の境（破線）。高速道路は真ん中に 2 本（上り・下り）と、片側 2 車線の破線
-  const dash = (u) => x.fillRect(u - 2, 0, 4, 128);
-  if (lanes === 4) {
-    x.fillStyle = '#e8c547';
-    x.fillRect(124, 0, 3, 256);
-    x.fillRect(130, 0, 3, 256);
-    x.fillStyle = '#f2f2ee';
-    dash(68);
-    dash(188);
-  } else {
-    dash(128);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.ClampToEdgeWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  return t;
-}
 
 /** 中心線の点から、半幅 half の帯（路面）を作る。closed は輪。skip(i) が真の点は作らない */
 function ribbon(pts, tans, halfAt, closed, mat, lift = 0.02) {
@@ -67,12 +37,14 @@ function ribbon(pts, tans, halfAt, closed, mat, lift = 0.02) {
     const nx = t.z;
     const nz = -t.x;
     pos.push(p.x + nx * h, p.y + lift, p.z + nz * h, p.x - nx * h, p.y + lift, p.z - nz * h);
-    uv.push(0, i / 12, 1, i / 12);
+    uv.push(h, i, -h, i);
   }
+  // 輪は、終わりに始めの点をもう一度置く（道のりの模様が、つなぎ目で縮まないように）
+  if (closed) { pos.push(...pos.slice(0, 6)); uv.push(uv[0], n, uv[2], n); }
   const segs = closed ? n : n - 1;
   for (let i = 0; i < segs; i++) {
     const a = i * 2;
-    const b = ((i + 1) % n) * 2;
+    const b = (i + 1) * 2;
     // 上から見て左回り（表が上）になる向きに
     idx.push(a, a + 1, b, a + 1, b + 1, b);
   }
@@ -84,59 +56,6 @@ function ribbon(pts, tans, halfAt, closed, mat, lift = 0.02) {
   const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
   return m;
-}
-
-/** 路面の縁のコンクリートの壁（高さ 0.9m）。keep(i, side) が偽の所は作らない（合流の所の切れ目） */
-function barriers(pts, tans, halfAt, closed, keep, mat) {
-  const pos = [];
-  const n = pts.length;
-  const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-  for (const side of [-1, 1]) {
-    const segs = closed ? n : n - 1;
-    for (let i = 0; i < segs; i += 2) {
-      const j = Math.min(closed ? (i + 2) % n : i + 2, n - 1);
-      if (!keep(i, side) || !keep(j, side)) continue;
-      const P = (k, off, y) => {
-        const p = pts[k];
-        const t = tans[k];
-        const h = halfAt(k) + off;
-        return [p.x + t.z * h * side, p.y + y, p.z - t.x * h * side];
-      };
-      // 内側の面・上の面・外側の面
-      quad(P(i, 0, 0), P(j, 0, 0), P(j, 0, 0.9), P(i, 0, 0.9));
-      quad(P(i, 0, 0.9), P(j, 0, 0.9), P(j, 0.35, 0.9), P(i, 0.35, 0.9));
-      quad(P(i, 0.35, 0.9), P(j, 0.35, 0.9), P(j, 0.35, -0.9), P(i, 0.35, -0.9));
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: mat, roughness: 0.85, side: THREE.DoubleSide }));
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
-}
-
-function signTexture(lines, bg = '#1f7a45') {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 192;
-  const x = c.getContext('2d');
-  x.fillStyle = bg;
-  x.fillRect(0, 0, 512, 192);
-  x.strokeStyle = '#fff';
-  x.lineWidth = 6;
-  x.strokeRect(8, 8, 496, 176);
-  x.fillStyle = '#fff';
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  x.font = 'bold 64px sans-serif';
-  x.fillText(lines[0], 256, 74);
-  x.font = 'bold 36px sans-serif';
-  x.fillText(lines[1] ?? '', 256, 148);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 /** ガレージ（床・北と南の壁・西の壁の北寄り・屋根・東の上のシャッターの箱・天井の灯） */
@@ -170,53 +89,28 @@ function makeGarage() {
 export function createRoad() {
   const group = new THREE.Group();
   group.name = 'road';
-  const accessMat = pavement(new THREE.MeshStandardMaterial({ map: roadTexture(2), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
-  const hwyMat = pavement(new THREE.MeshStandardMaterial({ map: roadTexture(4), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
+  const accessMat = roadSurface({ edge: 3.2, center: 'dash', wheels: [-1.6, 1.6] });
+  // 高速道路：真ん中に黄色の 2 本線（上り・下り）、片側 2 車線。破線は 20m ごと（輪の長さにちょうど合わせる）。橋の継ぎ目は橋脚の上
+  const hwyMat = roadSurface({ edge: 6.3, lanes: [-3.25, 3.25], center: 'double', dash: NL / Math.round(NL / 20), wheels: [-4.8, -1.75, 1.75, 4.8], joint: 36 });
+  const rampMat = roadSurface({ edge: 3.4, wheels: [0], joint: 36 });
   const halfA = (i) => accessHalf(i);
   group.add(ribbon(accessPts, accessTan, halfA, false, accessMat, 0.03));
   group.add(ribbon(loopPts, loopTan, () => HWY_HALF, true, hwyMat, 0.02));
   // ループ橋（1 車線。白線は取り付け道路と同じ模様）。高速道路と重なる分かれ目では、高速道路より少し上に
-  group.add(ribbon(rampPts, rampTan, () => RAMP_HALF, false, accessMat, 0.035));
-  // 高架の床版（路面の下の厚み。横から見て板に見えるように）
-  {
-    const pos = [];
-    const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-    for (let i = 0; i < NL; i += 2) {
-      const j = (i + 2) % NL;
-      for (const side of [-1, 1]) {
-        const P = (k, y) => { const p = loopPts[k]; const t = loopTan[k]; const h = HWY_HALF + 0.35; return [p.x + t.z * h * side, p.y + y, p.z - t.x * h * side]; };
-        quad(P(i, -0.9), P(j, -0.9), P(j, 0), P(i, 0));
-      }
-      const B = (k, side) => { const p = loopPts[k]; const t = loopTan[k]; const h = HWY_HALF + 0.35; return [p.x + t.z * h * side, p.y - 0.9, p.z - t.x * h * side]; };
-      quad(B(i, 1), B(j, 1), B(j, -1), B(i, -1));
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.computeVertexNormals();
-    const deck = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xb4b2ab, roughness: 0.9, side: THREE.DoubleSide }));
-    deck.receiveShadow = true;
-    group.add(deck);
-  }
-  // ループ橋の床版（橋のところ。丘の側の地面すれすれの所と、高速道路の路面に重なる分かれ目は作らない）
-  {
-    const pos = [];
-    const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-    const onBridge = (k) => rampPts[k].x > RAMP_GRADE_X && rampPts[k].y > HWY_Y + 0.6;
-    for (let i = 0; i < NR - 1; i += 2) {
-      const j = Math.min(NR, i + 2);
-      if (!onBridge(i) || !onBridge(j)) continue;
-      const P = (k, y, side) => { const p = rampPts[k]; const t = rampTan[k]; const h = RAMP_HALF + 0.35; return [p.x + t.z * h * side, p.y + y, p.z - t.x * h * side]; };
-      for (const side of [-1, 1]) quad(P(i, -0.8, side), P(j, -0.8, side), P(j, 0, side), P(i, 0, side));
-      quad(P(i, -0.8, 1), P(j, -0.8, 1), P(j, -0.8, -1), P(i, -0.8, -1));
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.computeVertexNormals();
-    const rampDeck = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xb4b2ab, roughness: 0.9, side: THREE.DoubleSide }));
-    rampDeck.receiveShadow = true;
-    rampDeck.castShadow = true;
-    group.add(rampDeck);
-  }
+  group.add(ribbon(rampPts, rampTan, () => RAMP_HALF, false, rampMat, 0.035));
+  // 高架：床版の下の面と、鋼の桁（高速道路は 4 本、ループ橋は 2 本）
+  const concrete = oldConcrete();
+  const girderMat = new THREE.MeshStandardMaterial({ color: 0x8fa3a3, roughness: 0.55, metalness: 0.25 });
+  const SLAB = 0.56;     // 床版の下の面まで
+  const deck = (pts, tans, half, closed, keep, xs, bottom, name) => {
+    group.add(sweep(pts, tans, { closed, keep, profile: slabProfile(half), material: concrete, name: `${name}:slab` }));
+    for (const x of xs) group.add(sweep(pts, tans, { closed, keep, step: 4, profile: girderProfile(x, -SLAB, bottom), material: girderMat, name: `${name}:girder` }));
+  };
+  const LOOP_DECK = 1.75;
+  const RAMP_DECK = 1.5;
+  deck(loopPts, loopTan, HWY_HALF, true, null, [5.1, 1.7, -1.7, -5.1], -LOOP_DECK + 0.06, 'highway');
+  // ループ橋は橋のところだけ（丘の側の地面すれすれの所と、高速道路の路面に重なる分かれ目は作らない）
+  deck(rampPts, rampTan, RAMP_HALF, false, (k) => rampPts[k].x > RAMP_GRADE_X && rampPts[k].y > HWY_Y + 0.6, [2.3, -2.3], -RAMP_DECK + 0.06, 'ramp');
   // 壁。合流の所では、もう一方の道の路面の中に入る部分を作らない
   // y を渡すと、その高さから 2m 以内の路面だけを見る（ループ橋と、その下の高速道路を取り違えない）
   const insideLoop = (x, z, y = null) => (y === null || Math.abs(y - HWY_Y) < 2) && Math.abs(loopNearest(x, z).lateral) < HWY_HALF - 0.2;
@@ -238,50 +132,104 @@ export function createRoad() {
     const [x, z] = edge(rampPts, rampTan, () => RAMP_HALF, i, side);
     return !insideLoop(x, z, p.y) && !insideAccess(x, z, p.y);
   };
-  group.add(barriers(accessPts, accessTan, halfA, false, accessKeep, 0xc9c6bd));
-  group.add(barriers(loopPts, loopTan, () => HWY_HALF, true, loopKeep, 0xd4d1c8));
-  group.add(barriers(rampPts, rampTan, () => RAMP_HALF, false, rampKeep, 0xc9c6bd));
+  const walls = [
+    { pts: accessPts, tans: accessTan, half: halfA, closed: false, keep: accessKeep, down: -0.9, rail: false },
+    { pts: loopPts, tans: loopTan, half: () => HWY_HALF, closed: true, keep: loopKeep, down: -0.42, rail: true },
+    { pts: rampPts, tans: rampTan, half: () => RAMP_HALF, closed: false, keep: rampKeep, down: -0.42, rail: true },
+  ];
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xa9afb3, roughness: 0.42, metalness: 0.65 });
+  const railPosts = [];
+  const eyes = { 1: [], [-1]: [] };      // 視線誘導標（左のふちは白、右のふちは橙に光る）
+  for (const w of walls) {
+    const o = { half: w.half, closed: w.closed, sides: [-1, 1], keep: w.keep };
+    group.add(sweep(w.pts, w.tans, { ...o, profile: wallProfile(w.down), cap: true, material: concrete, name: 'road:wall' }));
+    if (w.rail) group.add(sweep(w.pts, w.tans, { ...o, profile: RAIL, cap: true, material: railMat, name: 'road:rail' }));
+    const n = w.pts.length;
+    const on = (i, side, off) => { const p = w.pts[i]; const t = w.tans[i]; const h = (w.half(i) + off) * side; return [p.x + t.z * h, p.y, p.z - t.x * h, Math.atan2(t.x, t.z)]; };
+    for (const side of [-1, 1]) {
+      for (let i = 1; i < n - 1; i += 3) {
+        if (!w.keep(i, side) || !w.keep(Math.max(0, i - 2), side) || !w.keep(Math.min(n - 1, i + 2), side)) continue;
+        const [x, y, z, yaw] = on(i, side, 0.32);
+        if (w.rail) railPosts.push([x, y + 1.08, z, yaw]);
+        if (i % (w.closed ? 24 : 12) === 1) eyes[side].push([x, y + (w.rail ? 1.09 : 1.03), z, yaw]);
+      }
+    }
+  }
+  group.add(repeat('road:posts', new THREE.BoxGeometry(0.05, 0.27, 0.09), railMat, railPosts, true));
+  {
+    const disc = new THREE.CylinderGeometry(0.055, 0.055, 0.13, 12).rotateX(Math.PI / 2);
+    group.add(repeat('road:eyes', disc, new THREE.MeshStandardMaterial({ color: 0xf2f2ea, emissive: 0xfff6e0, emissiveIntensity: 0.25, roughness: 0.3 }), eyes[1]));
+    group.add(repeat('road:eyes', disc, new THREE.MeshStandardMaterial({ color: 0xf0a030, emissive: 0xff8a10, emissiveIntensity: 0.3, roughness: 0.3 }), eyes[-1]));
+    // 真ん中の黄色の線のあいだの鋲
+    const studs = [];
+    for (let i = 5; i < NL; i += 10) studs.push([loopPts[i].x, HWY_Y + 0.03, loopPts[i].z, Math.atan2(loopTan[i].x, loopTan[i].z)]);
+    group.add(repeat('road:studs', new THREE.BoxGeometry(0.11, 0.03, 0.1), new THREE.MeshStandardMaterial({ color: 0xd9b24a, emissive: 0xffb020, emissiveIntensity: 0.18, roughness: 0.3, metalness: 0.3 }), studs));
+  }
   // 橋脚（36m ごと。路面の下が 1m より高いところ。クルーザーの航路の近くは立てない）
   const route = routeCurve().getSpacedPoints(600);
   const nearRoute = (x, z) => route.some((p) => Math.hypot(p.x - x, p.z - z) < 14);
   const piers = [];
+  const pierMat = oldConcrete({ color: 0xaaa79e, along: false });
   {
-    const pierMat = new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.9 });
-    const colGeo = new THREE.CylinderGeometry(0.9, 1.1, 1, 12);
-    const capGeo = new THREE.BoxGeometry(HWY_HALF * 2 - 1, 0.8, 1.6);
+    const CAP = 1.35;
+    const colGeo = new THREE.CylinderGeometry(0.9, 0.95, 1, 24);
+    const footGeo = new THREE.CylinderGeometry(1.75, 1.75, 1.7, 28);     // 水ぎわの基礎
+    const capGeo = pierCap(HWY_HALF * 2 - 1.2, CAP, 1.9);
+    const seatGeo = new THREE.BoxGeometry(0.62, 0.16, 0.62);             // 桁を受ける支承
+    const pipeGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 8);        // 雨どい
     for (let i = 0; i < NL; i += 36) {
       const p = loopPts[i];
       const ground = hillHeight(p.x, p.z);
       const bottom = ground < SEA_LEVEL ? SEA_LEVEL - 6 : ground;
-      const top = HWY_Y - 0.9;
+      const top = HWY_Y - LOOP_DECK - 0.14;
       if (top - bottom < 1 || nearRoute(p.x, p.z)) continue;
       const yaw = Math.atan2(loopTan[i].x, loopTan[i].z);
       const cap = new THREE.Mesh(capGeo, pierMat);
-      cap.position.set(p.x, top - 0.4, p.z);
-      cap.rotation.y = yaw + Math.PI / 2;
+      cap.position.set(p.x, top, p.z);
+      cap.rotation.y = yaw;
       cap.castShadow = true;
+      cap.receiveShadow = true;
       group.add(cap);
+      for (const o of [-5.1, -1.7, 1.7, 5.1]) {
+        const seat = new THREE.Mesh(seatGeo, railMat);
+        seat.position.set(p.x + loopTan[i].z * o, top + 0.07, p.z - loopTan[i].x * o);
+        seat.rotation.y = yaw;
+        group.add(seat);
+      }
+      const long = top - CAP + 0.1 - bottom;
+      if (long <= 0) continue;
       for (const side of [-1, 1]) {
         const x = p.x + loopTan[i].z * 3.8 * side;
         const z = p.z - loopTan[i].x * 3.8 * side;
         const col = new THREE.Mesh(colGeo, pierMat);
-        col.scale.y = top - 0.8 - bottom;
-        col.position.set(x, (top - 0.8 + bottom) / 2, z);
+        col.scale.y = long;
+        col.position.set(x, bottom + long / 2, z);
         col.castShadow = true;
+        col.receiveShadow = true;
         group.add(col);
         piers.push({ x, z });
+        if (ground < SEA_LEVEL) {
+          const foot = new THREE.Mesh(footGeo, pierMat);
+          foot.position.set(x, SEA_LEVEL - 0.25, z);
+          group.add(foot);
+        }
+        if (side > 0) {
+          const pipe = new THREE.Mesh(pipeGeo, railMat);
+          pipe.scale.y = long;
+          pipe.position.set(x + loopTan[i].z * 0.98, bottom + long / 2, z - loopTan[i].x * 0.98);
+          group.add(pipe);
+        }
       }
     }
   }
   // ループ橋の橋脚（18m ごと、真ん中に 1 本。下の道の路面の上には立てない）
   {
-    const pierMat = new THREE.MeshStandardMaterial({ color: 0xa9a7a0, roughness: 0.9 });
-    const colGeo = new THREE.CylinderGeometry(0.7, 0.85, 1, 12);
-    const capGeo = new THREE.BoxGeometry(RAMP_HALF * 2 - 0.6, 0.6, 1.2);
+    const colGeo = new THREE.CylinderGeometry(0.72, 0.78, 1, 20);
+    const capGeo = pierCap(RAMP_HALF * 2 - 0.8, 0.9, 1.3);
     for (let i = 8; i < NR - 4; i += 18) {
       const p = rampPts[i];
       if (p.x < RAMP_GRADE_X) continue;
-      const top = p.y - 0.8;
+      const top = p.y - RAMP_DECK;
       const bottom = hillHeight(p.x, p.z);
       if (top - bottom < 1.2) continue;
       // 下の道（高速道路・取り付け道路・ループ橋の低い所）の路面の上なら、少しずらして立てる。ずらしても重なれば立てない
@@ -296,50 +244,59 @@ export function createRoad() {
       }
       const yaw = Math.atan2(t.x, t.z);
       const cap = new THREE.Mesh(capGeo, pierMat);
-      cap.position.set(p.x, top - 0.3, p.z);
-      cap.rotation.y = yaw + Math.PI / 2;
+      cap.position.set(p.x, top, p.z);
+      cap.rotation.y = yaw;
       cap.castShadow = true;
       group.add(cap);
       const col = new THREE.Mesh(colGeo, pierMat);
-      col.scale.y = top - 0.6 - bottom;
-      col.position.set(x, (top - 0.6 + bottom) / 2, z);
+      if (top - 0.8 - bottom <= 0) continue;
+      col.scale.y = top - 0.8 - bottom;
+      col.position.set(x, (top - 0.8 + bottom) / 2, z);
       col.castShadow = true;
       group.add(col);
     }
   }
-  // 案内の標識（緑の板）：取り付け道路の丘の縁と、高速道路の合流の手前（北から・南から）
-  const signMat = (lines) => new THREE.MeshBasicMaterial({ map: signTexture(lines) });
-  const post = new THREE.MeshStandardMaterial({ color: 0x8b8f96, roughness: 0.5, metalness: 0.5 });
-  const gantry = (x, z, yaw, lines, span, h = 5.6) => {
-    const s = new THREE.Group();
-    s.position.set(x, hillHeight(x, z) > HWY_Y + 0.5 ? 0 : HWY_Y, z);
-    s.rotation.y = yaw;
-    for (const side of [-1, 1]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, h, 8), post);
-      pole.position.set(side * span, h / 2, 0);
-      s.add(pole);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(span * 2, 0.25, 0.25), post);
-    beam.position.y = h;
-    s.add(beam);
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), signMat(lines));
-    board.position.set(0, h - 1.0, 0.15);
-    s.add(board);
-    // 裏は無地の金属の板（両面に描くと、裏から鏡文字が見える）
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.6), post);
-    back.position.set(0, h - 1.0, 0.13);
-    back.rotation.y = Math.PI;
-    s.add(back);
-    group.add(s);
-    return s;
+  // --- 標識 -------------------------------------------------------------------------
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a5, roughness: 0.45, metalness: 0.55 });
+  const plateBack = new THREE.MeshStandardMaterial({ color: 0x84898d, roughness: 0.6, metalness: 0.4 });
+  const gantry = (boards, span, h, x, y, z, yaw) => {
+    const g = signGantry({ span, h, boards, steel, back: plateBack });
+    g.position.set(x, y, z);
+    g.rotation.y = yaw;
+    group.add(g);
+  };
+  /** 高速道路の道のり i に、dir の向き（1 = 南へ下って一周する側）へ走る車から見える門型の標識。板は左側の車線の上 */
+  const overHighway = (i, dir, board) => {
+    const p = loopPts[((i % NL) + NL) % NL];
+    gantry([{ w: 5.4, h: 2.7, x: -3.5, ...board }], HWY_HALF + 0.72, 6.4, p.x, p.y, p.z, facing(loopTan[((i % NL) + NL) % NL], dir));
   };
   // 取り付け道路の東の縁（西から来る車に見える）
-  const signA = gantry(36, 3.4, -Math.PI / 2, ['高速道路', 'この先 合流'], ACCESS_HALF + 0.6);
-  signA.position.y = 0;
-  // 高速道路：南へ走る車（北から来る）には、左の車線からループ橋へ。北へ走る車（南から来る）には、左の取り付け道路へ
+  gantry([{ texture: guideSign({ title: '高速道路', roman: 'Expressway', note: 'この先 合流' }), x: 0, w: 4.2, h: 2.1 }], ACCESS_HALF + 0.72, 5.7, 36, 0, 3.4, -Math.PI / 2);
+  // 南へ走る車（北から来る）には、左の車線からループ橋へ。北へ走る車（南から来る）には、左の取り付け道路へ
   // （前は南へ走る車にも右の取り付け道路を案内していて、ほぼ U ターンだった）
-  gantry(80, -120, Math.PI, ['出口 おかのうえ', '← 左車線 ループ橋'], HWY_HALF + 0.6);
-  gantry(80, 175, 0, ['出口 おかのうえ', '家・ガレージ ←'], HWY_HALF + 0.6);
+  overHighway(-462, 1, { texture: guideSign({ title: 'おかのうえ', roman: 'Okanoue', note: '出口 500 m', exit: '1' }) });
+  overHighway(10, 1, { texture: guideSign({ title: 'おかのうえ', roman: 'Okanoue', note: '出口 左車線 ループ橋', turn: -0.7, exit: '1' }) });
+  overHighway(805, -1, { texture: guideSign({ title: 'おかのうえ', roman: 'Okanoue', note: '出口 500 m', exit: '1' }) });
+  overHighway(305, -1, { texture: guideSign({ title: 'おかのうえ', roman: 'Okanoue', note: '出口 家・ガレージ', turn: -0.7, exit: '1' }) });
+  // 電光の情報板
+  overHighway(1010, 1, { texture: messageSign([['横風 注意', '#ffb020'], ['海の景色 きれい', '#6dff8a']]), lit: 0xffffff, w: 5.6, h: 2.1, frame: 0.3 });
+  overHighway(1450, -1, { texture: messageSign([['安全運転で', '#6dff8a'], ['よい休日を', '#ffb020']]), lit: 0xffffff, w: 5.6, h: 2.1, frame: 0.3 });
+  // 壁の上の小さな標識：速さ（80）と、曲がりの矢印
+  {
+    const wallTop = (i, side, dir) => { const p = loopPts[i]; const t = loopTan[i]; const h = (HWY_HALF + 0.32) * side; return [p.x + t.z * h, p.y, p.z - t.x * h, facing(t, dir)]; };
+    const speeds = [[90, 1], [560, 1], [1230, 1], [1800, 1], [330, -1], [900, -1], [1560, -1], [1990, -1]].map(([i, dir]) => [i % NL, dir]).filter(([i, dir]) => loopKeep(i, dir)).map(([i, dir]) => wallTop(i, dir, dir));
+    const turns = [];
+    for (let i = 8; i < NL; i += 16) if (loopTan[i].dot(loopTan[(i + 8) % NL]) < 0.9995 && loopKeep(i, 1)) turns.push(wallTop(i, 1, 1));
+    const up = (list, y) => list.map(([x, , z, yaw]) => [x, HWY_Y + y, z, yaw]);
+    const face = (texture) => new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.18, roughness: 0.5 });
+    const postGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 8);
+    group.add(repeat('road:speed', new THREE.CircleGeometry(0.42, 32).translate(0, 0, 0.06), face(speedSign(80)), up(speeds, 2.9)));
+    group.add(repeat('road:speed', new THREE.CylinderGeometry(0.425, 0.425, 0.02, 32).rotateX(Math.PI / 2).translate(0, 0, 0.046), plateBack, up(speeds, 2.9), true));
+    group.add(repeat('road:speed', postGeo.clone().scale(1, 2.35, 1), steel, up(speeds, 2.1), true));
+    group.add(repeat('road:turns', new THREE.PlaneGeometry(0.72, 0.72).translate(0, 0, 0.056), face(chevronSign()), up(turns, 1.85)));
+    group.add(repeat('road:turns', new THREE.BoxGeometry(0.74, 0.74, 0.02).translate(0, 0, 0.044), plateBack, up(turns, 1.85), true));
+    group.add(repeat('road:turns', postGeo.clone().scale(1, 1.3, 1), steel, up(turns, 1.55), true));
+  }
   group.add(makeGarage());
 
   // --- 街灯（夜のドライブ用） -----------------------------------------------------------
@@ -401,9 +358,9 @@ export function createRoad() {
     return tex;
   })();
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffc98a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.15, LAMP_H, 8), poleMat, lamps.length);
-  const arms = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.08, 1), poleMat, lamps.length);
-  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.14, 0.9), headMat, lamps.length);
+  const shape = lampGeometry(LAMP_H, 3.5);      // 支柱から灯具まで 3.5m（addLamp）
+  const poles = new THREE.InstancedMesh(shape.body, poleMat, lamps.length);
+  const heads = new THREE.InstancedMesh(shape.lens, headMat, lamps.length);
   const poolGeo = new THREE.PlaneGeometry(18, 18);
   poolGeo.rotateX(-Math.PI / 2);
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, lamps.length);
@@ -415,16 +372,14 @@ export function createRoad() {
     const sc = new THREE.Vector3();
     lamps.forEach((l, i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.yaw);
-      poles.setMatrixAt(i, m4.compose(v.set(l.px, l.y + LAMP_H / 2, l.pz), new THREE.Quaternion(), sc.set(1, 1, 1)));
-      const len = Math.hypot(l.hx - l.px, l.hz - l.pz);
-      arms.setMatrixAt(i, m4.compose(v.set((l.px + l.hx) / 2, l.y + LAMP_H - 0.05, (l.pz + l.hz) / 2), q, sc.set(1, 1, len)));
-      heads.setMatrixAt(i, m4.compose(v.set(l.hx, l.y + LAMP_H - 0.12, l.hz), q, sc.set(1, 1, 1)));
+      poles.setMatrixAt(i, m4.compose(v.set(l.px, l.y, l.pz), q, sc.set(1, 1, 1)));
+      heads.setMatrixAt(i, m4);
       pools.setMatrixAt(i, m4.compose(v.set(l.hx, l.y + 0.06, l.hz), q, sc.set(1, 1, 1)));
     });
-    for (const m of [poles, arms, heads]) { m.castShadow = true; m.instanceMatrix.needsUpdate = true; }
+    for (const m of [poles, heads]) { m.castShadow = true; m.instanceMatrix.needsUpdate = true; }
     pools.instanceMatrix.needsUpdate = true;
     pools.visible = false;
-    group.add(poles, arms, heads, pools);
+    group.add(poles, heads, pools);
   }
   /** 夜の明るさ（0 = 昼、0.5 = 夕方、1 = 夜）：街灯を灯して、路面に光だまりを出す */
   function setNight(level) {

@@ -128,8 +128,10 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   const wrapD = (d) => ((d + CIRCUIT_LENGTH / 2) % CIRCUIT_LENGTH + CIRCUIT_LENGTH) % CIRCUIT_LENGTH - CIRCUIT_LENGTH / 2;
   const fmt = (t) => (t === null ? '--' : `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`);
 
+  /** 枠の線に鼻先を合わせて並ぶ（circuit.js の枠。女の子が左の先頭、プレイヤーは右の 4m 後ろ） */
   function gridSlots() {
-    return { her: { s: CIRCUIT.startAt - 10, lat: 3 }, player: { s: CIRCUIT.startAt - 14, lat: -3 } };
+    const nose = CIRCUIT.startAt - CIRCUIT.grid - 2.7;
+    return { her: { s: nose, lat: 3 }, player: { s: nose - 4, lat: -3 } };
   }
 
   function placeHer(s, lat) {
@@ -315,10 +317,10 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     return a < 0 && b >= 0 && b - a < 50;
   }
 
-  /** グリッド（スタートの線の 4〜40m 手前）に止まっている秒数 */
+  /** グリッド（枠のあるあたり。信号が見える所）に止まっている秒数 */
   function onGrid(dt) {
     const d = wrapD(playerCar.state.s - CIRCUIT.startAt);
-    stillFor = d < -4 && d > -40 && Math.abs(playerCar.state.speed) < 1 ? stillFor + dt : 0;
+    stillFor = d < 6 - CIRCUIT.grid && d > -CIRCUIT.grid - 36 && Math.abs(playerCar.state.speed) < 1 ? stillFor + dt : 0;
     return stillFor;
   }
   function restart() {
@@ -366,7 +368,8 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
         // 途中でやめてグリッドに戻り、3 秒止まっていても、やり直す（前は 3 周走り切らないと
         // 「もう一回」にならず、グリッドに並んでもレースが始まらなかった）
         if (timer > 8 && onGrid(dt) > 3) { restart(); break; }
-        if (playerCrossed && timer > 5) {
+        // 周は走った道のりで確かめる（並ぶ所が線より手前なので、ゆっくり出ると、スタートで線を越えたのを 1 周と数えた）
+        if (playerCrossed && playerProgress > CIRCUIT_LENGTH * (playerLap + 0.5)) {
           playerLap++;
           lastLap = clock - lapStart;
           if (playerLap > 0 && (bestLap === null || lastLap < bestLap)) bestLap = lastLap;
@@ -374,7 +377,7 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
           if (playerLap >= CIRCUIT.laps && playerFinish === null) playerFinish = clock;
           if (playerLap === CIRCUIT.laps - 1 && !lastLapSaid) { voice?.say('gt3LastLap'); lastLapSaid = true; }
         }
-        if (herCrossed && timer > 5) {
+        if (herCrossed && herProgress > CIRCUIT_LENGTH * (herLap + 0.5)) {
           herLap++;
           if (herLap >= CIRCUIT.laps && herFinish === null) herFinish = clock;
         }

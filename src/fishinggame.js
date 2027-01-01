@@ -64,6 +64,7 @@ export function createFishingGame({ character, fishing, voice = null }) {
       path = gardenPath(here, VIA).concat(route, [target]);
     }
     voice?.say('fishingInvite');
+    body.approach(path);
     state = 'toSeat';
   }
 

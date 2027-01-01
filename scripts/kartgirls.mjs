@@ -1,6 +1,6 @@
 // 女の子ごとのカートと GT3 の走り・せりふ（src/girlpersonality.js の GIRL_PERSONALITIES）を、画面なしで測る
 //
-//   node scripts/kartgirls.mjs           # カートの 3 周の時間・滑り・コースを外れた時間、GT3 の 1 周の時間と、プレイヤーの車で同じペースを走れるか
+//   node scripts/kartgirls.mjs           # カートの 5 周（レースの長さ）の時間・滑り・コースを外れた時間、GT3 の 1 周の時間と、プレイヤーの車で同じペースを走れるか
 //   node scripts/kartgirls.mjs --check   # コースを外れる子、プレイヤーの車で出せない GT3 のペース、使えないせりふがあれば、終了コード 1
 //
 // 実際のコース（起伏つき）を、相手なしで 10 周ずつ走らせる。追い上げでいちばん速くなったときも確かめる
@@ -25,6 +25,7 @@ process.on('unhandledRejection', (e) => { if (!/fetch|URL|Loader|Request/i.test(
 const { GIRL_MODELS } = await load('girlchoice.js');
 const { GIRL_PERSONALITIES } = await load('girlpersonality.js');
 const { speedTable } = await load('gt3race.js');
+const { RACE } = await load('kartrace.js');
 const { createGT3 } = await load('gt3.js');
 const { CARS, createCarDynamics } = await load('cardynamics.js');
 const { steerLimit } = createCarDynamics(CARS.gt3);
@@ -43,7 +44,7 @@ function run({ attack, skill, perf }, { boost = 1, laps = 10, fps = 60 } = {}) {
   const ai = createKartAI(kart, { skill, attack });
   const dt = 1 / fps;
   kart.update(dt, {});
-  const r = { three: NaN, off: 0, slide: 0, slip: 0, top: 0 };
+  const r = { race: NaN, off: 0, slide: 0, slip: 0, top: 0 };
   let prev = kart.state.u;
   let done = -((KART_TRACK.startAt - prev + 1) % 1);
   let t = 0;
@@ -57,7 +58,7 @@ function run({ attack, skill, perf }, { boost = 1, laps = 10, fps = 60 } = {}) {
     if (kart.state.sliding) r.slide += dt;
     r.slip = Math.max(r.slip, Math.abs(kart.state.slip) * 57.3);
     r.top = Math.max(r.top, kart.speed * 3.6);
-    if (done >= 3 && Number.isNaN(r.three)) r.three = t;
+    if (done >= RACE.laps && Number.isNaN(r.race)) r.race = t;
   }
   r.slide /= t;
   r.done = done >= laps;
@@ -114,7 +115,7 @@ for (const { id } of GIRL_MODELS) {
   const hers = speedTable(g.gt3);
   const lap = hers.reduce((t, v) => t + 1 / v, 0);
   const mine = followTable(hers);
-  table[id] = { 性格: g.name, '3 周 秒': +r.three.toFixed(1), '追い上げ中 秒': +chased.three.toFixed(1), '最高 km/h': +r.top.toFixed(0), '滑っている %': Math.round(r.slide * 100), '最大の滑り °': Math.round(r.slip), 'コース外 秒': +(r.off + chased.off).toFixed(2), 'GT3 1 周 秒': +lap.toFixed(1), '同じペースのプレイヤーの車 秒': +mine.lap.toFixed(1), 'ずれ m': +mine.off.toFixed(1), '芝 秒': +mine.grass.toFixed(2) };
+  table[id] = { 性格: g.name, [`${RACE.laps} 周 秒`]: +r.race.toFixed(1), '追い上げ中 秒': +chased.race.toFixed(1), '最高 km/h': +r.top.toFixed(0), '滑っている %': Math.round(r.slide * 100), '最大の滑り °': Math.round(r.slip), 'コース外 秒': +(r.off + chased.off).toFixed(2), 'GT3 1 周 秒': +lap.toFixed(1), '同じペースのプレイヤーの車 秒': +mine.lap.toFixed(1), 'ずれ m': +mine.off.toFixed(1), '芝 秒': +mine.grass.toFixed(2) };
   // 女の子の GT3 は、プレイヤーの車で出せる速さであること
   if (!(mine.lap < lap * 1.03) || mine.grass > 0) { bad++; console.log(`外れ：${id} の GT3 のペースを、プレイヤーの車で走れない`); }
   if (!r.done || !chased.done || r.off + chased.off > 0) { bad++; console.log(`外れ：${id} がコースを外れた`); }

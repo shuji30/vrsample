@@ -95,6 +95,7 @@ export function createHorseGame({ character, horse, voice = null, scene = null, 
       path = [...lead, target];
     }
     voice?.say('horseInvite');
+    body.approach(path);
     state = 'toHorse';
   }
 

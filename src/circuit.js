@@ -21,6 +21,8 @@ export const CIRCUIT = {
   bridgeRamp: 150,
   /** スタートの線（中心線の長さの位置、m） */
   startAt: 250,
+  /** スタートの線から、グリッドの先頭の枠まで（m）。近いと、屋根に隠れて信号が見えない */
+  grid: 30,
   laps: 3,
 };
 
@@ -220,7 +222,7 @@ export function createCircuit() {
   group.add(lineHolder);
   for (let k = 0; k < 4; k++) {
     for (const side of [-1, 1]) {
-      circuitFrame(CIRCUIT.startAt - 8 - k * 8 - (side > 0 ? 4 : 0), f);
+      circuitFrame(CIRCUIT.startAt - CIRCUIT.grid - k * 8 - (side > 0 ? 0 : 4), f);
       const box = new THREE.Group();
       box.position.copy(f.p).setY(f.p.y + 0.065).addScaledVector(f.n, side * 3);
       box.rotation.y = Math.atan2(f.t.x, f.t.z);
@@ -338,7 +340,7 @@ export function createCircuit() {
   const lamps = [];
   for (let k = 0; k < 5; k++) {
     const mat = new THREE.MeshStandardMaterial({ color: 0x331010, emissive: 0x000000, roughness: 0.4 });
-    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.32, 16), mat);
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), mat);
     lamp.position.set((k - 2) * 1.2, 6.6, -0.26);
     lamp.rotation.y = Math.PI;
     lamp.userData.mover = true;   // 色を変えるので、まとめない（merge.js）
@@ -353,9 +355,9 @@ export function createCircuit() {
     setLights(n, green = false) {
       lamps.forEach((m, k) => {
         const on = green || k < n;
-        m.color.setHex(on ? (green ? 0x14c850 : 0xff2a1a) : 0x331010);
-        m.emissive.setHex(on ? (green ? 0x10a040 : 0xff2010) : 0x000000);
-        m.emissiveIntensity = on ? 1.5 : 0;
+        m.color.setHex(on ? (green ? 0x14c850 : 0xc00c06) : 0x331010);
+        m.emissive.setHex(on ? (green ? 0x10a040 : 0xf00000) : 0x000000);
+        m.emissiveIntensity = on ? 1.1 : 0;
       });
     },
   };

@@ -93,6 +93,7 @@ export function createCarouselGame({ character, carousel, voice = null }) {
     const ringStart = new THREE.Vector2(CAROUSEL.x + Math.cos(a0) * RING, CAROUSEL.z + Math.sin(a0) * RING);
     path = [...lead, ringStart, ...arc(a0, a1), target];
     voice?.say('carouselInvite');
+    body.approach(path);
     state = 'toBoard';
   }
 

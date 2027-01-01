@@ -137,15 +137,15 @@ export function createLapTimer() {
     group.add(m);
     return m;
   };
-  const wide = 1.7;
+  const wide = 0.95;
   const tall = (wide * H) / W;
-  const y = 1.66;
-  add(new RoundedBoxGeometry(wide + 0.12, tall + 0.12, 0.13, 3, 0.035), dark, 0, y, -0.075);
-  add(new RoundedBoxGeometry(wide + 0.14, 0.022, 0.2, 2, 0.008), dark, 0, y + tall / 2 + 0.062, 0.02);      // ひさし
-  add(new RoundedBoxGeometry(wide + 0.12, 0.03, 0.135, 2, 0.01), accent, 0, y - tall / 2 - 0.07, -0.075);
+  const y = 0.98;
+  add(new RoundedBoxGeometry(wide + 0.08, tall + 0.08, 0.09, 3, 0.025), dark, 0, y, -0.055);
+  add(new RoundedBoxGeometry(wide + 0.09, 0.016, 0.13, 2, 0.006), dark, 0, y + tall / 2 + 0.042, 0.01);      // ひさし
+  add(new RoundedBoxGeometry(wide + 0.08, 0.02, 0.094, 2, 0.007), accent, 0, y - tall / 2 - 0.047, -0.055);
   for (const s of [-1, 1]) {
-    add(new THREE.CylinderGeometry(0.03, 0.03, y - tall / 2 - 0.05, 14), steel, s * 0.62, (y - tall / 2 - 0.05) / 2, -0.085);
-    add(new THREE.CylinderGeometry(0.085, 0.09, 0.025, 20), steel, s * 0.62, 0.0125, -0.085);
+    add(new THREE.CylinderGeometry(0.02, 0.02, y - tall / 2 - 0.035, 14), steel, s * 0.35, (y - tall / 2 - 0.035) / 2, -0.06);
+    add(new THREE.CylinderGeometry(0.055, 0.06, 0.02, 20), steel, s * 0.35, 0.01, -0.06);
   }
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(wide, tall), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
   screen.name = 'lapTimerScreen';

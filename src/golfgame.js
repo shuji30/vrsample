@@ -123,6 +123,7 @@ export function createGolfGame({ character, golf, voice = null, playerHead, came
     }
     path = [...lead, ...route.map((p) => p.clone())];
     voice?.say('golfInvite');
+    body.approach(path);
     state = 'toCourse';
   }
 

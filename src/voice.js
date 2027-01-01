@@ -626,6 +626,10 @@ function createClips(url, tone, onLoad) {
 
 // --- 本体 --------------------------------------------------------------------
 
+/** 離れていても近くの大きさで聞かせる場面（カート・GT3 のレース、ポケバイの応援）と、その距離（m） */
+const RADIO = /^(gt3|race|kart|bike)/;
+const RADIO_NEAR = 2;
+
 /** 1 拍の長さ（秒）。日本語の会話は 1 秒に 7〜8 拍 */
 const MORA = 0.13;
 /** 同じ場面の台詞を続けて言わない間（秒） */
@@ -791,6 +795,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
   const usedLines = {};       // 場面ごとに、もう言った台詞（全部言い終わるまで、同じのを選ばない）
   let prevState = '';
   let greetNear = false;
+  let radio = false;          // いまの台詞は、レース中のもの（遠くても近くの大きさで聞かせる）
 
   /**
    * 台詞を 1 つ言う。text は吹き出しに出す文、voiceText は声で読む文（数を丸めたものなど）。
@@ -896,6 +901,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     lastLine[kind] = line;
     lastSaid[kind] = clock;
     onLine?.(kind, line);
+    radio = RADIO.test(kind);
     speak(spokenLine(line, n), { voiceText: spokenLine(line, spoken ?? n) });
     return true;
   }
@@ -944,7 +950,10 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
       camera.getWorldQuaternion(camQ);
       forward.set(0, 0, -1).applyQuaternion(camQ);
       up.set(0, 1, 0).applyQuaternion(camQ);
-      clips.place(eye, forward, up, headPosition(head));
+      headPosition(head);
+      // レースでは 100m 以上離れるので、無線のように、女の子のいる向きの近くから聞かせる
+      if (radio) { const d = head.distanceTo(eye); if (d > RADIO_NEAR) head.sub(eye).multiplyScalar(RADIO_NEAR / d).add(eye); }
+      clips.place(eye, forward, up, head);
     }
     // 口の動き。VOICEVOX の声なら添えてある拍の表で、ブラウザの音声合成なら仮名から見積もった拍で
     if (speaking && clipMorae) {

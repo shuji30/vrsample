@@ -79,6 +79,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     }
     path = [...lead, ...route, new THREE.Vector2(board.x, board.z)];
     voice?.say('ferrisInvite');
+    body.approach(path);
     state = 'toBoard';
   }
 

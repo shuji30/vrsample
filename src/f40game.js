@@ -90,6 +90,7 @@ export function createF40Game({ character, car, voice = null, playerHead = null,
     doorPoint(door);
     path = [...lead, ...rest.map((p) => p.clone()), new THREE.Vector2(door.x, door.z)];
     voice?.say('f40Invite');
+    body.approach(path);
     state = 'toCar';
   }
 

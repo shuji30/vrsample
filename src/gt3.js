@@ -25,7 +25,6 @@ export const GT3 = {
   mass: CARS.gt3.mass,
   wheelRadius: CARS.gt3.wheelRadius,
   maxSpeed: 75,
-  mu: 1.45,        // 女の子の車の速さの表（gt3race.js）に使う。自分で運転する車の数値は cardynamics.js の CARS
 };
 /** 芝の抵抗（N）：止まりかけでも重く、速いほど強い。全開で 80km/h ほどで頭打ち、遅ければ抜け出せる */
 const GRASS_DRAG = 2600;

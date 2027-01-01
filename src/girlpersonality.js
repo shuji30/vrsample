@@ -9,9 +9,9 @@ import { DEFAULT_GIRL_MODEL, girlModelId } from './girlchoice.js';
  *     skill ：腕前（直線でどこまで踏むか、内側へどれだけ寄せるか。0〜1）
  *     perf  ：カートの速さ。青いカート（プレイヤー）に対する、最高速・加速・踏ん張りの倍率
  *     chase ：離されたときに追い上げる強さ（1 = ふつう、0 = 自分のペースのまま）
- *   gt3：GT3 のレースの走り（gt3race.js。すべて、花柄ワンピースの子を 1 としたときの割合）
- *     corner・brake・accel：カーブの速さ、ブレーキの強さ（弱いほど手前から減速する）、加速
- *     chase：離されたときに追い上げる強さ　wait：大きく離したときに待ってくれる度合い（0 = 待たない）
+ *   gt3：GT3 のレースの走り（gt3race.js）。車はプレイヤーの GT3 と同じ性能
+ *     corner・brake・accel：車の限界の何割まで使うか（1 = 限界）。カーブの踏ん張り、ブレーキ（弱いほど手前から減速する）、加速
+ *     chase：離されたときに、車の限界へどこまで近づくか（2 で限界いっぱい）　wait：大きく離したときに待ってくれる度合い（0 = 待たない）
  *     pass ：前の車を抜きにかかる積極さ（近づいて動きだす距離と、横へ動く速さ）
  *     drift：カーブで車の向きを内側へ向ける度合い（お尻を流して走る見た目。0 = なし）
  *   spirit：せりふの元気さ（-1.5〜1.5）。元気な子は「！」のせりふを、静かな子は落ちついたせりふを選びやすい。すべての遊びに効く
@@ -26,7 +26,7 @@ export const GIRL_PERSONALITIES = {
   onepiece: {
     name: 'やさしいしっかり者', about: 'おだやかで、走りも安定。むりはせず、きれいにまとめる',
     kart: { attack: 0.68, skill: 0.9, chase: 1, perf: { top: 1.41, accel: 2.0, grip: 1.38 } },
-    gt3: { corner: 1, brake: 1, accel: 1, chase: 1, wait: 1, pass: 1, drift: 0 },
+    gt3: { corner: 0.86, brake: 0.86, accel: 0.95, chase: 1, wait: 1, pass: 1, drift: 0 },
     spirit: 0,
     chat: { ask: 0.45, idle: 30, greet: 0.7 },
     lines: {
@@ -43,7 +43,7 @@ export const GIRL_PERSONALITIES = {
   onepiece2: {
     name: 'おっとりさん', about: 'のんびり屋さん。景色を楽しみながら、ゆっくり走る',
     kart: { attack: 0.58, skill: 0.8, chase: 0.4, perf: { top: 1.25, accel: 1.6, grip: 1.27 } },
-    gt3: { corner: 0.93, brake: 0.7, accel: 0.75, chase: 0.3, wait: 1.6, pass: 0.6, drift: 0 },
+    gt3: { corner: 0.78, brake: 0.62, accel: 0.85, chase: 0.3, wait: 1.6, pass: 0.6, drift: 0 },
     spirit: -0.8,
     chat: { ask: 0.35, idle: 22, greet: 0.6 },
     lines: {
@@ -60,7 +60,7 @@ export const GIRL_PERSONALITIES = {
   dress: {
     name: '勝ち気な女王さま', about: '負けずぎらい。いちばん速く、離されるとむきになって追ってくる',
     kart: { attack: 0.8, skill: 1, chase: 1.6, perf: { top: 1.5, accel: 2.3, grip: 1.4 } },
-    gt3: { corner: 1.03, brake: 1.1, accel: 1.1, chase: 2, wait: 0, pass: 1.5, drift: 0.05 },
+    gt3: { corner: 0.94, brake: 0.94, accel: 1, chase: 2, wait: 0, pass: 1.5, drift: 0.05 },
     spirit: 0.5,
     chat: { ask: 0.6, idle: 26, greet: 0.8 },
     lines: {
@@ -78,7 +78,7 @@ export const GIRL_PERSONALITIES = {
   blouse: {
     name: 'クールな理論派', about: '落ちついて、むだのない走り。ほとんど滑らずに速い',
     kart: { attack: 0.6, skill: 1, chase: 0.8, perf: { top: 1.48, accel: 2.1, grip: 1.52 } },
-    gt3: { corner: 1.02, brake: 1, accel: 1.05, chase: 0.8, wait: 0.4, pass: 1.1, drift: 0 },
+    gt3: { corner: 0.92, brake: 0.88, accel: 1, chase: 0.8, wait: 0.4, pass: 1.1, drift: 0 },
     spirit: -1.2,
     chat: { ask: 0.3, idle: 45, greet: 0.45 },
     lines: {
@@ -95,7 +95,7 @@ export const GIRL_PERSONALITIES = {
   knit: {
     name: 'ものしずかな慎重派', about: 'ひかえめで、カーブの手前でしっかり減速。最後までていねい',
     kart: { attack: 0.54, skill: 0.85, chase: 0.6, perf: { top: 1.32, accel: 1.7, grip: 1.38 } },
-    gt3: { corner: 0.95, brake: 0.6, accel: 0.88, chase: 0.5, wait: 1.3, pass: 0.5, drift: 0 },
+    gt3: { corner: 0.82, brake: 0.58, accel: 0.9, chase: 0.5, wait: 1.3, pass: 0.5, drift: 0 },
     spirit: -1.4,
     chat: { ask: 0.25, idle: 40, greet: 0.35 },
     lines: {
@@ -112,7 +112,7 @@ export const GIRL_PERSONALITIES = {
   swim: {
     name: '元気いっぱい', about: '思いきりがよくて、カーブにも勢いよく飛びこむ。ときどき滑りすぎる',
     kart: { attack: 0.85, skill: 0.9, chase: 1.2, perf: { top: 1.38, accel: 2.0, grip: 1.24 } },
-    gt3: { corner: 0.97, brake: 1.3, accel: 1.05, chase: 1.4, wait: 0.7, pass: 1.4, drift: 0.12 },
+    gt3: { corner: 0.84, brake: 0.97, accel: 1, chase: 1.4, wait: 0.7, pass: 1.4, drift: 0.12 },
     spirit: 1.4,
     chat: { ask: 0.6, idle: 18, greet: 0.9 },
     lines: {
@@ -129,7 +129,7 @@ export const GIRL_PERSONALITIES = {
   street: {
     name: 'やんちゃな走り屋', about: 'いたずら好き。お尻を流して走るのが大好きで、すきを見て抜いてくる',
     kart: { attack: 0.9, skill: 0.97, chase: 1.3, perf: { top: 1.46, accel: 2.2, grip: 1.26 } },
-    gt3: { corner: 1.0, brake: 1.25, accel: 1.1, chase: 1.6, wait: 0.3, pass: 1.8, drift: 0.22 },
+    gt3: { corner: 0.9, brake: 0.96, accel: 1, chase: 1.6, wait: 0.3, pass: 1.8, drift: 0.22 },
     spirit: 0.9,
     chat: { ask: 0.65, idle: 22, greet: 0.8 },
     lines: {

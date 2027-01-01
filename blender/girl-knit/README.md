@@ -151,10 +151,10 @@ python -I blender/common/slim_vrm.py <途中2.vrm> <出力.vrm>
 ```
 python -I blender/common/shorten_neck.py blender/girl-knit/export/girl-knit-before-neck.vrm neck.vrm 18 22
 blender -b --factory-startup -P blender/common/light_unpack.py -- neck.vrm m.vrm a_eyelash=2048x1024 a_hair=2048x512 a_hair_n=2048x512
-node blender/common/light_simplify.mjs m.vrm s.vrm face=12000 face-normal=1.5 hair=25000 eye=4000 body=5350 knitwear=11500 skin-border=1
+node blender/common/light_simplify.mjs m.vrm s.vrm face=12000 face-normal=1.5 hair=25000 eye=4000 body=5350 knitwear=14000 skin-border=1
 python -I blender/common/slim_vrm.py s.vrm <出力.vrm>
 ```
 
-- 三角形 9.9 万 → 8.0 万、17.1 → 13.6MB。素材は 10 のままで、描画の時間はほとんど変わらない。
-- `knitwear` をこれより減らすと、襟が角ばる。`skin-border=1` を外すと、襟の上に小さな欠けが出る。
+- 三角形 9.9 万 → 8.2 万、17.1 → 13.7MB。素材は 10 のままで、描画の時間はほとんど変わらない。
+- 服は間引かない（`knitwear=14000` は元の数より多いので、そのまま残る）。11500 に減らすと、座ったとき腰に小さな明るい三角が出た。もっと減らすと襟も角ばる。`skin-border=1` を外すと、襟の上に小さな欠けが出る。
 - 夕方・夜の顔は、室内と庭で読み取れることを確かめた（`?safe` で月を背にしたときだけ暗い）。VR では未確認。

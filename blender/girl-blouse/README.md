@@ -17,7 +17,8 @@
    ```
 5. 素材をまとめ、三角形を減らす（約 25MB → 7.4MB、三角形 30.2 万 → 6.6 万、素材 18 → 5）。`merged.vrm`・`simp.vrm`・`slim.vrm` は途中の物なので、どこに置いてもよい。
    ```
-   blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-blouse/export/girl-blouse-before-light.vrm merged.vrm
+   python -I blender/common/tuck_under.py blender/girl-blouse/export/girl-blouse-before-light.vrm tuck.vrm X_Skirt X_Shorts,X_Inner .008 .84      # 座ったとき、下の服がスカートの表に斑に出るのを防ぐ
+   blender -b --factory-startup -P blender/common/light_merge.py -- tuck.vrm merged.vrm
    node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=3200 body=3500 root=2500
    python -I blender/common/slim_vrm.py simp.vrm slim.vrm
    ```

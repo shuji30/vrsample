@@ -23,7 +23,8 @@
    ```
 5. 素材をまとめ、三角形を減らして `models/` へ置く（19MB → 10.4MB、三角形 18.4 万 → 7.2 万、素材 21 → 6）。レースの袖は、透ける見た目を保つため、まとめずに残す。
    ```
-   blender -b --factory-startup -P blender/common/light_merge.py -- blender/girl-dress/export/girl-dress-before-light.vrm merged.vrm
+   python -I blender/common/skirt_sway.py blender/girl-dress/export/girl-dress-before-light.vrm sway.vrm X_Skirt .98 .82 .28 X_Belt
+   blender -b --factory-startup -P blender/common/light_merge.py -- sway.vrm merged.vrm
    node blender/common/light_simplify.mjs merged.vrm simp.vrm outfit=4500 face=12000 face-normal=1.5      # face-normal が小さいと、目頭と鼻の横の陰影が乱れる
    python -I blender/common/slim_vrm.py simp.vrm models/girl-dress.vrm
    ```

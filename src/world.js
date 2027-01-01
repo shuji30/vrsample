@@ -57,6 +57,7 @@ import { createGT3Race } from './gt3race.js';
 import { createCorgi } from './corgi.js';
 import { createBoomerang } from './boomerang.js';
 import { createFireworks } from './fireworks.js';
+import { createVehicleSpray } from './spray.js';
 import { createBeach, inBeach, beachGround, BEACH_AREA, STAIRS_TOP_AREA, STAIRS, STAIRS_GATE_HALF } from './beach.js';
 import { createBeachGame } from './beachgame.js';
 import { createSeats } from './seats.js';
@@ -360,6 +361,8 @@ export function createWorld(renderer, scene, {
   let fireworksShown = false;
   fireworks = createFireworks({
     scene,
+    quality: textureQuality,
+    isInside: () => Boolean(lighting?.inside),
     onBurst: () => {
       if (!fireworksShown) { fireworksShown = voice?.say('fireworksStart') ?? true; return; }
       voice?.say('fireworksBurst', { chance: 0.35 });
@@ -578,6 +581,8 @@ export function createWorld(renderer, scene, {
   };
   const jetski = createJetski({ blocked: (x, z) => cruiserBlocks(x, z) || road.pierBlocked(x, z) });
   scene.add(jetski.group);
+  // 水しぶき・タイヤの煙・砂ぼこり
+  const vehicleSpray = createVehicleSpray({ scene, jetski, cruiser, cars: [[gt3, 'gt3'], [f40, 'cabriolet']], karts: [karts.player, karts.her], bike, herCar: gt3Race?.herCar.root, quality: textureQuality });
   // 海のイルカ（4 頭）。周遊の道に沿って泳ぎ、ときどき跳ぶ。走っている船の横に寄ってきて並んで泳ぐ
   const dolphins = createDolphins({ count: 4, blocked: (x, z) => seaBlocked(x, z) || road.pierBlocked(x, z) });
   scene.add(dolphins.group);
@@ -1410,6 +1415,7 @@ export function createWorld(renderer, scene, {
     // クルーザー：乗っていないときは桟橋につないでおく
     if (!cruiserRidden) cruiser.idle(dt);
     if (!jetskiRidden) jetski.idle(dt);
+    vehicleSpray.update(dt, themeKey);
     // ビリヤードの球
     billiards.step(dt);
     // ビリヤードの音（球どうし・クッション・ポケット・突く）。聞く位置からの距離で小さくする
@@ -1735,6 +1741,7 @@ export function createWorld(renderer, scene, {
   Promise.allSettled([natureReady, girlShown]).then(() => { allLoaded = true; });
 
   return {
+    vehicleSpray,
     surfaceAt,
     grass,
     /** 検証用。まとめた部品が、あとから動いていないか（merge.js） */

@@ -113,6 +113,16 @@ const LAP_CLEARANCE = 0.022;
 /** 膝の上に平らに置く手：指を内側へ向ける度合いと、左右の手を外へ離す量（m） */
 const LAP_FINGERS_IN = 0.25;
 const LAP_HANDS_APART = 0.015;
+/** 膝の上の手を、布に沿って傾ける上限（前後・左右。1m あたりの高さの差） */
+const LAP_SLOPE_MAX = 1.0;
+const LAP_ROLL_MAX = 0.5;
+/** 膝の上の手：手のひらと親指を布へ押しつけてよい深さ（m。布も腿もやわらかい）。親指は、布に当たったら liftMax（rad）まで持ち上げる */
+const LAP_PRESS = { palm: 0.002, thumb: 0.007, liftMax: 0.7 };
+/** 膝の上の指：布からのすき間の目当て（m）と、曲げ具合の範囲（FINGER_CURL への割合。マイナスは反らせる） */
+const LAP_FINGER = { gap: 0.003, min: -0.15, max: 0.45 };
+/** ソファーの手を、自分の側の腿の真上へ寄せる割合（0 だと両腿の間に寄り、親指がスカートの縁に乗り上げて手が浮く） */
+const LAP_OVER_THIGH = 0.65;
+const LAP_FINGER_NAMES = ['Index', 'Middle', 'Ring', 'Little'];
 /** 膝の上の手の、指の曲がり（ふだんの「軽く握った手」に対する割合） */
 const LAP_FINGER_CURL = 0.3;
 /** 台の縁を握る手の、指の曲がり（同じく割合） */
@@ -1275,6 +1285,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   /** 指のボーンを引いておく。姿勢は毎フレーム applyFingers が入れる */
   const fingerNodes = [];
   const restBend = HAND_REST_BEND.find(([name]) => name.test(url ?? ''))?.[1] ?? { finger: 0, thumb: 0 };
+  /** 膝の上の指の曲げ具合（人差し指〜小指）と、親指を持ち上げる角度（5 番目）。clothLift が、布に触れる所を測って want を決める */
+  const lapCurl = Object.fromEntries(['left', 'right'].map((side) => [side, { soft: 0, now: [0.1, 0.1, 0.1, 0.1, 0.1], want: [0.1, 0.1, 0.1, 0.1, 0.1] }]));
   const lapSoft = { left: 0, right: 0 };        // 膝の上に平らに置いているあいだ 1
   function curlFingers(humanoid) {
     if (!humanoid) return;
@@ -1283,12 +1295,12 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       for (const [finger, curls] of Object.entries(FINGER_CURL)) {
         ['Proximal', 'Intermediate', 'Distal'].forEach((joint, i) => {
           const node = humanoid.getNormalizedBoneNode(`${side}${finger}${joint}`);
-          if (node) fingerNodes.push({ node, side, axis: 'z', angle: sign * curls[i], grip: sign * FINGER_GRIP[finger][i], rest: i === 0 ? sign * restBend.finger : 0 });
+          if (node) fingerNodes.push({ node, side, finger: LAP_FINGER_NAMES.indexOf(finger), axis: 'z', angle: sign * curls[i], grip: sign * FINGER_GRIP[finger][i], rest: i === 0 ? sign * restBend.finger : 0 });
         });
       }
       // 親指は人差し指の脇へ寄せて、先を少し曲げる
       const thumb = humanoid.getNormalizedBoneNode(`${side}ThumbProximal`);
-      if (thumb) fingerNodes.push({ node: thumb, side, axis: 'y', angle: sign * -0.45, grip: sign * -0.75, rest: sign * -restBend.thumb });
+      if (thumb) fingerNodes.push({ node: thumb, side, finger: 4, axis: 'y', angle: sign * -0.45, grip: sign * -0.75, rest: sign * -restBend.thumb });
       const thumbTip = humanoid.getNormalizedBoneNode(`${side}ThumbDistal`);
       if (thumbTip) fingerNodes.push({ node: thumbTip, side, axis: 'y', angle: sign * -0.35, grip: sign * -0.6, rest: 0 });
     }
@@ -1309,12 +1321,20 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const k = 1 - handOpen * 0.7;
     for (const side of ['left', 'right']) lapSoft[side] += ((onLap(side) ? 1 : 0) - lapSoft[side]) * Math.min(1, dt * 8);
     for (const side of ['left', 'right']) edgeSoft[side] += ((edgeOf(side) && sitAmount > 0.5 ? 1 : 0) - edgeSoft[side]) * Math.min(1, dt * 4);
+    for (const side of ['left', 'right']) {
+      const c = lapCurl[side];
+      c.soft += ((onLap(side) && !(hands.active && hands[side].aside) ? 1 : 0) - c.soft) * Math.min(1, dt * 5);
+      for (let i = 0; i < 5; i++) c.now[i] += (c.want[i] - c.now[i]) * Math.min(1, dt * 5);
+    }
     for (const f of fingerNodes) {
       const g = gripSide[f.side] === null ? grip : gripSideNow[f.side];
       // 開いた平手（open）：指をほとんど伸ばす（台に置くブリッジの手）
       const flat = hands[f.side]?.flat && hands.active ? 0.85 * (1 - edgeSoft[f.side]) : 0;
       f.node.rotation.set(0, 0, 0);
       f.node.rotation[f.axis] = ((f.angle + (f.grip - f.angle) * g * (1 - lapSoft[f.side])) * (1 - lapSoft[f.side] * (1 - (hands.active && hands[f.side].aside ? EDGE_FINGER_CURL * edgeSoft[f.side] : LAP_FINGER_CURL))) - f.rest) * k * (1 - flat);
+      const lap = lapCurl[f.side];
+      if (f.finger === 4) f.node.rotation.x = -lap.now[4] * lap.soft;
+      else if (f.finger >= 0 && lap.soft > 0.001) f.node.rotation[f.axis] += (f.angle * lap.now[f.finger] - f.rest - f.node.rotation[f.axis]) * lap.soft;
     }
   }
 
@@ -2564,7 +2584,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _fX = new THREE.Vector3();
   const _fY = new THREE.Vector3(0, 1, 0);
   const _fZ = new THREE.Vector3();
-  function solveFlat(side, target, fingers, amount, poleOverride) {
+  function solveFlat(side, target, fingers, amount, poleOverride, roll = 0) {
     const upper = bones[`${side}UpperArm`];
     const lower = bones[`${side}LowerArm`];
     const hand = bones[`${side}Hand`];
@@ -2575,7 +2595,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (bench > 0) hingeElbow(upper, lower, hand, bench * amount);
     // 手の向き：休止姿勢は左手の指が +X・右手の指が -X、手のひらが -Y、親指が +Z
     _fX.copy(fingers).multiplyScalar(side === 'left' ? 1 : -1);
-    _fY.set(0, 1, 0);
+    _fY.set(-fingers.z * roll, 1, fingers.x * roll);      // 手の横（fingers.z, -fingers.x）へ roll だけ上がる面に、手のひらを合わせる
     _fZ.crossVectors(_fX, _fY).normalize();
     _fY.crossVectors(_fZ, _fX);          // 指先を少し上げて置くとき（台につく手）も、軸を直角に保つ
     _gM.makeBasis(_fX, _fY, _fZ);
@@ -2746,7 +2766,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   /** 手の表面を布から浮かせる高さ（m） */
   const SKIN_CLEARANCE = 0.003;
   // 手ごとの、布の上へ出す高さ（want：測った値、lift：なめらかに動かした今の値、recent：最近の測った値。いちばん高いものに合わせる）
-  const lapOf = Object.fromEntries(['left', 'right'].map((side) => [side, { want: 0, lift: 0, recent: [], at: new THREE.Vector3(), slope: 0, slopeWant: 0, down: false }]));
+  const lapOf = Object.fromEntries(['left', 'right'].map((side) => [side, { want: 0, lift: 0, recent: [], at: new THREE.Vector3(), slope: 0, slopeWant: 0, roll: 0, rollWant: 0, down: false }]));
   let lapSamples = null;   // 測っている途中の点（null なら次のコマで測り始める）
   let lapCursor = 0;
   let lapLastAt = 0;
@@ -2827,7 +2847,12 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if ((az < z0 && bz < z0 && cz < z0) || (az > z1 && bz > z1 && cz > z1)) continue;
       const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
       if (Math.abs(det) < 1e-10) continue;
+      const tx0 = Math.min(ax, bx, cx);
+      const tx1 = Math.max(ax, bx, cx);
+      const tz0 = Math.min(az, bz, cz);
+      const tz1 = Math.max(az, bz, cz);
       for (const q of lapSamples) {
+        if (q.x < tx0 || q.x > tx1 || q.z < tz0 || q.z > tz1) continue;
         const s = ((bz - cz) * (q.x - cx) + (cx - bx) * (q.z - cz)) / det;
         const t = ((cz - az) * (q.x - cx) + (ax - cx) * (q.z - cz)) / det;
         if (s < 0 || t < 0 || s + t > 1) continue;
@@ -2857,7 +2882,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       lapSamples = [];
       lapCursor = 0;
       let near = false;       // 手が目標の所に来ているか。来ていれば表面で測るので、手のひらの点の余裕は要らない
-      const add = (side, t, clear, raised = null, tag = '') => { _lapP.applyMatrix4(_lapInv); lapSamples.push({ side, t, tag, clear: raised === null ? clear * LAP_CLEARANCE * (near && t === 0 ? 0.2 : 1) : SKIN_CLEARANCE, x: _lapP.x, y: _lapP.y - (raised ?? 0), z: _lapP.z, top: -Infinity }); };
+      const add = (side, t, clear, raised = null, tag = '', d = 0, e = 0, press = 0, finger = -1) => { _lapP.applyMatrix4(_lapInv); lapSamples.push({ side, t, tag, d, e, finger, raised: raised ?? 0, clear: raised === null ? clear * LAP_CLEARANCE * (near && t === 0 ? 0.2 : 1) : SKIN_CLEARANCE - press, x: _lapP.x, y: _lapP.y - (raised ?? 0), z: _lapP.z, top: -Infinity }); };
       for (const [side, p, fingers] of targets) {
         rawHand(side).getWorldPosition(_lapE);
         near = Math.hypot(_lapE.x - p.x, _lapE.z - p.z) < 0.15;
@@ -2871,19 +2896,25 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         // 腰の横に下ろした腕は、腿や腰の布のすぐわきを通る。前腕の下を測ると、手まで腰の高さへ上がる
         for (const t of hands.active && hands[side].aside ? [0] : fingers ? [0, 0.2, 0.4] : [-0.12, 0, 0.2, 0.4]) { _lapP.lerpVectors(p, _lapE, t); add(side, t, t > 0 ? 1 : 0.8, null, t === 0 ? 'palm' : 'arm'); }
         // 平手で置く手は、伸ばした指の下も測る
-        if (fingers) for (const d of [0.05, 0.09]) { _lapP.copy(p).addScaledVector(fingers, d); add(side, 0, 0.6, null, d > 0.08 ? 'tip' : 'mid'); }
+        if (fingers) for (const d of [0.05, 0.09]) { _lapP.copy(p).addScaledVector(fingers, d); add(side, 0, 0.6, null, d > 0.08 ? 'tip' : 'mid', d * Math.hypot(fingers.x, fingers.z)); }
         // 手のひらの付け根と、左右の縁
         if (fingers) {
           for (const [d, e] of [[-0.05, 0], [-0.03, 0.03], [-0.03, -0.03], [0.02, 0.035], [0.02, -0.035]]) {
             _lapP.copy(p).addScaledVector(fingers, d);
             _lapP.x += fingers.z * e;
             _lapP.z -= fingers.x * e;
-            add(side, 0, 0.9, null, 'edge');
+            add(side, 0, 0.9, null, 'edge', d * Math.hypot(fingers.x, fingers.z), e * Math.hypot(fingers.x, fingers.z));
           }
         }
         // 手が着いていれば、手の表面そのものの下を測る（指の開き・曲がり・太さは子によって違う）。
         // 表面の高さにはもう持ち上げたぶんが入っているので、引いておく（raised）
-        if (near) for (const [m, i] of handSkinOf(side)) { m.getVertexPosition(i, _lapP).applyMatrix4(m.matrixWorld); add(side, 0, 0, lapOf[side].lift, 'skin'); }
+        if (near) {
+          const soft = lapOf[side].down;
+          for (const [m, i, thumb, finger] of handSkinOf(side)) {
+            m.getVertexPosition(i, _lapP).applyMatrix4(m.matrixWorld);
+            add(side, 0, 0, lapOf[side].lift, 'skin', 0, 0, soft ? SKIN_CLEARANCE + (thumb ? LAP_PRESS.thumb : LAP_PRESS.palm) : 0, soft ? (thumb ? 4 : finger) : -1);
+          }
+        }
       }
     }
     if (lapNear && lapCursor === 0) {
@@ -2913,26 +2944,56 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         o.by = '';
         let want = o.down && lapSamples.some((q) => q.side === side && q.top > -Infinity) ? -0.2 : 0;
         for (const q of lapSamples) {
-          if (q.side !== side || q.top === -Infinity) continue;
+          if (q.side !== side || q.top === -Infinity || q.finger >= 0) continue;
           const up = (q.top + q.clear - q.y) / (1 - Math.max(0, q.t));
           if (up > want) { want = up; o.by = q.tag || 'finger'; }
+        }
+        // 指は、手の高さではなく曲げ具合で布に合わせる。曲げた指先で手を支えると、手のひらが 3〜5cm 浮いた。反らせても足りないときだけ、手を上げる
+        for (let f = 0; f < 5; f++) {
+          let gap = Infinity;
+          for (const q of lapSamples) if (q.side === side && q.finger === f && q.top > -Infinity) gap = Math.min(gap, q.y + q.raised - q.top);
+          if (gap === Infinity) continue;
+          const c = lapCurl[side];
+          const off = gap - LAP_FINGER.gap;
+          if (f === 4) {
+            if (c.now[4] > LAP_PRESS.liftMax - 0.05 && -gap > LAP_PRESS.thumb && o.lift - gap - LAP_PRESS.thumb > want) { want = o.lift - gap - LAP_PRESS.thumb; o.by = 'thumb'; }
+            if (off < -0.002 || off > 0.01) c.want[4] = clamp(c.now[4] - clamp(off * 10, -0.25, 0.1), 0, LAP_PRESS.liftMax);
+            continue;
+          }
+          if (off < -0.004 && c.now[f] < LAP_FINGER.min + 0.03 && o.lift - off > want) { want = o.lift - off; o.by = 'finger'; }
+          if (Math.abs(off) > 0.002) c.want[f] = clamp(c.now[f] + clamp(off * 7, -0.25, 0.15), LAP_FINGER.min, LAP_FINGER.max);
         }
         o.recent.push(Math.min(want, 0.20));
         if (o.recent.length > 5) o.recent.shift();
         want = Math.max(...o.recent);
         // 手を動かすと、下にある布の高さも変わる。少しの違いで追いかけると、手がいつまでも落ち着かない
         if (Math.abs(want - o.want) > (want > o.want ? 0.003 : 0.007)) o.want = want;
-        // 腿は膝へ向かって下がるので、手のひらもその傾きに沿わせる。水平のままだと、指の付け根だけが触れて残りが浮く
-        const palm = lapSamples.find((q) => q.side === side && q.tag === 'palm');
-        const tip = lapSamples.find((q) => q.side === side && q.tag === 'tip');
-        if (o.down && palm && tip && palm.top > -Infinity && tip.top > -Infinity) {
-          const slope = clamp((tip.top - palm.top) / 0.09, -0.6, 0.05);
-          if (Math.abs(slope - o.slopeWant) > 0.05) o.slopeWant = slope;
-        } else if (!o.down) o.slopeWant = 0;
+        // 腿は膝へ向かって下がり、左右にも丸い。手のひらを、手の下の布に当てはめた面の傾き（前後 slope・左右 roll）に沿わせる。
+        // 水平のままだと、一点だけが触れて残りが浮く
+        const face = o.down ? clothPlane(side) : null;
+        if (face) {
+          if (Math.abs(face.slope - o.slopeWant) > 0.05) o.slopeWant = face.slope;
+          if (Math.abs(face.roll - o.rollWant) > 0.05) o.rollWant = face.roll;
+        } else if (!o.down) { o.slopeWant = 0; o.rollWant = 0; }
       }
       lapSamples = null;
     }
     return settleLap(targets);
+  }
+  /** 手のひらと指の下の布の高さに、面を当てはめる（最小二乗）。返すのは、指の向き・その横の向きへ 1m 進んだときの高さの差 */
+  function clothPlane(side) {
+    const q = lapSamples.filter((p) => p.side === side && p.top > -Infinity && /^(palm|mid|edge)$/.test(p.tag));
+    if (q.length < 5) return null;
+    const mean = (k) => q.reduce((a, p) => a + p[k], 0) / q.length;
+    const [d, e, h] = [mean('d'), mean('e'), mean('top')];
+    let dd = 0; let ee = 0; let de = 0; let dh = 0; let eh = 0;
+    for (const p of q) {
+      dd += (p.d - d) ** 2; ee += (p.e - e) ** 2; de += (p.d - d) * (p.e - e);
+      dh += (p.d - d) * (p.top - h); eh += (p.e - e) * (p.top - h);
+    }
+    const det = dd * ee - de * de;
+    if (det < 1e-9) return null;
+    return { slope: clamp((dh * ee - eh * de) / det, -LAP_SLOPE_MAX, 0.05), roll: clamp((eh * dd - dh * de) / det, -LAP_ROLL_MAX, LAP_ROLL_MAX) };
   }
   let lapPause = 0;
   /** 測った高さと傾きへ、なめらかに近づける。返すのは、高いほうの手の高さ */
@@ -2944,6 +3005,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const o = lapOf[side];
       o.lift += (o.want - o.lift) * Math.min(1, dt * 6);
       o.slope += (o.slopeWant - o.slope) * Math.min(1, dt * 4);
+      o.roll += (o.rollWant - o.roll) * Math.min(1, dt * 4);
       high = Math.max(high, o.lift);
     }
     return high;
@@ -3016,6 +3078,20 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 布がふくらんでいるほど、手を膝のほうへ出す（腰の近くは布がいちばん高い）
       const out = lapForward();
       for (const p of [left, right]) { p.x += fx * out; p.z += fz * out; }
+      // 手は両腿の間ではなく、それぞれの腿の上に乗せる。足を組むと腿が寄るので、左手は少し外へ離す
+      if (lap > belly && bones.leftLowerLeg && bones.rightLowerLeg) {
+        for (const [side, p, apart] of [['left', left, 0.04 * legCross], ['right', right, 0]]) {
+          bones[`${side}UpperLeg`].getWorldPosition(_a);
+          bones[`${side}LowerLeg`].getWorldPosition(_b);
+          const along = (_b.x - _a.x) * fx + (_b.z - _a.z) * fz;
+          if (along < 0.1) continue;
+          const k = clamp(((p.x - _a.x) * fx + (p.z - _a.z) * fz) / along, 0, 1);
+          const off = (_a.x + (_b.x - _a.x) * k - p.x) * lx + (_a.z + (_b.z - _a.z) * k - p.z) * lz + apart;
+          const move = clamp(off, -0.08, 0.08) * (LAP_OVER_THIGH + (1 - LAP_OVER_THIGH) * legCross);
+          p.x += lx * move;
+          p.z += lz * move;
+        }
+      }
       // 膝の上では、乗り物と同じように平手で置く。曲げた指先は、布の中へ入ってしまう
       sofaLap = lap > belly;
       for (const [side, out2] of [['left', 1], ['right', -1]]) {
@@ -3026,8 +3102,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       left.y += sofaLap ? lapOf.left.lift : up;
       right.y += sofaLap ? lapOf.right.lift : up;
       if (sofaLap) {
-        solveFlat('left', left, lapFingers.left, w, _poleL.normalize());
-        solveFlat('right', right, lapFingers.right, w, _poleR.normalize());
+        solveFlat('left', left, lapFingers.left, w, _poleL.normalize(), lapOf.left.roll);
+        solveFlat('right', right, lapFingers.right, w, _poleR.normalize(), lapOf.right.roll);
         palmCenter(catchPoint);
         return true;
       }
@@ -3126,16 +3202,19 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         const hand = under(`${side}Hand`);
         if (!hand.includes(true)) continue;
         const thumb = under(`${side}ThumbProximal`);
+        const fingers = LAP_FINGER_NAMES.map((n) => under(`${side}${n}Intermediate`));
         const list = [];
         for (let i = 0; i < idx.count; i++) {
           let w = 0;
           let th = 0;
+          const fw = [0, 0, 0, 0];
           for (let k = 0; k < 4; k++) {
             const j = idx.getComponent(i, k);
             if (hand[j]) w += wt.getComponent(i, k);
             if (thumb[j]) th += wt.getComponent(i, k);
+            for (let f = 0; f < 4; f++) if (fingers[f][j]) fw[f] += wt.getComponent(i, k);
           }
-          if (w > 0.6) list.push([m, i, th > 0.5 ? THUMB_PRESS : 0]);
+          if (w > 0.6) list.push([m, i, th > 0.5 ? THUMB_PRESS : 0, fw.findIndex((x) => x > 0.5)]);
         }
         const every = Math.max(1, Math.ceil(list.length / 250));
         for (let i = 0; i < list.length; i += every) handSkin[side].push(list[i]);
@@ -3146,7 +3225,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const lapSkin = {};
   function handSkinOf(side) {
     if (!handSkin) collectHandSkin();
-    lapSkin[side] ??= handSkin[side].filter((_, i) => i % 3 === 0);
+    lapSkin[side] ??= handSkin[side].filter((v, i) => i % 3 === 0 || (v[3] >= 0 && i % 3 === 1));      // 指は細いので、倍の点で測る
     return lapSkin[side];
   }
   /**
@@ -3242,7 +3321,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         const hand = hands[side];
         if (hand.amount <= 0.001) continue;
         if (hand.axis) solveGrip(side, hand.target, hand.axis, hand.amount, hand.pole);
-        else if (onLap(side)) solveFlat(side, hand.target, lapFingers[side], hand.amount, hand.pole);
+        else if (onLap(side)) solveFlat(side, hand.target, lapFingers[side], hand.amount, hand.pole, lapOf[side].roll * (1 - smoothstep(0, 1, benchK[side])));
         else if (hand.flat) solveFlat(side, hand.target, hand.flat, hand.amount, hand.pole);
         else solveArm(side, hand.target, hand.amount, hand.pole);
       }

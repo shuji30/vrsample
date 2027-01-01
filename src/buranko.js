@@ -28,6 +28,9 @@ export const BURANKO = {
   maxAngle: 0.96,      // 55°
   brake: 1.6,
 };
+const GIRL_GRIP = 0.36;
+/** 女の子の座面を、鎖の傾きから戻す割合（後ろへ振れたとき・前へ振れたとき。前は、下がった腿に沿って前の縁を少し下げる） */
+const GIRL_LEVEL = { back: 0.85, front: 1.25 };
 const OMEGA2 = 9.8 / BURANKO.rope;
 
 function createPendulum() {
@@ -96,9 +99,14 @@ export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
   let girlPump = 0;
   let girlBrake = 0;
   let girlSeated = false;
+  let girlLevel = 0;      // 女の子の座面を水平に保つ度合い（座っているあいだ 1 へ）
+  girlSeat.board.userData.mover = true;     // 鎖に対して回すので、部品をまとめない（merge.js）
 
   function pose() {
     for (const s of seats) s.pivot.rotation.x = s.pendulum.angle;
+    // 腿は上げないので（前から中が見えてしまう）、座面のほうを水平に近く保つ。鎖といっしょに傾けると、前の縁が腿を突き抜けた
+    const swingAngle = girlSeat.pendulum.angle;
+    girlSeat.board.rotation.x = -swingAngle * (swingAngle > 0 ? GIRL_LEVEL.back : GIRL_LEVEL.front) * girlLevel;
     group.updateMatrixWorld(true);
   }
   pose();
@@ -126,6 +134,7 @@ export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
       const p = playerSeat.pendulum;
       const g = girlSeat.pendulum;
       const pull = girlSeated && girlPump > 0 ? 2.6 * (p.angle - g.angle) + 0.9 * (p.omega - g.omega) : 0;
+      girlLevel += ((girlSeated ? 1 : 0) - girlLevel) * Math.min(1, dt * 4);
       g.step(dt, girlSeated ? girlPump : 0, girlSeated ? girlBrake : 0.6, pull);
       pose();
     },
@@ -144,11 +153,11 @@ export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
     girlSeat(out = new THREE.Vector3()) { return seatTop(girlSeat, out); },
     girlYaw() { return yaw; },
     /**
-     * 女の子が握る鎖の点（左右）。席の 0.32m 上（胸の下）。以前の 0.52m は肩と同じ高さで
+     * 女の子が握る鎖の点（左右）。席の GIRL_GRIP 上（胸の下）。以前の 0.52m は肩と同じ高さで
      * （肩から 0.10m）、腕を曲げきれずに手が鎖から 11cm 離れていた
      */
     girlChain(side, out = new THREE.Vector3()) {
-      return girlSeat.pivot.localToWorld(out.set(side * 0.21, -BURANKO.rope + 0.32, 0));
+      return girlSeat.pivot.localToWorld(out.set(side * 0.21, -BURANKO.rope + GIRL_GRIP, 0));
     },
     /** 女の子の席の鎖の向き（ワールド、上向き）。握る手の親指の側 */
     girlChainAxis(out = new THREE.Vector3()) {

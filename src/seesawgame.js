@@ -15,6 +15,8 @@ import { gardenPath } from './catchball.js';
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 const WALK = 1.1;
 const GET_IN = 0.7;
+/** 上半身を板の傾きにそわせる割合（下りたら後ろへ、上がったら前へ）。まっすぐのままだと、下りたときに取っ手が体に寄って肘が張る */
+const LEAN = 0.6;
 /** 庭から遊び場へ行くときの中継点 */
 const VIA = new THREE.Vector2(-5.6, -9.6);
 
@@ -25,6 +27,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
   let playerRiding = false;
   let unwanted = 0;
   let timer = 0;
+  let fromYaw = 0;
   let onFinish = null;
   const driver = { get state() { return `seesaw:${state}`; } };
   const seat = new THREE.Vector3();
@@ -89,19 +92,20 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
     return out;
   }
   /**
-   * 両脇のグリップを握る。どちらが左手かは、体の左（yaw から）に近いほう
+   * 両脇のグリップを握る（amount：0 で手を下ろしたまま、1 で握る）。どちらが左手かは、座ったときの体の左に近いほう
+   * （今の向きで決めると、向きを変えながら座る途中で左右が入れ替わり、手が飛ぶ）
    */
-  function holdHandles() {
+  function holdHandles(amount = 1) {
     seesaw.girlHandle(1, left);
     seesaw.girlHandle(-1, right);
-    const lx = Math.cos(body.yaw);
-    const lz = -Math.sin(body.yaw);
+    const lx = Math.cos(seesaw.girlYaw());
+    const lz = -Math.sin(seesaw.girlYaw());
     const leftness = (p) => (p.x - body.position.x) * lx + (p.z - body.position.z) * lz;
     if (leftness(left) < leftness(right)) { const t = left.clone(); left.copy(right); right.copy(t); }
-    // 拳の穴をグリップに通す（親指は前 = 支点のほう）
+    // 拳の穴をグリップに通す（親指は上）。手の向きは前腕にそろえる（hang）
     const axis = seesaw.girlHandleAxis(gripAxis);
-    body.reachHands({ left: { target: left, amount: 1, grip: axis }, right: { target: right, amount: 1, grip: axis } });
-    body.setGrip(1);
+    body.reachHands({ left: { target: left, amount, grip: axis, hang: true }, right: { target: right, amount, grip: axis, hang: true } });
+    body.setGrip(amount);
   }
 
   let wasUp = false;
@@ -118,7 +122,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
         beginWalk();
         break;
       case 'toSeat':
-        if (followPath(dt)) { state = 'getIn'; timer = 0; from.copy(body.position); }
+        if (followPath(dt)) { state = 'getIn'; timer = 0; from.copy(body.position); fromYaw = body.yaw; }
         break;
       case 'getIn': {
         timer += dt;
@@ -126,13 +130,14 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
         const e = k * k * (3 - 2 * k);
         seatPoint(seat);
         body.position.lerpVectors(from, seat, e);
-        body.turnTowards(seesaw.girlYaw(), dt);
-        if (k > 0.5) body.setYaw(seesaw.girlYaw());
+        // 近いほうへ少しずつ向く（途中で 1 コマで向きを変えると、手も 40cm 近く飛んだ）
+        const turn = seesaw.girlYaw() - fromYaw;
+        body.setYaw(fromYaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * e);
         // 板をまたいで脚を開く（膝を閉じると、脚が板に埋まっていた）。スカートは腰に沿わせる
         body.setSeat(e, 'upright', { skirt: true, straddle: true });
         // いちばん下では、足を地面に着ける（地面へめり込ませない）
         body.setFootFloor(0);
-        if (k > 0.4) holdHandles();
+        holdHandles(e);      // 手は少しずつ伸ばす
         if (k >= 1) { state = 'ride'; seesaw.girlSeated = true; voice?.say('seesawReady'); }
         break;
       }
@@ -148,6 +153,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
         body.setAttend(false);
         // ギッコン・バッタン、上がったら喜ぶ
         const s = seesaw.state;
+        body.setTorso({ lean: -s.angle * LEAN });
         if (s.landed === -1) voice?.say('seesawDown', { chance: 0.5 });
         if (s.landed === 1) voice?.say('seesawUp', { chance: 0.5 });
         // プレイヤーの側が下りたまま、けらないでいたら声をかける
@@ -160,13 +166,14 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
       }
       case 'getOut': {
         timer += dt;
+        body.setTorso();
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);
         seesaw.girlSide(side);
         side.y = 0;
         body.position.lerpVectors(from, side, e);
         body.setSeat(1 - e, 'upright', { skirt: true, straddle: true });
-        if (k > 0.5) { body.reachHands(null); body.setGrip(0); }
+        holdHandles(1 - e);
         if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
         break;
       }
@@ -187,6 +194,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
   }
 
   function finish() {
+    body.setTorso();
     body.reachHands(null);
     body.setGrip(0);
     body.setFootFloor(null);

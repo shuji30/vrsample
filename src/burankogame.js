@@ -18,6 +18,13 @@ import { gardenPath } from './catchball.js';
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 const WALK = 1.1;
 const GET_IN = 0.7;
+/**
+ * 上半身の傾き：止まっているとき・鎖の傾きにつく割合（後ろへ振れたとき back、前へ振れたとき front）・
+ * 体がついてくる速さ（applyTorso の 2.4/秒）。front が小さいと、鎖が背中側へ回って手首が折れる
+ */
+const LEAN = { rest: -0.06, back: 0.6, front: 0.95, rate: 2.4 };
+/** 座面から腰の中心までの高さ */
+const HIP_ABOVE = 0.1;
 const VIA = new THREE.Vector2(-5.6, -9.6);
 
 export function createBurankoGame({ character, buranko, voice = null }) {
@@ -88,11 +95,14 @@ export function createBurankoGame({ character, buranko, voice = null }) {
     const yaw = buranko.girlYaw();
     out.x -= Math.sin(yaw) * 0.1;
     out.z -= Math.cos(yaw) * 0.1;
-    out.y = body.seatRootY(out.y);
+    // 腰は座面の真上ではなく、鎖の向きに上がった所にある。まっすぐ上のままだと、前へ振れたときに鎖が体の後ろへ回った
+    const up = buranko.girlChainAxis(gripAxis);
+    out.addScaledVector(up, HIP_ABOVE);
+    out.y = body.seatRootY(out.y - HIP_ABOVE);
     return out;
   }
-  /** 両脇の鎖を握る。どちらが左手かは体の向きから */
-  function holdChains() {
+  /** 両脇の鎖を握る（amount：0 で手を下ろしたまま、1 で握る）。どちらが左手かは体の向きから */
+  function holdChains(amount = 1) {
     buranko.girlChain(1, left);
     buranko.girlChain(-1, right);
     const lx = Math.cos(body.yaw);
@@ -101,8 +111,18 @@ export function createBurankoGame({ character, buranko, voice = null }) {
     if (leftness(left) < leftness(right)) { const t = left.clone(); left.copy(right); right.copy(t); }
     // 拳の穴を鎖に通す（親指は上）
     const axis = buranko.girlChainAxis(gripAxis);
-    body.reachHands({ left: { target: left, amount: 1, grip: axis }, right: { target: right, amount: 1, grip: axis } });
-    body.setGrip(1);
+    body.reachHands({ left: { target: left, amount, grip: axis, hang: true }, right: { target: right, amount, grip: axis, hang: true } });
+    body.setGrip(amount);
+  }
+
+  /**
+   * 上半身を鎖の傾きにそわせる（前へ振れたら後ろへ、後ろへ振れたら前へ）。まっすぐのままだと、前へ振れたときに
+   * 鎖が背中の後ろへ回り、手が後ろへ引かれていた。体は遅れてついてくる（character.js の applyTorso）ので、その分だけ先を渡す
+   */
+  function leanWithChain() {
+    const { angle, omega } = buranko.girl;
+    const ahead = angle + omega / LEAN.rate;
+    body.setTorso({ lean: LEAN.rest + ahead * (ahead > 0 ? LEAN.back : LEAN.front) });
   }
 
   /** プレイヤーに揺れをそろえるように、こぐ力を決める */
@@ -147,7 +167,7 @@ export function createBurankoGame({ character, buranko, voice = null }) {
         if (k > 0.5) body.setYaw(buranko.girlYaw());
         body.setSeat(e, 'upright');
         body.setFootFloor(0);
-        if (k > 0.4) holdChains();
+        holdChains(e);      // 手は少しずつ伸ばす（途中から 1 にすると、1 コマで 50cm 飛んだ）
         if (k >= 1) { state = 'ride'; buranko.girlSeated = true; voice?.say('burankoReady'); }
         break;
       }
@@ -158,6 +178,7 @@ export function createBurankoGame({ character, buranko, voice = null }) {
         body.setYaw(buranko.girlYaw());
         body.setSeat(1, 'upright');
         holdChains();
+        leanWithChain();
         // 隣のプレイヤーを見る
         buranko.eye(gaze.position);
         character.watch(gaze);
@@ -174,8 +195,9 @@ export function createBurankoGame({ character, buranko, voice = null }) {
       }
       case 'getOut': {
         // 揺れが収まってから降りる
-        if (buranko.girl.amplitude > 0.08) { seatPoint(seat); body.position.copy(seat); holdChains(); buranko.girlPump = 0; buranko.girlBrake = 1; from.copy(body.position); break; }
+        if (buranko.girl.amplitude > 0.08) { seatPoint(seat); body.position.copy(seat); holdChains(); leanWithChain(); buranko.girlPump = 0; buranko.girlBrake = 1; from.copy(body.position); break; }
         buranko.girlSeated = false;
+        body.setTorso();
         timer += dt;
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);
@@ -183,7 +205,7 @@ export function createBurankoGame({ character, buranko, voice = null }) {
         side.y = 0;
         body.position.lerpVectors(from, side, e);
         body.setSeat(1 - e, 'upright');
-        if (k > 0.5) { body.reachHands(null); body.setGrip(0); }
+        holdChains(1 - e);
         if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
         break;
       }
@@ -204,6 +226,7 @@ export function createBurankoGame({ character, buranko, voice = null }) {
   }
 
   function finish() {
+    body.setTorso();
     body.reachHands(null);
     body.setGrip(0);
     body.setFootFloor(null);

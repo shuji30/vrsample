@@ -2619,6 +2619,67 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   /**
+   * 体の脇に下がった鎖を握る腕（ブランコ）。solveGrip と同じ拳で、手の向きだけ前腕にそろえる。
+   * solveGrip は「肩から棒への向き」に指を向けるので、鎖が肩の真横に来ると手だけが外を向き、手首が 129 度折れていた。
+   * 指は前を向くところから始めて、解いた前腕の向きへ寄せ（体の前から外へ HANG.out・内へ HANG.in まで）、
+   * 残りは拳を鎖に対して少し傾けて（HANG.tilt まで）逃がす。肘は体の後ろ・下へ引く
+   */
+  const HANG = { out: 0.3, in: 0.7, tilt: 0.6 };
+  const _hgF = new THREE.Vector3();
+  const _hgS = new THREE.Vector3();
+  const _hgL = new THREE.Vector3();
+  const _hgT = new THREE.Vector3();
+  const _hgPole = new THREE.Vector3();
+  const _hgU = new THREE.Quaternion();
+  const _hgLq = new THREE.Quaternion();
+  function solveHang(side, target, axis, amount) {
+    const upper = bones[`${side}UpperArm`];
+    const lower = bones[`${side}LowerArm`];
+    const hand = bones[`${side}Hand`];
+    if (!upper || !lower || !hand) return;
+    const out = side === 'left' ? 1 : -1;
+    const sn = Math.sin(yaw);
+    const c = Math.cos(yaw);
+    // 鎖に直角な面の、前（_hgF）と体の外（_hgS）
+    _hgF.set(sn, 0, c).addScaledVector(axis, -(sn * axis.x + c * axis.z)).normalize();
+    _hgS.crossVectors(axis, _hgF).multiplyScalar(out);
+    // 前へ振れて鎖が後ろへ倒れたときは、肘を外へ逃がす（後ろへ張ったままだと、前腕が鎖と平行になって手首が折れる。
+    // 下げると、肘が胴の中へ入る）
+    const wide = 0.3 + 0.45 * Math.max(0, _hgF.y);
+    _hgPole.set(c * out * wide - sn * 0.8, -0.75, -sn * out * wide - c * 0.8);
+    _gF.copy(_hgF);
+    _hgT.copy(axis);
+    const upperQ = _hgU.copy(upper.quaternion);
+    const lowerQ = _hgLq.copy(lower.quaternion);
+    for (let i = 0; i < 4; i++) {
+      upper.quaternion.copy(upperQ);
+      lower.quaternion.copy(lowerQ);
+      upper.updateMatrixWorld(true);
+      if (side === 'left') _gP.crossVectors(_gF, _hgT); else _gP.crossVectors(_hgT, _gF);
+      _gW.copy(target).addScaledVector(_gF, -GRIP_HOLE.along).addScaledVector(_gP, -GRIP_HOLE.palm);
+      solveTwoBone(side, upper, lower, hand, lower.position.length(), hand.position.length(), _gW, amount, _hgPole);
+      if (i === 3) break;
+      hand.getWorldPosition(_hgL).sub(lower.getWorldPosition(_c)).normalize();
+      const turn = clamp(Math.atan2(_hgL.dot(_hgS), Math.max(0.05, _hgL.dot(_hgF))), -HANG.in, HANG.out);
+      const rise = clamp(Math.asin(clamp(_hgL.dot(axis), -1, 1)), -HANG.tilt, HANG.tilt);
+      _gF.copy(_hgF).multiplyScalar(Math.cos(turn)).addScaledVector(_hgS, Math.sin(turn));
+      // 拳を、指の向きが前腕の上がり下がりにつくように傾ける
+      _hgT.copy(axis).multiplyScalar(Math.cos(rise)).addScaledVector(_gF, -Math.sin(rise));
+      _gF.multiplyScalar(Math.cos(rise)).addScaledVector(axis, Math.sin(rise));
+    }
+    hingeElbow(upper, lower, hand, amount);
+    _gX.copy(_gF).multiplyScalar(out);
+    _gY.copy(_gP).negate();
+    _gM.makeBasis(_gX, _gY, _hgT);
+    _gQ.setFromRotationMatrix(_gM);
+    hand.parent.getWorldQuaternion(_pq);
+    _bq.copy(_pq).invert().multiply(_gQ);
+    hand.quaternion.slerp(_bq, amount);
+    hand.updateMatrixWorld(true);
+    shareTwist(upper, lower, hand, 0);
+  }
+
+  /**
    * 平手で置く：手のひらの中心を target に、指を fingers の向きへ、手のひらを下へ（台に置いたブリッジの手）。
    * 手首は手のひらの中心から指の逆へ 7cm（palmOf と同じ）
    */
@@ -3361,7 +3422,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       for (const side of ['left', 'right']) {
         const hand = hands[side];
         if (hand.amount <= 0.001) continue;
-        if (hand.axis) solveGrip(side, hand.target, hand.axis, hand.amount, hand.pole);
+        if (hand.axis && hand.hang) solveHang(side, hand.target, hand.axis, hand.amount);
+        else if (hand.axis) solveGrip(side, hand.target, hand.axis, hand.amount, hand.pole);
         else if (onLap(side)) solveFlat(side, hand.target, lapFingers[side], hand.amount, hand.pole, lapOf[side].roll * (1 - smoothstep(0, 1, benchK[side])));
         else if (hand.flat) solveFlat(side, hand.target, hand.flat, hand.amount, hand.pole);
         else solveArm(side, hand.target, hand.amount, hand.pole);
@@ -3594,7 +3656,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if (!spec) {
         // 抜けた瞬間は、いま手のある所（両手のあいだ）から両手の IK を続ける。
         // 投げる前の古い目標と効き具合が戻ってくると、腕が一瞬でどこかへ飛ぶ
-        if (hands.active) { armTarget.copy(catchPoint); armAmount = 1; armWant = 1; armFollow = false; }
+        // （両手とももう離しきっているときは、続けるものがない）
+        if (hands.active) { armTarget.copy(catchPoint); armAmount = armWant = hands.left.amount + hands.right.amount > 0.001 ? 1 : 0; armFollow = false; }
         hands.active = false;
         return;
       }
@@ -3604,6 +3667,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         hands[side].amount = src ? clamp01(src.amount ?? 1) : 0;
         if (src?.target) hands[side].target.copy(src.target);
         hands[side].pole = src?.pole ?? null;
+        hands[side].hang = Boolean(src?.hang);
         // 膝の上に置く手：スカートがふくらんでいれば、target より上へ（布の上へ）出す。flat も渡すと、その向きに指を伸ばす。
         // ahead は、布がふくらんだぶん膝のほうへ出す割合（flat を渡したときは、省くと 0）
         hands[side].lap = Boolean(src?.lap);

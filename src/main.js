@@ -534,7 +534,7 @@ const talkEye = new THREE.Vector3();
       // （カブリオレも同じ作りのミラー）
       for (const car of [world.gt3, world.f40]) {
         if (!car?.renderMirror || !MIRROR_ON) continue;
-        if (kartDrive.driving && kartDrive.vehicle === car && (renderer.xr.isPresenting || kartDrive.view === 'first')) car.renderMirror(renderer, scene);
+        if (kartDrive.driving && kartDrive.vehicle === car && (renderer.xr.isPresenting || kartDrive.view === 'first')) car.renderMirror(renderer, scene, [world.voice?.bubble]);
         else car.hideMirror();
       }
       renderer.render(scene, camera);

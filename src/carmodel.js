@@ -28,8 +28,10 @@ export const CAR_MODELS = {
     tail: (name) => name === 'CabTail',
     /** ルームミラー。glass は、この車の鏡の面の材質。その面の形をそのまま使って映す（見つからないときは x・y・z に四角い板） */
     mirror: { x: 0, y: 1.17, z: 0.09, w: 0.22, h: 0.05, glass: 'Mirror' },
-    /** メーター（gt3.js が描く速さ・ギア）。この車のメーターの真ん中に、運転席の目のほうへ向けて */
-    dash: { at: [0.38, 0.902, 0.37], w: 0.15, h: 0.075 },
+    /** ドアミラー（左のもの。右は x の符号が逆） */
+    door: { x: 1.005, y: 0.965, z: 0.46, glass: 'Mirror' },
+    /** メーター（gt3.js が描く速さ・ギア）。この車のメーターの真ん中に、運転席の目のほうへ向けて（奥へ下げると、上の端の回転の帯がひさしに隠れる） */
+    dash: { at: [0.38, 0.906, 0.345], w: 0.15, h: 0.075 },
     /**
      * GPS（コースの地図）とラップタイマー。コードの模型ではダッシュボードの上だったが、上に載せると前の道を隠すので、
      * ダッシュボードの正面（真ん中のあたり）に
@@ -43,6 +45,7 @@ export const CAR_MODELS = {
     head: (name) => name === 'CabHead',
     tail: (name) => name === 'CabTail',
     mirror: { x: 0, y: 1.2, z: 0.17, w: 0.22, h: 0.05, glass: 'Mirror' },
+    door: { x: 0.955, y: 0.965, z: 0.4, glass: 'Mirror' },
     /** ハンドルの奥のメーターの面に重ねる（GLB の側は黒い板だけ） */
     dash: { at: [0.38, 0.895, 0.372], w: 0.25, h: 0.0833 },
     /** フロントガラスに映す表示（速さ・ギア・回転）。メーターの庇（z 0.4・高さ 0.96）のすぐ上に見える所 */
@@ -51,10 +54,10 @@ export const CAR_MODELS = {
 };
 
 /**
- * ルームミラーの鏡の面だけを取り出す（車のローカル）。映像が鏡の形にぴったり重なり、枠からはみ出さない。
+ * 鏡の面だけを取り出す（車のローカル。far は、at からの探す範囲）。映像が鏡の形にぴったり重なり、枠からはみ出さない。
  * @returns {{ geometry: THREE.BufferGeometry, center: THREE.Vector3, aspect: number } | null}
  */
-function mirrorGlass(body, at, eyeAt) {
+function mirrorGlass(body, at, eyeAt, far = [0.17, 0.06, 0.12]) {
   const near = new THREE.Vector3(at.x, at.y, at.z);
   const tris = [];
   const total = new THREE.Vector3();
@@ -65,7 +68,7 @@ function mirrorGlass(body, at, eyeAt) {
     const count = index ? index.count : position.count;
     for (let i = 0; i < count; i += 3) {
       const p = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(o.matrixWorld));
-      if (!p.every((q) => Math.abs(q.x - near.x) < 0.17 && Math.abs(q.y - near.y) < 0.06 && Math.abs(q.z - near.z) < 0.12)) continue;
+      if (!p.every((q) => Math.abs(q.x - near.x) < far[0] && Math.abs(q.y - near.y) < far[1] && Math.abs(q.z - near.z) < far[2])) continue;
       const n = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0]));   // 長さは広さの 2 倍
       if (n.lengthSq() < 1e-14 || n.dot(eyeAt.clone().sub(p[0])) <= 0) continue;
       total.add(n);
@@ -163,6 +166,7 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
   // 車体（揺れる body の下へ）
   body.position.z += spec.shiftZ;
   if (spec.mirror.glass) model.mirrorGlass = mirrorGlass(body, spec.mirror, eyeAt);
+  if (spec.door) model.doorGlass = [1, -1].map((side) => mirrorGlass(body, { ...spec.door, x: spec.door.x * side }, eyeAt, [0.13, 0.08, 0.13]));
   model.body.add(body);
 
   // 車輪：車輪の中心へ動かし、回るのは spin、前の車輪の切れ角は hold
@@ -208,6 +212,7 @@ export async function attachCarModel(model, style, { eyeAt, shell, color = null 
     faceEye(hud, new THREE.Vector3(...spec.hud.at).setZ(spec.hud.at[2] + spec.shiftZ));
     model.body.add(hud);
     model.hud = hud;
+    dash.visible = false;      // 同じ表示が上下に 2 つ並ぶので、奥のメーターには出さない
   }
   if (spec.units) {
     faceEye(model.gps, new THREE.Vector3(...spec.units.gps));

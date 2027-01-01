@@ -17,7 +17,8 @@ import { COASTER } from './coaster.js';
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 const WALK = 1.25;
 const GET_IN = 1.1;
-const SEAT_TOP = 0.05;   // 台（座面）の上
+const SEAT_TOP = 0.03;   // 台（座面）の上
+const STEP_UP = 0.22;    // 乗り降りのとき、体を持ち上げる高さ
 // 家の東のビリヤードの部屋（x 8.84 まで・z -2.54〜3.44）の東を回る
 const VIA = [new THREE.Vector2(6.8, -3.4), new THREE.Vector2(9.7, -3.4), new THREE.Vector2(9.7, 4.3), new THREE.Vector2(8.6, 7.6)];
 
@@ -39,6 +40,7 @@ export function createCoasterGame({ character, coaster, voice = null, scene, pla
   const board = new THREE.Vector3();
   const left = new THREE.Vector3();
   const right = new THREE.Vector3();
+  const pivotQ = new THREE.Quaternion();
   const gaze = new THREE.Object3D();
   gaze.userData = { held: false, velocity: new THREE.Vector3() };
   const tmp = new THREE.Vector3();
@@ -115,7 +117,15 @@ export function createCoasterGame({ character, coaster, voice = null, scene, pla
     body.setSeat(1, 'upright', { skirt: true });
     body.setFootFloor(null);
     coaster.barPoints(left, right);
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    // バーに上から手をかけて、両手の親指を内側に握る。肘は体の脇で下へ（車両がどちらを向いていても）
+    const q = coaster.girlPivot.getWorldQuaternion(pivotQ);
+    const hold = (target, sign) => ({
+      target, amount: 1, thick: 0.03,
+      grip: new THREE.Vector3(-sign, 0, 0).applyQuaternion(q),
+      along: new THREE.Vector3(0, 0.1, 1).normalize().applyQuaternion(q),
+      pole: new THREE.Vector3(sign * 0.45, -1, -0.35).applyQuaternion(q),
+    });
+    body.reachHands({ left: hold(left, 1), right: hold(right, -1) });
     body.setGrip(1);
   }
 
@@ -161,6 +171,7 @@ export function createCoasterGame({ character, coaster, voice = null, scene, pla
         coaster.girlPivot.getWorldPosition(seat);
         seat.y += body.seatRootY(SEAT_TOP);
         body.position.lerpVectors(from, seat, e);
+        body.position.y += STEP_UP * Math.sin(Math.PI * k);   // 段を上がって、へりをまたぐ
         body.turnTowards(coaster.state.yaw, dt * 2);
         if (k > 0.5) body.setYaw(coaster.state.yaw);
         body.setSeat(e, 'upright', { skirt: true });
@@ -206,6 +217,7 @@ export function createCoasterGame({ character, coaster, voice = null, scene, pla
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);
         body.position.lerpVectors(from, board.setY(0), e);
+        body.position.y += STEP_UP * Math.sin(Math.PI * k);
         body.setSeat(1 - e, 'upright', { skirt: true });
         if (k > 0.3) { body.reachHands(null); body.setGrip(0); }
         if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
@@ -221,7 +233,7 @@ export function createCoasterGame({ character, coaster, voice = null, scene, pla
     if (state === 'off') return;
     detach();
     coaster.girlBoard(board);
-    body.position.set(board.x - 1.4, 0, board.z - 0.4);
+    body.position.set(board.x, 0, board.z - 0.3);
     body.setYaw(Math.PI / 2);
     body.setSeat(0, 'upright');
     finish();

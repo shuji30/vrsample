@@ -153,11 +153,10 @@ export function createBuranko(tex, { x = -13.2, z = -9.0, yaw = 0 } = {}) {
     girlSeat(out = new THREE.Vector3()) { return seatTop(girlSeat, out); },
     girlYaw() { return yaw; },
     /**
-     * 女の子が握る鎖の点（左右）。席の GIRL_GRIP 上（胸の下）。以前の 0.52m は肩と同じ高さで
-     * （肩から 0.10m）、腕を曲げきれずに手が鎖から 11cm 離れていた
+     * 女の子が握る鎖の点（左右）。up：席からの高さ（省くと GIRL_GRIP）
      */
-    girlChain(side, out = new THREE.Vector3()) {
-      return girlSeat.pivot.localToWorld(out.set(side * 0.21, -BURANKO.rope + GIRL_GRIP, 0));
+    girlChain(side, out = new THREE.Vector3(), up = GIRL_GRIP) {
+      return girlSeat.pivot.localToWorld(out.set(side * 0.21, -BURANKO.rope + up, 0));
     },
     /** 女の子の席の鎖の向き（ワールド、上向き）。握る手の親指の側 */
     girlChainAxis(out = new THREE.Vector3()) {

@@ -29,8 +29,9 @@ export const SEESAW = {
   kick: 1.35,          // けったときの角速度（rad/s）
   damping: 0.8,
 };
-/** 取っ手（席の中心から支点の側へ forward、板の中心から横へ side、板の上面から height） */
-const HANDLE = { forward: 0.1, side: 0.2, height: 0.42, grip: 0.14 };
+/** 取っ手（席の中心から支点の側へ forward、板の中心から横へ side、板の上面から height。tilt：棒を支点の側へ傾ける角度）。
+ * まっすぐ立てると、女の子の側が下がったとき棒が体のほうへ倒れ、肘が後ろへ突き出して手首が 70 度折れていた */
+const HANDLE = { forward: 0.1, side: 0.2, height: 0.42, grip: 0.14, tilt: 0.3 };
 const MAX_ANGLE = Math.asin((SEESAW.pivotHeight - SEESAW.endClearance - 0.05) / SEESAW.halfLength);
 
 export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color = 0xe8573a } = {}) {
@@ -78,14 +79,17 @@ export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color
     const handle = new THREE.Group();
     handle.position.set(end * (SEESAW.seatAt - HANDLE.forward), 0.08, 0);
     (end > 0 ? body : beam).add(handle);
+    const rods = new THREE.Group();      // 傾けた棒とグリップ
+    rods.rotation.z = end * HANDLE.tilt;
+    handle.add(rods);
     for (const zs of [-1, 1]) {
       const z = zs * HANDLE.side;
       const bracket = add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, HANDLE.side - 0.09), metal), handle);
       bracket.position.set(0, -0.03, zs * (0.11 + (HANDLE.side - 0.11) / 2));
-      const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, HANDLE.height + 0.03, 8), metal), handle);
+      const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, HANDLE.height + 0.03, 8), metal), rods);
       post.position.set(0, (HANDLE.height - 0.03) / 2, z);
       // グリップ（ゴム）は棒の上の端にかぶせる。前向きに寝かせると、前へ出した前腕と直角になり、握る手首が 114 度折れていた
-      const grip = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.021, HANDLE.grip, 4, 12), gripMat), handle);
+      const grip = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.021, HANDLE.grip, 4, 12), gripMat), rods);
       grip.position.set(0, HANDLE.height - HANDLE.grip / 2, z);
     }
     handles.push(handle);
@@ -161,12 +165,13 @@ export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color
     /** 女の子の取っ手の握る所（side = 1 / -1 で、板の両脇のどちらか。グリップの真ん中） */
     girlHandle(side, out = new THREE.Vector3()) {
       handles[1].updateMatrixWorld(true);
-      return handles[1].localToWorld(out.set(0, HANDLE.height - HANDLE.grip / 2, side * HANDLE.side));
+      const up = HANDLE.height - HANDLE.grip / 2;
+      return handles[1].localToWorld(out.set(up * Math.sin(HANDLE.tilt), up * Math.cos(HANDLE.tilt), side * HANDLE.side));
     },
     /** 女の子の取っ手（グリップ）の向き（ワールド、上向き）。握る手の親指の側 */
     girlHandleAxis(out = new THREE.Vector3()) {
       beam.updateMatrixWorld(true);
-      return out.set(0, 1, 0).transformDirection(beam.matrixWorld);
+      return out.set(Math.sin(HANDLE.tilt), Math.cos(HANDLE.tilt), 0).transformDirection(beam.matrixWorld);
     },
     /** 女の子がまたぐ板（スカートを乗せる。clothboard.js）：ワールド行列（+X が女の子の前）と、上面の高さ・幅の半分・布を上げ始める位置（席の前の縁の手前） */
     board: { matrix: beam.matrixWorld, top: 0.08, half: 0.11, from: -SEESAW.seatAt + 0.04 },

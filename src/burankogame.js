@@ -22,9 +22,13 @@ const GET_IN = 0.7;
  * 上半身の傾き：止まっているとき・鎖の傾きにつく割合（後ろへ振れたとき back、前へ振れたとき front）・
  * 体がついてくる速さ（applyTorso の 2.4/秒）。front が小さいと、鎖が背中側へ回って手首が折れる
  */
-const LEAN = { rest: -0.06, back: 0.6, front: 0.95, rate: 2.4 };
+const LEAN = { rest: -0.17, back: 0.6, front: 0.95, rate: 2.4 };
 /** 座面から腰の中心までの高さ */
 const HIP_ABOVE = 0.1;
+/** 鎖より後ろに座る量（m）。鎖が肩に近すぎると、ひじを曲げきれず、手首が折れる */
+const SIT_BACK = 0.16;
+/** 鎖の持ち方。up：肩からの高さ、in・ahead：指の付け根の向き（体の内側・前）、lean：鎖を手のひらに斜めに通す量、elbow・back：ひじを外・後ろへ出す割合 */
+export const HOLD = { up: -0.1, in: -0.17, ahead: 0.98, lean: 0, elbow: 0.28, back: 0.72 };
 const VIA = new THREE.Vector2(-5.6, -9.6);
 
 export function createBurankoGame({ character, buranko, voice = null }) {
@@ -42,6 +46,8 @@ export function createBurankoGame({ character, buranko, voice = null }) {
   const left = new THREE.Vector3();
   const right = new THREE.Vector3();
   const gripAxis = new THREE.Vector3();
+  const aim = { la: new THREE.Vector3(), le: new THREE.Vector3(), ra: new THREE.Vector3(), re: new THREE.Vector3() };
+  let gripUp = null;
   const gaze = new THREE.Object3D();
   gaze.userData = { held: false, velocity: new THREE.Vector3() };
 
@@ -93,25 +99,35 @@ export function createBurankoGame({ character, buranko, voice = null }) {
   function seatPoint(out) {
     buranko.girlSeat(out);
     const yaw = buranko.girlYaw();
-    out.x -= Math.sin(yaw) * 0.1;
-    out.z -= Math.cos(yaw) * 0.1;
+    out.x -= Math.sin(yaw) * SIT_BACK;
+    out.z -= Math.cos(yaw) * SIT_BACK;
     // 腰は座面の真上ではなく、鎖の向きに上がった所にある。まっすぐ上のままだと、前へ振れたときに鎖が体の後ろへ回った
     const up = buranko.girlChainAxis(gripAxis);
     out.addScaledVector(up, HIP_ABOVE);
     out.y = body.seatRootY(out.y - HIP_ABOVE);
     return out;
   }
-  /** 両脇の鎖を握る（amount：0 で手を下ろしたまま、1 で握る）。どちらが左手かは体の向きから */
+  /**
+   * 両脇の鎖を握る（amount：0 で手を下ろしたまま、1 で握る）。どちらが左手かは体の向きから。
+   * ひじは体の横・腰の上に下ろし、手首がまっすぐになる胸の高さで握る。握る高さ（gripUp）は肩の高さから決め、こいでいるあいだは動かさない
+   */
+  const turn = (out, x, y, z) => out.set(Math.cos(body.yaw) * x + Math.sin(body.yaw) * z, y, -Math.sin(body.yaw) * x + Math.cos(body.yaw) * z);
   function holdChains(amount = 1) {
-    buranko.girlChain(1, left);
-    buranko.girlChain(-1, right);
+    const level = buranko.girlChain(1, left, 0);
+    const up = body.shoulder('left', right).sub(level).dot(buranko.girlChainAxis(gripAxis)) + HOLD.up;
+    gripUp = gripUp === null || amount < 1 ? up : gripUp + (up - gripUp) * 0.005;
+    buranko.girlChain(1, left, gripUp);
+    buranko.girlChain(-1, right, gripUp);
     const lx = Math.cos(body.yaw);
     const lz = -Math.sin(body.yaw);
     const leftness = (p) => (p.x - body.position.x) * lx + (p.z - body.position.z) * lz;
     if (leftness(left) < leftness(right)) { const t = left.clone(); left.copy(right); right.copy(t); }
     // 拳の穴を鎖に通す（親指は上）
     const axis = buranko.girlChainAxis(gripAxis);
-    body.reachHands({ left: { target: left, amount, grip: axis, hang: true }, right: { target: right, amount, grip: axis, hang: true } });
+    body.reachHands({
+      left: { target: left, amount, grip: axis, thick: 0.0125, lean: HOLD.lean, along: turn(aim.la, -HOLD.in, 0, HOLD.ahead), pole: turn(aim.le, HOLD.elbow, -1, -HOLD.back) },
+      right: { target: right, amount, grip: axis, thick: 0.0125, lean: HOLD.lean, along: turn(aim.ra, HOLD.in, 0, HOLD.ahead), pole: turn(aim.re, -HOLD.elbow, -1, -HOLD.back) },
+     });
     body.setGrip(amount);
   }
 

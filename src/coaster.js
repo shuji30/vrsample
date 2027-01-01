@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { hillHeight } from './hill.js';
 import { audioContext, bus } from './mixer.js';
+import { dressCraft, instances } from './craftmodel.js';
 
 /**
  * ジェットコースター。家の南の芝生に駅があり、コースは丘の南の斜面へ張り出す。
@@ -23,8 +24,8 @@ import { audioContext, bus } from './mixer.js';
 export const COASTER = {
   /** 駅（線路は東向き。ホームは北側） */
   station: { x: 11, z: 11, y: 0.55 },
-  cars: 3,
-  carGap: 2.7,
+  cars: 5,
+  carGap: 1.95,
   lift: 3.2,
 };
 const G = 9.8;
@@ -178,57 +179,186 @@ function buildPath() {
   return { P, T, U, Q, L, total: n * STEP, n, zones };
 }
 
+/** 断面 loop（[横, 上] の点）を、線路の from〜to（表の番号）に沿って押し出す。dark(j) は点ごとの明るさ（頂点の色） */
+function sweep(path, loop, { from = 0, to = path.n, tint = null } = {}) {
+  const closed = to - from >= path.n;
+  const rows = to - from + 1;
+  const m = loop.length;
+  const pos = new Float32Array(rows * m * 3);
+  const nor = new Float32Array(rows * m * 3);
+  const col = tint ? new Float32Array(rows * m * 3) : null;
+  const normals = loop.map((_, j) => {
+    const a = loop[(j + m - 1) % m];
+    const b = loop[(j + 1) % m];
+    return new THREE.Vector3(b[1] - a[1], a[0] - b[0], 0).normalize();   // 左回りの輪郭の外向き
+  });
+  const v = new THREE.Vector3();
+  for (let r = 0; r < rows; r++) {
+    const i = (from + r + path.n) % path.n;
+    for (let j = 0; j < m; j++) {
+      const k = (r * m + j) * 3;
+      v.set(loop[j][0], loop[j][1], 0).applyQuaternion(path.Q[i]).add(path.P[i]).toArray(pos, k);
+      v.copy(normals[j]).applyQuaternion(path.Q[i]).toArray(nor, k);
+      if (col) tint(j).toArray(col, k);
+    }
+  }
+  const index = [];
+  for (let r = 0; r < rows - 1; r++) {
+    for (let j = 0; j < m; j++) {
+      const a = r * m + j;
+      const b = r * m + (j + 1) % m;
+      index.push(a, b, a + m, b, b + m, a + m);
+    }
+  }
+  if (!closed) {
+    for (let j = 1; j < m - 1; j++) { const e = (rows - 1) * m; index.push(0, j + 1, j, e, e + j, e + j + 1); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(index);
+  return g;
+}
+const ring = (x, y, r, n) => Array.from({ length: n }, (_, k) => [x + r * Math.cos((k / n) * Math.PI * 2), y + r * Math.sin((k / n) * Math.PI * 2)]);
+const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+/**
+ * 線路。太い背骨の管から、V 字の腕で 2 本のレールを支える形。背骨の継ぎ目の輪、地面まで届く支柱（高い所は A 字に組んで筋かい）と
+ * コンクリートの基礎、リフトのチェーンと点検通路、駅の手前のブレーキの板、駅を出る所の送り出しのタイヤ。
+ * 形は少しの材質の InstancedMesh にまとめて、描画を 10 回ほどにおさえる。
+ */
 function makeTrack(path) {
   const group = new THREE.Group();
-  const railMat = new THREE.MeshStandardMaterial({ color: 0xd8342c, roughness: 0.4, metalness: 0.5 });
-  const spineMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.5, metalness: 0.3 });
-  const postMat = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.6, metalness: 0.2 });
-  const { P, U, Q, n } = path;
-  const x = new THREE.Vector3();
-  const offsetCurve = (dx, dy) => {
-    const pts = [];
-    for (let i = 0; i < n; i += 2) {
-      x.set(1, 0, 0).applyQuaternion(Q[i]);
-      pts.push(P[i].clone().addScaledVector(x, dx).addScaledVector(U[i], dy));
-    }
-    return new THREE.CatmullRomCurve3(pts, true);
+  const { P, T, U, Q, L, n, zones } = path;
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.38, metalness: 0.35 });
+  const spineMat = new THREE.MeshStandardMaterial({ color: 0xc23a2c, roughness: 0.45, metalness: 0.25 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.5, metalness: 0.2 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8f959b, roughness: 0.45, metalness: 0.6 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x3a3e44, roughness: 0.65, metalness: 0.4 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xa9a59b, roughness: 0.95 });
+  const still = (o) => { o.castShadow = true; o.receiveShadow = true; o.raycast = () => {}; group.add(o); return o; };
+  const at = (s) => Math.round(s / STEP);
+  const turn = (i) => Q[(i + n) % n];
+  const local = (i, x, y, z = 0) => new THREE.Vector3(x, y, z).applyQuaternion(Q[(i + n) % n]).add(P[(i + n) % n]);
+
+  // レール（上の面は、車輪でみがかれて光る）と背骨
+  const paint = new THREE.Color(0xd24432);
+  const worn = new THREE.Color(0xc9ccd0);
+  for (const dx of [-0.42, 0.42]) still(new THREE.Mesh(sweep(path, ring(dx, -0.04, 0.055, 12), { tint: (j) => (j === 3 ? worn : paint) }), railMat));
+  still(new THREE.Mesh(sweep(path, ring(0, -0.46, 0.17, 16)), spineMat));
+
+  // 棒・箱・輪をためて、最後に材質ごとに並べる
+  const stacks = new Map();
+  const put = (kind, material, matrix) => {
+    const key = `${kind}:${material.uuid}`;
+    if (!stacks.has(key)) stacks.set(key, { kind, material, list: [] });
+    stacks.get(key).list.push(matrix);
   };
-  const seg = Math.floor(n / 2);
-  for (const dx of [-0.42, 0.42]) {
-    const rail = new THREE.Mesh(new THREE.TubeGeometry(offsetCurve(dx, -0.04), seg, 0.055, 6, true), railMat);
-    rail.castShadow = true;
-    group.add(rail);
+  const Y = new THREE.Vector3(0, 1, 0);
+  const bar = (a, b, r, material) => {
+    const d = b.clone().sub(a);
+    const len = d.length();
+    put('bar', material, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.divideScalar(len)), new THREE.Vector3(r, len, r)));
+  };
+  const block = (p, q, sx, sy, sz, material) => put('block', material, new THREE.Matrix4().compose(p, q, new THREE.Vector3(sx, sy, sz)));
+
+  // V 字の腕（1m ごと）と、背骨の継ぎ目の輪（9m ごと）
+  for (let i = 0; i < n; i += 2) {
+    for (const s of [-1, 1]) bar(local(i, s * 0.385, -0.055), local(i, s * 0.10, -0.37), 0.032, spineMat);
+    if (i % 6 === 0) bar(local(i, -0.37, -0.05), local(i, 0.37, -0.05), 0.024, spineMat);
   }
-  const spine = new THREE.Mesh(new THREE.TubeGeometry(offsetCurve(0, -0.42), seg, 0.14, 8, true), spineMat);
-  spine.castShadow = true;
-  group.add(spine);
-  // まくら木（1.5m ごと）
-  const ties = [];
-  for (let i = 0; i < n; i += 3) ties.push(i);
-  const tieMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.95, 0.07, 0.1), spineMat, ties.length);
-  const m = new THREE.Matrix4();
-  const one = new THREE.Vector3(1, 1, 1);
-  ties.forEach((i, k) => {
-    const p = P[i].clone().addScaledVector(U[i], -0.14);
-    tieMesh.setMatrixAt(k, m.compose(p, Q[i], one));
-  });
-  group.add(tieMesh);
-  // 支柱（6m ごと。上を向いているところだけ、地面まで）
-  const posts = [];
-  for (let i = 0; i < n; i += 12) {
-    if (U[i].y < 0.6 || path.L[i]) continue;
-    const top = P[i].clone().addScaledVector(U[i], -0.5);
-    const g = hillHeight(top.x, top.z);
-    const h = top.y - g;
-    if (h < 0.4) continue;
-    posts.push({ x: top.x, z: top.z, y: g + h / 2, h });
+  for (let i = 9; i < n; i += 18) {
+    bar(local(i, 0, -0.46, -0.035), local(i, 0, -0.46, 0.035), 0.235, spineMat);
+    for (let k = 0; k < 8; k++) {
+      const a = ((k + 0.5) / 8) * Math.PI * 2;
+      bar(local(i, 0.205 * Math.cos(a), -0.46 + 0.205 * Math.sin(a), -0.055), local(i, 0.205 * Math.cos(a), -0.46 + 0.205 * Math.sin(a), 0.055), 0.014, steelMat);
+    }
   }
-  // 宙返りは下の 2 か所から
-  const postMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 1, 8), postMat, posts.length);
-  const q0 = new THREE.Quaternion();
-  posts.forEach((p, k) => postMesh.setMatrixAt(k, m.compose(new THREE.Vector3(p.x, p.y, p.z), q0, new THREE.Vector3(1, p.h, 1))));
-  postMesh.castShadow = true;
-  group.add(postMesh);
+
+  // 支柱。上を向いている所だけ。ほかの線路に当たる所には立てない
+  const clear = (a, b, skip) => {
+    const ab = b.clone().sub(a);
+    const q = new THREE.Vector3();
+    for (let i = 0; i < n; i += 2) {
+      const gap = Math.abs(i - skip);
+      if (Math.min(gap, n - gap) < 12) continue;
+      const t = THREE.MathUtils.clamp(q.copy(P[i]).sub(a).dot(ab) / ab.lengthSq(), 0, 1);
+      if (q.copy(a).addScaledVector(ab, t).distanceTo(P[i]) < 1.7) return false;
+    }
+    return true;
+  };
+  const foot = (p, material = stoneMat) => {
+    const g = hillHeight(p.x, p.z);
+    const flat = new THREE.Quaternion();
+    block(new THREE.Vector3(p.x, g - 0.10, p.z), flat, 0.95, 0.56, 0.95, material);
+    block(new THREE.Vector3(p.x, g + 0.195, p.z), flat, 0.52, 0.03, 0.52, steelMat);
+    for (const [x, z] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) bar(new THREE.Vector3(p.x + x * 0.2, g + 0.2, p.z + z * 0.2), new THREE.Vector3(p.x + x * 0.2, g + 0.27, p.z + z * 0.2), 0.02, steelMat);
+    return g;
+  };
+  const nearStation = (p) => Math.abs(p.z - COASTER.station.z) < 1.6 && p.x > -1 && p.x < 17;
+  for (let i = 0; i < n; i += 15) {
+    if (U[i].y < 0.6 || L[i]) continue;
+    const top = local(i, 0, -0.62);
+    const h = top.y - hillHeight(top.x, top.z);
+    if (h < 0.35) continue;
+    const side = new THREE.Vector3(T[i].z, 0, -T[i].x).normalize();
+    const spread = h < 3.2 ? 0 : Math.min(3.1, 0.35 + h * 0.13);
+    const legs = (spread ? [-1, 1] : [0]).map((s) => { const p = top.clone().addScaledVector(side, s * spread); p.y = hillHeight(p.x, p.z) + 0.1; return p; });
+    if (!legs.every((p) => clear(top, p, i))) continue;
+    const r = h > 12 ? 0.17 : h > 3.2 ? 0.135 : 0.15;
+    for (const p of legs) { bar(p, top, r, postMat); if (!nearStation(p)) foot(p); }
+    // 背骨を受ける所
+    bar(local(i, 0, -0.60, -0.20), local(i, 0, -0.60, 0.20), 0.13, postMat);
+    bar(top.clone().addScaledVector(Y, -0.34), top.clone().addScaledVector(Y, -0.28), r * 1.5, postMat);
+    if (!spread) continue;
+    // 横のつなぎと筋かい
+    const bays = Math.max(1, Math.round(h / 5.5));
+    const on = (leg, f) => top.clone().lerp(legs[leg], f);
+    for (let k = 1; k <= bays; k++) {
+      const f = (k - 0.15) / bays;
+      if (k < bays || bays === 1) bar(on(0, f), on(1, f), 0.065, postMat);
+      if (k > 1) { const g = Math.max(0.12, (k - 1.15) / bays); const e = Math.min(f, 0.93); bar(on(0, g), on(1, e), 0.045, postMat); bar(on(1, g), on(0, e), 0.045, postMat); }
+    }
+  }
+
+  // リフト：チェーンの溝・チェーン・点検通路（左）・手すり
+  const a = at(zones.liftFrom) - 2;
+  const b = at(zones.liftTo) + 3;
+  still(new THREE.Mesh(sweep(path, rect(-0.10, -0.16, 0.10, -0.10), { from: a, to: b }), steelMat));
+  for (const s of [-1, 1]) still(new THREE.Mesh(sweep(path, rect(s * 0.085 - 0.012, -0.11, s * 0.085 + 0.012, -0.045), { from: a, to: b }), steelMat));
+  for (let i = a; i < b; i++) {
+    for (const z of [0, 0.125, 0.25, 0.375]) block(local(i, 0, -0.085, z), turn(i), z % 0.25 ? 0.050 : 0.030, 0.022, 0.135, darkMat);
+  }
+  const deckAt = (i, x, up = 0) => local(i, x, -0.30).addScaledVector(Y, up);
+  for (const x of [0.86, 1.50]) still(new THREE.Mesh(sweep(path, rect(x - 0.02, -0.42, x + 0.02, -0.26), { from: a + 2, to: b }), steelMat));
+  for (let i = a + 2; i <= b; i++) {
+    const yaw = new THREE.Quaternion().setFromAxisAngle(Y, Math.atan2(T[i].x, T[i].z));
+    for (const z of [0, 0.25]) block(local(i, 1.18, -0.30, z), yaw, 0.62, 0.028, 0.24, darkMat);
+    if ((i - a) % 4 === 2) {
+      bar(deckAt(i, 1.50), deckAt(i, 1.50, 1.02), 0.019, steelMat);
+      bar(local(i, 0.10, -0.50), local(i, 1.50, -0.40), 0.035, postMat);
+    }
+  }
+  for (let i = a + 2; i < b; i += 2) for (const [up, r] of [[1.02, 0.021], [0.55, 0.013]]) bar(deckAt(i, 1.50, up), deckAt(Math.min(i + 2, b), 1.50, up), r, steelMat);
+
+  // 駅の手前のブレーキ（車両の下の板をはさむ）と、駅を出る所の送り出しのタイヤ
+  for (let i = at(zones.stop - 15); i < at(zones.stop) + 2; i += 3) {
+    for (const s of [-1, 1]) block(local(i, s * 0.06, -0.06), turn(i), 0.022, 0.11, 1.05, steelMat);
+    block(local(i, 0, -0.15), turn(i), 0.30, 0.07, 0.34, darkMat);
+  }
+  for (let i = at(zones.stop) + 4; i < a; i += 5) {
+    bar(local(i, -0.05, -0.16), local(i, 0.05, -0.16), 0.17, darkMat);
+    block(local(i, 0.19, -0.18), turn(i), 0.20, 0.17, 0.26, steelMat);
+  }
+
+  const shapes = { bar: new THREE.CylinderGeometry(1, 1, 1, 12), block: new THREE.BoxGeometry(1, 1, 1) };
+  for (const { kind, material, list } of stacks.values()) {
+    const mesh = new THREE.InstancedMesh(shapes[kind], material, list.length);
+    list.forEach((m, k) => mesh.setMatrixAt(k, m));
+    mesh.computeBoundingSphere();
+    still(mesh);
+  }
   return group;
 }
 
@@ -238,13 +368,13 @@ function makeCar(color, front) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f26, roughness: 0.6 });
   const metal = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, roughness: 0.3, metalness: 0.9 });
   const shade = (o) => { o.castShadow = true; return o; };
-  const shell = shade(new THREE.Mesh(new RoundedBoxGeometry(1.35, 0.4, 2.1, 3, 0.12), paint));
+  const shell = shade(new THREE.Mesh(new RoundedBoxGeometry(1.35, 0.4, 1.75, 3, 0.12), paint));
   shell.position.set(0, 0.3, 0);
   g.add(shell);
   if (front) {
     // 鼻先は低く、前へ下がる形（高いと、乗った目から前の線路が隠れた）
     const nose = shade(new THREE.Mesh(new RoundedBoxGeometry(1.25, 0.28, 0.75, 3, 0.12), paint));
-    nose.position.set(0, 0.26, 1.2);
+    nose.position.set(0, 0.26, 1.05);
     nose.rotation.x = 0.22;
     g.add(nose);
   }
@@ -259,14 +389,15 @@ function makeCar(color, front) {
   }
   // 安全バー（前に倒して下ろす）
   const bar = new THREE.Group();
-  bar.position.set(0, 0.62, 0.35);
+  bar.position.set(0, 0.34, 0.52);
   const barTube = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.15, 10), metal);
   barTube.rotation.z = Math.PI / 2;
-  barTube.position.set(0, 0.28, 0);
+  barTube.position.set(0, 0.56, -0.17);
   bar.add(barTube);
   for (const sx of [-0.55, 0.55]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 8), metal);
-    arm.position.set(sx, 0.14, 0);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.585, 8), metal);
+    arm.position.set(sx, 0.28, -0.085);
+    arm.rotation.x = -0.295;
     bar.add(arm);
   }
   g.add(bar);
@@ -290,9 +421,9 @@ function makeStation() {
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6 });
   const red = new THREE.MeshStandardMaterial({ color: 0xd8342c, roughness: 0.5 });
   const shade = (o) => { o.castShadow = true; o.receiveShadow = true; return o; };
-  // ホーム（線路の北側。高さ 15cm）
-  const deck = shade(new THREE.Mesh(new THREE.BoxGeometry(14, 0.15, 2.2), wood));
-  deck.position.set(S.x - 3, 0.075, S.z - 1.75);
+  // ホーム（線路の北側。歩く高さは地面と同じなので、薄い床）
+  const deck = shade(new THREE.Mesh(new THREE.BoxGeometry(14, 0.04, 2.2), wood));
+  deck.position.set(S.x - 3, 0, S.z - 1.95);
   g.add(deck);
   // 屋根と柱
   const roof = shade(new THREE.Mesh(new THREE.BoxGeometry(15, 0.18, 5.2), red));
@@ -310,18 +441,19 @@ function makeStation() {
   c.width = 512; c.height = 128;
   const x = c.getContext('2d');
   x.fillStyle = '#d8342c'; x.fillRect(0, 0, 512, 128);
-  x.fillStyle = '#fff'; x.font = 'bold 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#fff'; x.font = 'bold 50px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText('ジェットコースター', 256, 68);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), new THREE.MeshBasicMaterial({ map: tex }));
-  sign.position.set(S.x - 3, 3.75, S.z - 3.05);
+  sign.position.set(S.x - 3, 3.85, S.z - 3.345);
   sign.rotation.y = Math.PI;
   g.add(sign);
   const sign2 = sign.clone();
   sign2.rotation.y = 0;
-  sign2.position.z = S.z - 3.07;
+  sign2.position.z = S.z - 3.225;
   g.add(sign2);
+  g.userData.signs = [sign, sign2];
   return g;
 }
 
@@ -385,20 +517,21 @@ export function createCoaster() {
   group.name = 'coaster';
   const path = buildPath();
   group.add(makeTrack(path));
-  group.add(makeStation());
+  const station = makeStation();
+  group.add(station);
   const cars = [];
   for (let i = 0; i < COASTER.cars; i++) {
-    const car = makeCar([0xf2c230, 0x2a8ad8, 0xf2c230][i], i === 0);
+    const car = makeCar(i % 2 ? 0x2a8ad8 : 0xf2c230, i === 0);
     group.add(car);
     cars.push(car);
   }
   const front = cars[0];
   // 女の子の席の台（ここに女の子の体を付けて、車両ごと回す）
   const girlPivot = new THREE.Object3D();
-  girlPivot.position.set(0.3, 0.53, -0.15);
+  girlPivot.position.set(0.3, 0.53, -0.20);
   front.add(girlPivot);
   // 当たりの箱（VR のトリガー・PC のクリックで乗る）
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 2.3), new THREE.MeshBasicMaterial({ visible: false }));
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 2.0), new THREE.MeshBasicMaterial({ visible: false }));
   body.position.set(0, 0.6, 0);
   body.userData.interactive = true;
   front.add(body);
@@ -406,6 +539,26 @@ export function createCoaster() {
   const steering = new THREE.Object3D();
   steering.position.y = -80;
   front.add(steering);
+
+  // 作り込んだ車両と駅（models/coaster.glb）。2 両目からと安全バーは、同じ形を並べてまとめて描く
+  let rear = null;
+  let bars = null;
+  const stationAt = new THREE.Group();
+  stationAt.position.set(COASTER.station.x - 3, 0, COASTER.station.z);
+  group.add(stationAt);
+  const everywhere = new THREE.Sphere(new THREE.Vector3(10, 5, 60), 90);
+  dressCraft('./models/coaster.glb', {
+    shell: [station, ...cars], keep: [...station.userData.signs, body],
+    parts: { Body: front, Station: stationAt },
+    make: (part) => {
+      rear = instances(part('CarR'), cars.length - 1, { key: 'coaster:CarR', sphere: everywhere });
+      bars = instances(part('Bar'), cars.length, { key: 'coaster:Bar', sphere: everywhere });
+      const all = new THREE.Group();
+      all.add(rear.group, bars.group);
+      return all;
+    },
+    after: (part, src, made) => { group.add(made); place(); },
+  });
 
   const Z = path.zones;
   const state = { speed: 0, yaw: Math.PI / 2, travelYaw: Math.PI / 2, steer: 0, onGrass: false, lateral: 0, u: 0 };
@@ -436,11 +589,16 @@ export function createCoaster() {
   function place() {
     for (let i = 0; i < cars.length; i++) {
       poseAt(s - i * COASTER.carGap, cars[i].position, cars[i].quaternion);
-      cars[i].userData.bar.rotation.x = (1 - bar) * -1.2;
+      cars[i].userData.bar.rotation.x = (1 - bar) * 0.95;   // 前へ起こして開く
     }
     const t = tmpV.set(0, 0, 1).applyQuaternion(front.quaternion);
     state.yaw = state.travelYaw = Math.atan2(t.x, t.z);
-    group.updateMatrixWorld(true);
+    for (const car of cars) car.updateMatrixWorld(true);
+    if (rear) {
+      cars.forEach((car, i) => { if (i) rear.place(i - 1, car.matrixWorld); bars.place(i, car.userData.bar.matrixWorld); });
+      rear.commit();
+      bars.commit();
+    }
   }
   place();
 
@@ -571,12 +729,12 @@ export function createCoaster() {
     side(out = new THREE.Vector3()) { const S = COASTER.station; return out.set(S.x - 0.3, 0, S.z - 1.8); },
     /** 女の子の席の台（体をここに付ける）と、乗り込む所（ホームの上） */
     girlPivot,
-    girlBoard(out = new THREE.Vector3()) { const S = COASTER.station; return out.set(S.x - 0.1, 0, S.z - 1.2); },
+    girlBoard(out = new THREE.Vector3()) { const S = COASTER.station; return out.set(S.x + 0.9, 0, S.z - 1.6); },
     /** 安全バーの握る所（ワールド。女の子の手） */
     barPoints(left, right) {
       front.updateMatrixWorld(true);
-      front.localToWorld(left.set(0.42, 0.9, 0.36));
-      front.localToWorld(right.set(0.18, 0.9, 0.36));
+      front.localToWorld(left.set(0.41, 0.9, 0.35));
+      front.localToWorld(right.set(0.19, 0.9, 0.35));
     },
     /** いまの区間（女の子の声に使う） */
     get section() {

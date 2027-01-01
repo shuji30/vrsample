@@ -24,7 +24,7 @@ import { RACKET } from './tennis.js';
  */
 
 /** 構え（打点によらない） */
-const READY = { g: [-0.12, 0.80, 0.30], s: [0.35, 0.72, 0.28], n: [0, 0.25, 1] };
+const READY = { g: [-0.13, 0.99, 0.28], s: [0.50, 0.50, 0.70], n: [-0.3, 0.6, 0.6] };
 
 /** 打点の高さ hy に合わせたキー。y は hy からの差 */
 const KEYS = {
@@ -39,6 +39,9 @@ const KEYS = {
  */
 export const CONTACT = { x: KEYS.impact.c[0], z: KEYS.impact.c[2] };
 export const contactFor = (side) => ({ x: CONTACT.x * side, z: CONTACT.z });
+
+const HANDLE = 0.0145;      // ラケットの柄の半径
+const WRIST = 0.8;          // 手首の曲がりの限り（rad）。振りの途中で柄の向きにそのまま合わせると、手首が 170 度折れた。超えるぶんは、ラケットのほうが手についていく（snapToPalm）
 
 /** テイクバックの長さ（秒）。時間が足りなければ速く引く */
 const TAKEBACK = 0.35;
@@ -170,16 +173,19 @@ export function createRacketHands(body, racket) {
       racket.quaternion.setFromRotationMatrix(basis.makeBasis(axisX, axisY, axisZ));
       racket.updateMatrixWorld(true);
       rightTarget.copy(grip);
+      const leftGrips = twoHanded || !leftLocal;
       if (twoHanded) leftHand.copy(grip).addScaledVector(axisY, 0.09);   // 両手打ち：右手の上を握る
       else if (leftLocal) toWorld(leftLocal, leftHand);
-      else leftHand.copy(grip).addScaledVector(axisY, 0.24);   // スロート
+      else leftHand.copy(grip).addScaledVector(axisY, 0.1);   // 構え：柄の上のほうに添える
       // 肘は外・下へ逃がす
       rightPole.copy(left).multiplyScalar(-1).add(new THREE.Vector3(0, -0.8, 0)).normalize();
       leftPole.copy(left).add(new THREE.Vector3(0, -0.8, 0)).normalize();
       body.reachHands({
-        left: { target: leftHand, amount, pole: leftPole },
-        right: { target: rightTarget, amount, pole: rightPole },
+        left: { target: leftHand, amount, pole: leftPole, ...(leftGrips ? { grip: axisY, thick: HANDLE, lean: twoHanded ? 0.5 : 0.25, wrist: WRIST } : {}) },
+        right: { target: rightTarget, amount, pole: rightPole, grip: axisY, thick: HANDLE, lean: 0.48, wrist: WRIST },
       });
+      body.setGrip(1, 'right');
+      body.setGrip(leftGrips ? 1 : 0, 'left');
     },
     /**
      * IK を解いたあとに呼ぶ。手が届かずにグリップから離れたら、ラケットを手のほうへ
@@ -193,6 +199,7 @@ export function createRacketHands(body, racket) {
     },
     /** 手を離して腕を下ろす（reachHands(null) だけだと、両手を前へ出した構えに戻る） */
     release() {
+      body.setGrip(0);
       body.reachHands(null);
       body.reach(null);
     },

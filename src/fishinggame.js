@@ -46,6 +46,7 @@ export function createFishingGame({ character, fishing, voice = null }) {
     body.setAttend(true);
     body.reach(null);
     body.reachHands(null);
+    body.setGrip(0);
     body.setThrowPose(null);
     body.setCrouch(0);
     body.setBend(0);
@@ -86,8 +87,13 @@ export function createFishingGame({ character, fishing, voice = null }) {
     return out;
   }
   function holdRod() {
-    fishing.girlHands(left, right);
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    const axis = fishing.girlHands(left, right);
+    // 右手はひじを体の脇につけて、前腕を前へ出し、握手の形で柄を握る。左手はその先を、横から下へ回して支える
+    const s = Math.sin(body.yaw);
+    const c = Math.cos(body.yaw);
+    const hold = (target, thick, ahead, across, lean) => ({ target, amount: 1, grip: axis, thick, lean, along: new THREE.Vector3(s * ahead + c * across, 0, c * ahead - s * across) });
+    body.reachHands({ left: hold(left, 0.0115, 0.6, -0.8, 0.1), right: hold(right, 0.017, 1, 0.4, 0.4) });
+    body.setGrip(1);
   }
 
   let chatIn = 20;
@@ -138,7 +144,7 @@ export function createFishingGame({ character, fishing, voice = null }) {
         fishing.girlSide(side);
         body.position.lerpVectors(from, side, e);
         body.setSeat(1 - e, 'upright');
-        if (k > 0.3) body.reachHands(null);
+        if (k > 0.3) { body.reachHands(null); body.setGrip(0); }
         if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
         break;
       }
@@ -159,6 +165,7 @@ export function createFishingGame({ character, fishing, voice = null }) {
 
   function finish() {
     body.reachHands(null);
+    body.setGrip(0);
     body.setAttend(true);
     state = 'off';
     path = [];

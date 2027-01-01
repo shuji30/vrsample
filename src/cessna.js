@@ -373,7 +373,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
   const steering = yokes[0];
   // 女の子の席の台（右の席の上）
   const girlPivot = new THREE.Object3D();
-  girlPivot.position.set(-0.28, SEAT_TOP, -0.22);
+  girlPivot.position.set(-0.235, SEAT_TOP, -0.22);   // 席の中心より少し内側（広がるスカートが戸に当たらないように）
   model.add(girlPivot);
   // 見た目は models/cessna.glb（blender/craft/build_cessna.py）。読めるまで・読めないときは、上の模型のまま
   let surfaces = null;    // 動く翼（補助翼・昇降舵・方向舵）：[部品, 軸, 角度を出す関数]

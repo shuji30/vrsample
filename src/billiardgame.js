@@ -31,6 +31,7 @@ import { girlName, escapeHtml, onGirlNameChange } from './girlname.js';
 const WALK = 1.3;
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 const CUE_LEN = 1.45;
+const GRIP_BACK = 0.14;      // キューを握る所を、右肩からどれだけ後ろにするか
 const L = TABLE.halfL;
 const Wd = TABLE.halfW;
 const RAIL_OUT = TABLE.rail + 0.3;
@@ -491,12 +492,20 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     girlCue.visible = true;
     girlCue.position.copy(tipAt);
     girlCue.quaternion.setFromUnitVectors(up, axis);
-    // 右手：キューの後ろを、キューが拳の中を通るように握る（親指の側が先の向き）。ブリッジから 55cm 以上後ろ
-    // （腰の横。肘から下が真下に垂れる）。先から 0.95m に決めていたときは、手球が遠いとブリッジのすぐ後ろ・あごの前を握っていた
+    // 右手：キューが拳の中を通るように、上から指を下へ回して握る（親指の側が先の向き）。肩より少し後ろで、肘は後ろ・上へ引く。
+    // ブリッジから 60cm 後ろに決めていたときは、かがんだ肩から届かず、腕が伸びきって手首が 100 度折れていた
     // 握る所はキューの上で決まった所（引く・突くときはキューといっしょに動く）
-    const gripAlong = THREE.MathUtils.clamp(t + BALL_R + 0.012 + 0.6, 0.95, 1.3);
+    if (girlStep === 'address' || s.gripAlong === undefined) {
+      const back0 = tip0.clone().sub(body.shoulder('right', _sh)).dot(axis) + GRIP_BACK;
+      s.gripAlong = THREE.MathUtils.clamp(back0, t + 0.3, CUE_LEN - 0.08);
+    }
+    const gripAlong = s.gripAlong;
     const grip = tipAt.clone().addScaledVector(axis, -gripAlong);
-    body.reachHands({ left: { target: handAt, amount: 1, flat: dir }, right: { target: grip, amount: 1, grip: axis } });
+    body.reachHands({ left: { target: handAt, amount: 1, flat: dir }, right: {
+      target: grip, amount: 1, grip: axis, thick: 0.015, lean: 0.2,
+      along: new THREE.Vector3(0, -1, 0),
+      pole: new THREE.Vector3(-dir.x * 0.8 - dir.z * 0.25, 0.9, -dir.z * 0.8 + dir.x * 0.25),
+    } });
     body.setGrip(0, 'left');
     body.setGrip(1, 'right');
   }

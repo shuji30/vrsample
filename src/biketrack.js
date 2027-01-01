@@ -209,7 +209,8 @@ export function createBikeCourse() {
   }
   group.add(createFlags([
     { x: -6.2, y: 0, z: -17.6, yaw: -0.35, kind: 0xe0ae40 },
-    { x: -6.2, y: 0, z: -20.4, yaw: -0.35, kind: 'check' },
   ], { height: 2.0, w: 0.62, h: 0.4 }));
+  // ゴールの市松の旗は高く。右に立つタイムの掲示板（laptimer.js）に、布がかからないように
+  group.add(createFlags([{ x: -6.2, y: 0, z: -20.4, yaw: -0.35, kind: 'check' }], { height: 3.1, w: 0.8, h: 0.52 }));
   return group;
 }

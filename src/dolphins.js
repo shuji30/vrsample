@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
 import { routeCurve, PIER } from './cruiser.js';
-import { createSpine } from './spine.js';
+import { bendEvery, createSpine } from './spine.js';
 
 /**
  * 海のイルカの群れ（4 頭）。クルーザーで周遊していると会える。
@@ -354,8 +354,9 @@ export function createDolphins({ count = 4, blocked = () => false } = {}) {
   /**
    * @param {number} dt
    * @param {{ x: number, z: number, yaw: number, speed: number } | null} boat 走っている船（クルーザー・ジェットスキー）。無ければ null
+   * @param {THREE.Vector3 | null} viewer 見ている人の位置。遠いときは、体を曲げ直す回数を減らす
    */
-  function update(dt, boat = null) {
+  function update(dt, boat = null, viewer = null) {
     dt = Math.min(dt, 0.05);
     joinCool -= dt;
     // --- 群れの中心 -------------------------------------------------------------
@@ -476,7 +477,8 @@ export function createDolphins({ count = 4, blocked = () => false } = {}) {
       d.phase += dt * (2.6 + d.speed * 0.45);
       d.arch += (archWant - d.arch) * Math.min(1, dt * 8);
       d.amp += (ampWant - d.amp) * Math.min(1, dt * 6);
-      d.bend(d.arch, d.amp, d.phase);
+      d.frame = (d.frame ?? list.indexOf(d)) + 1;
+      if (d.frame % bendEvery(viewer ? Math.hypot(viewer.x - d.x, viewer.z - d.z) : 0, 60) === 0) d.bend(d.arch, d.amp, d.phase);
       d.g.position.set(d.x, d.y, d.z);
       d.g.rotation.set(d.pitch + Math.sin(d.phase) * 0.03, d.yaw, -d.yawRate * 0.35, 'YXZ');
     }

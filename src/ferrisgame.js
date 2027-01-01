@@ -50,6 +50,7 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     state = 'waitStand';
     unwanted = 0;
     said = {};
+    askIn = 35;
     ferris.girlComing = true;
   }
 
@@ -146,15 +147,19 @@ export function createFerrisGame({ character, ferris, voice = null, camera = nul
     pose = next;
     poseMix = 0;
     poseLeft = MOVE + POSES[next].hold[0] + Math.random() * POSES[next].hold[1];
-    if (POSES[next].say) { asked = false; askIn = 40 + Math.random() * 25; }
+    if (POSES[next].say) { asked = false; said[next] = true; askIn = 60 + Math.random() * 20; }
   }
-  const askPose = () => (Math.random() < 0.5 ? 'ask' : 'what');
+  /** 「どうしたの？」「なあに？」は、1 周にそれぞれ 1 回まで（何度も聞かれると、しつこい）。両方言ったら null */
+  const askPose = () => {
+    const left = ['ask', 'what'].filter((p) => !said[p]);
+    return left.length && askIn <= 0 ? left[Math.floor(Math.random() * left.length)] : null;
+  };
   function nextPose() {
-    if (pose === 'window') return askIn <= 0 ? askPose() : Math.random() < 0.6 ? 'seat' : 'lap';
+    if (pose === 'window') return askPose() ?? (Math.random() < 0.6 ? 'seat' : 'lap');
     if (POSES[pose].say) return 'seat';
     // 膝・シートのあとは、たいてい窓の外を見る
     if (Math.random() < 0.65) return 'window';
-    return pose === 'lap' ? 'seat' : askIn <= 0 ? askPose() : 'lap';
+    return pose === 'lap' ? 'seat' : askPose() ?? 'lap';
   }
   /** 姿勢 p の、片手の置き場所と指の向き */
   function handOf(p, side, yaw, out, dir) {

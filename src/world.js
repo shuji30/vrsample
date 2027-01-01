@@ -1412,7 +1412,7 @@ export function createWorld(renderer, scene, {
     // イルカ：乗っている船（クルーザー・ジェットスキー）の横へ寄ってくる
     const boatNow = cruiserRidden ? { x: cruiser.boat.position.x, z: cruiser.boat.position.z, yaw: cruiser.state.yaw, speed: cruiser.speed }
       : jetskiRidden ? { x: jetski.position.x, z: jetski.position.z, yaw: jetski.state.yaw, speed: jetski.speed } : null;
-    dolphins.update(dt, boatNow);
+    dolphins.update(dt, boatNow, camera ? camera.getWorldPosition(whaleEar) : null);
     seagulls.update(dt, camera ? camera.getWorldPosition(gullEar) : null, boatNow);
     flyingFish.update(dt, boatNow);
     whales.update(dt, boatNow, camera ? camera.getWorldPosition(whaleEar) : null);

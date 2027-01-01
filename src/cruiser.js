@@ -42,8 +42,11 @@ export function onPier(x, z) {
   if (Math.abs(x - P.x) < P.width / 2 + 0.05 && z < P.fromZ + 0.3 && z > P.toZ) return true;
   return x > P.headMinX && x < P.headMaxX && z < P.headZ + 0.05 && z > P.toZ;
 }
-/** 船をつないでおく所（T 字の北の縁ぞい、東向き） */
-const DOCK = { x: 28.0, z: PIER.toZ - 2.1, yaw: Math.PI / 2 };
+/**
+ * 船をつないでおく所（T 字の北の縁ぞい、西向き）。船首の先は開けた海なので、まっすぐ進むだけで沖へ出られる
+ * （前は東向きで、船首の 7m 先が岬の浅瀬だった。まっすぐ進むとすぐ乗り上げて止まった）
+ */
+const DOCK = { x: 28.0, z: PIER.toZ - 2.1, yaw: -Math.PI / 2 };
 const CRUISE = 11;       // 最高速（m/s。40km/h）
 const ACCEL = 2.2;
 const REVERSE = 2;
@@ -63,6 +66,10 @@ export function routeCurve() {
   return new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5);
 }
 
+const wakeMaterials = [];
+/** 引き波の明るさと色を、時間帯に合わせる（光を受けない素材なので、そのままだと夜も真っ白に光る。spray.js から） */
+export function setWakeLight(r, g, b) { for (const m of wakeMaterials) m.color.setRGB(r, g, b); }
+
 /**
  * 引き波（後ろへ V 字に広がって消えていく泡）。長さ 1・幅 1 の板なので、scale で大きさを入れ、
  * 船の子にはせず海面の高さに置く（船の上下・前上がりごと傾くと、遠い端が海面の下に沈むため）。
@@ -74,7 +81,7 @@ export function makeWake() {
   const wx = wc.getContext('2d');
   for (let y = 0; y < 256; y++) {
     const k = y / 255;                 // 0 = 船尾、1 = 遠く
-    const a = (1 - k) ** 1.6;
+    const a = (1 - k) ** 1.6 * Math.min(1, k / 0.09) ** 1.5;   // 船尾の端は、四角い切れ目が見えないように薄く始める
     const half = 18 + k * 44;          // V の開き（泡の筋の位置）
     const g2 = wx.createLinearGradient(0, 0, 128, 0);
     g2.addColorStop(0, 'rgba(255,255,255,0)');
@@ -89,9 +96,13 @@ export function makeWake() {
     wx.fillStyle = g2;
     wx.fillRect(0, 255 - y, 128, 1);
   }
+  // 泡らしく、ところどころ抜く
+  wx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 1500; i++) { wx.fillStyle = `rgba(0,0,0,${0.15 + Math.random() * 0.4})`; wx.beginPath(); wx.ellipse(Math.random() * 128, Math.random() * 256, 0.8 + Math.random() * 2.4, 0.8 + Math.random() * 3.4, 0, 0, Math.PI * 2); wx.fill(); }
   const wakeTex = new THREE.CanvasTexture(wc);
   wakeTex.colorSpace = THREE.SRGBColorSpace;
   const wakeMat = floatOnWaves(new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, fog: true }));
+  wakeMaterials.push(wakeMat);
   const wake = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 10, 28), wakeMat);   // 波に沿って曲がるように、細かく分ける
   wake.renderOrder = 2;
   wake.frustumCulled = false;
@@ -508,10 +519,10 @@ export function createCruiser({ blocked = () => false, tex = null } = {}) {
       return out.set(THREE.MathUtils.clamp(from.x, DOCK.x - 4.5, DOCK.x + 4.5), PIER.y, PIER.toZ + 0.3);
     },
     /** 降りる所（T 字の上、船の横） */
-    side(out = new THREE.Vector3()) { return out.set(DOCK.x - 2.2, PIER.y, PIER.toZ + 0.7); },
+    side(out = new THREE.Vector3()) { return out.set(DOCK.x + 2.2, PIER.y, PIER.toZ + 0.7); },
     girlPivot,
     /** 女の子が乗り込む所（T 字の上） */
-    girlBoard(out = new THREE.Vector3()) { return out.set(DOCK.x - 0.9, PIER.y, PIER.toZ + 0.5); },
+    girlBoard(out = new THREE.Vector3()) { return out.set(DOCK.x + 0.9, PIER.y, PIER.toZ + 0.5); },
     get rpm01() { return 0.18 + Math.min(1, Math.abs(v) / CRUISE) * 0.45; },
     get speed() { return v; },
     get turnRate() { return rate; },
@@ -521,6 +532,8 @@ export function createCruiser({ blocked = () => false, tex = null } = {}) {
     get riding() { return riding; },
     /** 桟橋のそば（降りても暗くしなくてよい所）にいるか */
     get atDock() { return dockDist() < 12 && Math.abs(v) < 1.5; },
+    /** つないである向きに近いか（大きくずれていると、降りてつなぎ直すとき船が回って見えるので、暗くする） */
+    get alongside() { return Math.cos(state.yaw - DOCK.yaw) > 0.7; },
     /** 桟橋からの距離（m） */
     get dockDistance() { return dockDist(); },
     set girlSeated(x) { girlSeated = Boolean(x); },

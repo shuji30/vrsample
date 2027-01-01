@@ -276,6 +276,8 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
     get steerTorque() { return dyn.state.steerTorque; },
     /** タイヤの鳴き（{ front, rear, pitch, loud }。cardynamics.js の tireSqueal） */
     squeal: () => tireSqueal(CARS.kart, dyn.state, surface.grass),
+    /** i 番目の車輪（左前・右前・左後・右後）が芝の上か（タイヤの煙と砂ぼこり。spray.js） */
+    wheelGrass: (i) => surface.grass[i],
     /** 置く（位置と向き） */
     place(x, z, yaw) {
       group.position.set(x, 0, z);

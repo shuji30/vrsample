@@ -915,6 +915,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     readHit() { const h = hit; hit = null; return h; },
     /** 車の動き（検証用。cardynamics.js） */
     dynamics: dyn.state,
+    /** i 番目の車輪（左前・右前・左後・右後）が芝の上か（タイヤの煙と砂ぼこり。spray.js） */
+    wheelGrass: (i) => surface.grass[i],
     /** 前輪の手ごたえ（1 = しっかり、限界を越えて滑ると軽くなる）。ハンコンの FFB に使う */
     get steerFeel() { return THREE.MathUtils.clamp(1.25 - Math.abs(dyn.state.slipFront) / (spec.tire.peakFront * 1.6), 0.35, 1); },
     /** タイヤがハンドルを回そうとする力（左へが +。1 = 重い）。ハンコンの FFB に使う */

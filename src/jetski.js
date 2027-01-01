@@ -356,6 +356,8 @@ export function createJetski({ blocked = () => false } = {}) {
     get rpm01() { return 0.2 + Math.min(1, Math.abs(v) / MAX) * 0.7; },
     get speed() { return v; },
     get turnRate() { return rate; },
+    /** 水を噴いている強さ（0〜1。水しぶきに使う。spray.js） */
+    get jetPower() { return jet; },
     /** 波での動き（検証用。boatdynamics.js） */
     motion: hullMotion.state,
     get riding() { return riding; },

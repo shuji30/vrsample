@@ -56,6 +56,7 @@ export const CARS = {
     tcWheel: 0.8,      // ハンコンのときの TC の強さ（0〜1）
     abs: 1,
     /** ハンコンの最大の切れ角と、そこまで回す角度（中央から片側、度）、速いときの真ん中あたりの切れの割合（wheelAngle）、ハンドルを戻す力の腕（タイヤ・キャスター）、重さ、キーやスティックで限界より余分に切れるぶん（peakFront の倍率） */
+    squeal: { from: 0.78, full: 1.45, pitch: 560, loud: 0.8, slow: 1 },   // 溝の無いタイヤ：限界の近くまで静かで、低くこもった音
     steer: { max: 0.42, turn: 135, fine: 0.375, trail: 0.04, caster: 0.02, weight: 1.1, over: 0.5 },
     // 6 速のレッドラインで 250km/h（1 速 84・2 速 115・3 速 146・4 速 177・5 速 212 km/h）。コースの直線で 5・6 速まで使う
     ratios: [3.9, 2.85, 2.25, 1.85, 1.55, 1.32],
@@ -115,6 +116,7 @@ export const CARS = {
     tc: 0.9,            // 市販車の電子制御は、早めに効く
     tcWheel: 0.6,
     abs: 0.95,
+    squeal: { from: 0.62, full: 1.35, pitch: 820, loud: 1, slow: 1 },     // 公道用のタイヤ：限界の手前から、高くキューッと鳴く
     steer: { max: 0.34, turn: 135, fine: 0.45, trail: 0.045, caster: 0.02, weight: 0.62, over: 0.55 },   // 切れ味はゆったり、パワステで軽い
     ratios: [3.75, 2.4, 1.72, 1.32, 1.04, 0.82],
     finalDrive: 3.2,
@@ -179,6 +181,7 @@ export const CARS = {
      * curve は切り始めの効き（1 より小さいほど、少し切っただけでよく曲がる）
      */
     steer: { trail: 0.02, caster: 0.014, weight: 1.15, over: 0, wheel: 1.05, curve: 0.75, cap: [0.48, 0.34] },
+    squeal: { from: 0.7, full: 1.4, pitch: 980, loud: 0.7, slow: 0.5 },
     /** お尻が流れたときの立て直しの助け（キー・スティック・VR／ハンコン） */
     assist: 0.45,
     assistWheel: 0.4,   // 直結で重い
@@ -425,6 +428,28 @@ export function createCarDynamics(CAR) {
 
   loads();
   return { state: s, step, reset, latLimit, steerLimit };
+}
+
+/**
+ * タイヤの鳴きの大きさ（0〜1。audio.js の createTireSound）。前輪と後輪を分けて返す。
+ * 限界をどれだけ使っているか（use。1 = いちばん踏ん張る所）が squeal.from を超えると鳴りはじめ、full で最大。
+ * 荷重の乗った車輪ほど大きく、浮いた車輪と芝の上の車輪（grass）は鳴らない。路面をこする速さが遅ければ鳴らない
+ */
+export function tireSqueal(CAR, state, grass = []) {
+  const q = CAR.squeal;
+  const axle = (a, b) => {
+    let sum = 0;
+    let load = 0;
+    for (const i of [a, b]) {
+      const w = state.wheels[i];
+      load += w.load;
+      if (grass[i]) continue;
+      const rub = Math.hypot(w.slip, w.slide) * Math.max(Math.abs(state.vx), Math.abs(w.omega) * CAR.wheelRadius);
+      sum += w.load * smooth((w.use - q.from) / (q.full - q.from)) * smooth((rub - 0.3 * q.slow) / (1.5 * q.slow));
+    }
+    return load > 0 ? sum / load : 0;
+  };
+  return { front: axle(0, 1), rear: axle(2, 3), pitch: q.pitch, loud: q.loud };
 }
 
 /**

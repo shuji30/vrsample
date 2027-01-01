@@ -1157,9 +1157,10 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * 両足（靴）の頂点を、足ごとに 300 個ほど選んで覚える（足首・つま先の骨に重みがいちばん大きい頂点）。
    * 毎フレーム、この頂点の実際の位置から足のいちばん低い所を測り、地面より下なら体を持ち上げる（keepFeetAboveGround）
    */
-  let footVerts = [];
+  /** メッシュごとの { m, bones（使う骨の番号）, pos, slot（bones の何番目か）, weight } */
+  let footSets = [];
   function collectFootVertices() {
-    footVerts = [];
+    footSets = [];
     const want = new Set(['leftFoot', 'rightFoot', 'leftToes', 'rightToes'].map((n) => vrm.humanoid?.getRawBoneNode(n)).filter(Boolean));
     vrm.scene.traverse((m) => {
       if (!m.isSkinnedMesh || !m.skeleton) return;
@@ -1174,8 +1175,52 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         if (bi >= 0 && want.has(m.skeleton.bones[bi])) picked.push(i);
       }
       const step = Math.max(1, Math.floor(picked.length / 600));
-      for (let i = 0; i < picked.length; i += step) footVerts.push([m, picked[i]]);
+      const mine = [];
+      for (let i = 0; i < picked.length; i += step) mine.push(picked[i]);
+      if (!mine.length) return;
+      const set = { m, bones: [], pos: new Float32Array(mine.length * 3), slot: new Uint16Array(mine.length * 4), weight: new Float32Array(mine.length * 4), rows: null };
+      mine.forEach((i, n) => {
+        _footP.fromBufferAttribute(m.geometry.attributes.position, i).applyMatrix4(m.bindMatrix).toArray(set.pos, n * 3);
+        for (let k = 0; k < 4; k++) {
+          const w = wt.getComponent(i, k);
+          if (!w) continue;
+          const b = idx.getComponent(i, k);
+          let s = set.bones.indexOf(b);
+          if (s < 0) s = set.bones.push(b) - 1;
+          set.slot[n * 4 + k] = s;
+          set.weight[n * 4 + k] = w;
+        }
+      });
+      set.rows = new Float32Array(set.bones.length * 4);
+      footSets.push(set);
     });
+  }
+  const _footM = new THREE.Matrix4();
+  const _footN = new THREE.Matrix4();
+  /**
+   * 足の頂点の、いちばん低い高さ（ワールド）。getVertexPosition と同じ計算を、高さだけ・骨ごとにまとめて行う
+   * （1 点ずつ getVertexPosition を呼ぶと、毎コマの計算の 1 割近くを使っていた）
+   */
+  function lowestFoot() {
+    let lo = Infinity;
+    for (const { m, bones: used, pos, slot, weight, rows } of footSets) {
+      _footN.multiplyMatrices(m.matrixWorld, m.bindMatrixInverse);
+      used.forEach((b, s) => {
+        const e = _footM.multiplyMatrices(_footN, m.skeleton.bones[b].matrixWorld).multiply(m.skeleton.boneInverses[b]).elements;
+        rows[s * 4] = e[1]; rows[s * 4 + 1] = e[5]; rows[s * 4 + 2] = e[9]; rows[s * 4 + 3] = e[13];
+      });
+      for (let n = 0, count = pos.length / 3; n < count; n++) {
+        let y = 0;
+        for (let k = n * 4; k < n * 4 + 4; k++) {
+          const w = weight[k];
+          if (!w) continue;
+          const r = slot[k] * 4;
+          y += w * (rows[r] * pos[n * 3] + rows[r + 1] * pos[n * 3 + 1] + rows[r + 2] * pos[n * 3 + 2] + rows[r + 3]);
+        }
+        if (y < lo) lo = y;
+      }
+    }
+    return lo;
   }
   const _footP = new THREE.Vector3();
   let footLift = 0;       // いま体を持ち上げている量（m）
@@ -1184,16 +1229,12 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * 持ち上げは、要るときはすぐ上げ、要らなくなったら 1 コマで戻さずにゆっくり下ろす（一気に戻すと体がストンと落ちて見える）
    */
   function keepFeetAboveGround(dt) {
-    if (!footVerts.length) return;
+    if (!footSets.length) return;
     vrm.scene.position.y = 0;
     // 座っている・泳いでいる・乗り物で体を任されているあいだは、足が床の上にあるとは限らないので、しない
     if (sitAmount > 0.2 || swimAmount > 0.05 || kartSeat > 0) { footLift = 0; return; }
     group.updateMatrixWorld(true);
-    let lo = Infinity;
-    for (const [m, i] of footVerts) {
-      m.getVertexPosition(i, _footP).applyMatrix4(m.matrixWorld);
-      if (_footP.y < lo) lo = _footP.y;
-    }
+    const lo = lowestFoot();
     const sink = group.position.y - lo;
     const want = sink > 0.002 ? Math.min(sink, 0.08) : 0;
     footLift = want >= footLift ? want : Math.max(want, footLift - 0.06 * dt);

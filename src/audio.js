@@ -399,6 +399,90 @@ export function createEngineSound({ volume = 0.5 } = {}) {
 }
 
 /**
+ * タイヤの鳴き。前輪と後輪で 1 つずつ、揺らしたのこぎり波（キューッ）と、狭い帯のノイズ（ザーッ）を重ねる。
+ * 後輪は低めにして、外へふくらんでいる（前）のか、お尻が流れている（後ろ）のかを、音で分かるようにする。
+ * 大きさと高さは cardynamics.js の tireSqueal から
+ */
+export function createTireSound({ volume = 0.5 } = {}) {
+  let context = null;
+  let voices = null;
+  let noise = null;
+
+  function voice(ratio) {
+    const out = context.createGain();
+    out.gain.value = 0;
+    out.connect(bus('sfx'));
+    // 鳴き：高さをノイズで細かく揺らす（揺らさないと、笛の音に聞こえる）
+    const cry = context.createOscillator();
+    cry.type = 'sawtooth';
+    const band = context.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 3;
+    const cryGain = context.createGain();
+    cryGain.gain.value = 0.55;
+    cry.connect(band).connect(cryGain).connect(out);
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+    const slow = context.createBiquadFilter();
+    slow.type = 'lowpass';
+    slow.frequency.value = 45;
+    const shake = context.createGain();
+    shake.gain.value = 0;
+    source.connect(slow).connect(shake).connect(cry.frequency);
+    // こすれ
+    const rub = context.createBiquadFilter();
+    rub.type = 'bandpass';
+    rub.Q.value = 1.6;
+    const rubGain = context.createGain();
+    rubGain.gain.value = 0.5;
+    source.connect(rub).connect(rubGain).connect(out);
+    cry.start();
+    source.start(0, Math.random());
+    return { ratio, out, cry, band, shake, source, rub, last: 0 };
+  }
+
+  return {
+    start() {
+      if (voices) return;
+      context ??= audioContext();
+      if (!context) return;
+      if (!noise) {
+        noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      voices = { front: voice(1), rear: voice(0.74) };
+    },
+    /** @param {{ front: number, rear: number, pitch: number, loud: number }} t front・rear は 0..1 */
+    update(t) {
+      if (!voices) return;
+      const now = context.currentTime;
+      for (const name of ['front', 'rear']) {
+        const v = voices[name];
+        const level = Math.min(1, Math.max(0, t[name]));
+        // 大きく滑るほど、少し低く、荒く
+        const f = t.pitch * v.ratio * (1.08 - level * 0.2);
+        v.cry.frequency.setTargetAtTime(f, now, 0.04);
+        v.band.frequency.setTargetAtTime(f * 1.6, now, 0.04);
+        v.rub.frequency.setTargetAtTime(f * 2.2, now, 0.04);
+        v.shake.gain.setTargetAtTime(f * (0.5 + level * 1.2), now, 0.05);
+        // 鳴りはじめは速く、やむのは少しゆっくり。小さい鳴きも聞こえるように、大きさは控えめに曲げる（0.6 乗）
+        v.out.gain.setTargetAtTime(volume * t.loud * 0.62 * level ** 0.6, now, level > v.last ? 0.03 : 0.07);
+        v.last = level;
+      }
+    },
+    stop() {
+      if (!voices) return;
+      const gone = Object.values(voices);
+      voices = null;
+      for (const v of gone) v.out.gain.setTargetAtTime(0, context.currentTime, 0.05);
+      setTimeout(() => { for (const v of gone) { try { v.cry.stop(); v.source.stop(); v.out.disconnect(); } catch { /* 止まっている */ } } }, 400);
+    },
+  };
+}
+
+/**
  * レースのスタートの合図の音（ピッ・ピッ・ピッ・ポーン）。beep(high) で 1 回鳴らす。
  * high は緑になったときの高い長い音。AudioContext はユーザー操作のあとに作る。
  */

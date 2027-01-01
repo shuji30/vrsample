@@ -4,7 +4,7 @@ import { KART_TRACK, TRACK_LENGTH, groundHeight, nearestOnTrack, trackPoint, tra
 import { VERSION } from './version.js';
 import { mergeShadows } from './merge.js';
 import { prepare } from './shaderprep.js';
-import { CARS, createCarDynamics } from './cardynamics.js';
+import { CARS, createCarDynamics, tireSqueal } from './cardynamics.js';
 
 /**
  * カートの見た目の GLB（models/kart.glb。"Modular Go-kart" by Jungle Jim
@@ -246,7 +246,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
   };
   const dyn = createCarDynamics(CARS.kart);
   /** 車輪ごとの、路面のすべりやすさと転がりの抵抗（N） */
-  const surface = { grip: [1, 1, 1, 1], rolling: [0, 0, 0, 0] };
+  const surface = { grip: [1, 1, 1, 1], rolling: [0, 0, 0, 0], grass: [false, false, false, false] };
   /** 上の wheels の並び（前の右・前の左・後ろの右・後ろの左）に当たる、cardynamics.js の車輪 */
   const WHEEL_OF = [1, 0, 3, 2];
   const spins = [0, 0, 0, 0];
@@ -304,6 +304,8 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
     dynamics: dyn.state,
     /** タイヤがハンドルを回そうとする力（左へが +）。ハンコンの FFB に使う */
     get steerTorque() { return dyn.state.steerTorque; },
+    /** タイヤの鳴き（{ front, rear, pitch, loud }。cardynamics.js の tireSqueal） */
+    squeal: () => tireSqueal(CARS.kart, dyn.state, surface.grass),
     /** 置く（位置と向き） */
     place(x, z, yaw) {
       group.position.set(x, 0, z);
@@ -353,6 +355,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
         const out = Math.abs(near.lateral + (sinY * f + cosY * w.y) * -tangent.z + (cosY * f - sinY * w.y) * tangent.x);
         const grass = out > edge + KART_TRACK.curb;
         const curb = !grass && out > edge;
+        surface.grass[i] = grass;
         surface.grip[i] = (grass ? 0.6 : curb ? 0.92 : 1) * state.perf.grip;
         surface.rolling[i] = ((grass ? KART.grassDrag : KART.coast * 0.5) * mass) / 4;
         if (curb) { if (w.y > 0) left++; else right++; }

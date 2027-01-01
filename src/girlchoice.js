@@ -14,14 +14,15 @@
  * blouse は dress の着せ替え（白いレース柄のブラウスとグレーのミニ、低いまとめ髪）。作り方は blender/girl-blouse/。
  */
 
+/** 選ぶ画面に並ぶ順。サーキット（GT3）の 1 周が速い順（53.7〜58.7 秒。girlpersonality.js の gt3 を変えたら、並びも見直す） */
 export const GIRL_MODELS = [
-  { id: 'onepiece', label: '花柄ワンピース', url: './models/girl-onepiece.vrm' },
-  { id: 'onepiece2', label: '白ワンピース', url: './models/girl-onepiece2.vrm' },
   { id: 'dress', label: 'ドレスコーデ', url: './models/girl-dress.vrm' },
   { id: 'blouse', label: 'ブラウスコーデ', url: './models/girl-blouse.vrm' },
-  { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
-  { id: 'swim', label: '水着コーデ', url: './models/girl-swim.vrm' },
   { id: 'street', label: 'ストリートコーデ', url: './models/girl-street.vrm' },
+  { id: 'swim', label: '水着コーデ', url: './models/girl-swim.vrm' },
+  { id: 'onepiece', label: '花柄ワンピース', url: './models/girl-onepiece.vrm' },
+  { id: 'knit', label: 'ニットコーデ', url: './models/girl-knit.vrm' },
+  { id: 'onepiece2', label: '白ワンピース', url: './models/girl-onepiece2.vrm' },
 ];
 /**
  * 既定は花柄ワンピース（ROADMAP C1）。Blender で作った自前のモデルで、利用条件が売り物に使える設定（商用可）。

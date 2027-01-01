@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CIRCUIT, circuitNearest, circuitFrame, CIRCUIT_LENGTH } from './circuit.js';
 import { createCircuitMap } from './circuitmap.js';
 import { attachCarModel, CAR_MODELS } from './carmodel.js';
-import { CARS, createCarDynamics, wheelAngle } from './cardynamics.js';
+import { CARS, createCarDynamics, tireSqueal, wheelAngle } from './cardynamics.js';
 
 /**
  * GT3 のレースカー（見た目は models/gt3.glb。carmodel.js。乗り物の窓口。kartdrive.js の乗り降り・VR の目線合わせ・視点・ハンコン・FFB を使う）。
@@ -422,7 +422,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   const dyn = createCarDynamics(spec);
   const pedal = { steer: 0, throttle: 0, brake: 0 };
   /** 車輪ごとの、路面のすべりやすさと転がりの抵抗（N） */
-  const surface = { grip: [1, 1, 1, 1], rolling: [47.5, 47.5, 47.5, 47.5] };
+  const surface = { grip: [1, 1, 1, 1], rolling: [47.5, 47.5, 47.5, 47.5], grass: [false, false, false, false] };
   let slope = 0;         // 路面の坂（上りが +、rad）
   let pitchV = 0;
   let pitch = 0;
@@ -558,6 +558,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
         const at = { ...near, lateral: near.lateral + (sin * w.x + cos * w.y) * n.x + (cos * w.x - sin * w.y) * n.z };
         const grass = T.onGrass(at);
         const curb = !grass && Boolean(T.onCurb?.(at));
+        surface.grass[i] = grass;
         surface.grip[i] = grass ? 0.55 : curb ? 0.92 : 1;
         surface.rolling[i] = grass ? drag : curb ? 120 : 190 / 4;
         if (curb) { if (w.y > 0) left++; else right++; }
@@ -818,7 +819,10 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     renderer.setRenderTarget(mirrorTarget);
     renderer.state.buffers.depth.setMask(true);
     if (renderer.autoClear === false) renderer.clear();
-    renderer.render(scene, mirrorCam);
+    // 物の位置は、すぐあとの本番の描画で計算し直すので、ここでは前のコマの値を使う（全部の物をたどるので、2 回すると重い）
+    const prevAuto = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    try { renderer.render(scene, mirrorCam); } finally { scene.matrixWorldAutoUpdate = prevAuto; }
     group.visible = true;
     renderer.xr.enabled = prevXr;
     renderer.shadowMap.autoUpdate = prevShadow;
@@ -876,6 +880,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     get steerFeel() { return THREE.MathUtils.clamp(1.25 - Math.abs(dyn.state.slipFront) / (spec.tire.peakFront * 1.6), 0.35, 1); },
     /** タイヤがハンドルを回そうとする力（左へが +。1 = 重い）。ハンコンの FFB に使う */
     get steerTorque() { return dyn.state.steerTorque; },
+    /** タイヤの鳴き（{ front, rear, pitch, loud }。cardynamics.js の tireSqueal） */
+    squeal: () => tireSqueal(spec, dyn.state, surface.grass),
     /** エンジンの音の高さ（0〜1） */
     get rpm01() { return THREE.MathUtils.clamp((state.rpm - spec.idle) / (spec.redline - spec.idle), 0, 1); },
     setAuto(v) { state.auto = Boolean(v); },

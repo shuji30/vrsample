@@ -12,6 +12,12 @@ import * as THREE from 'three';
  * 頂点の高さは、背骨に直角な上の向き（cos θ, -sin θ）へ（y だけずらすと、曲げた所で体が細く・太くなる）。
  * ひれ・目などは anchor(t) の台に載せる。台は背骨といっしょに動いて傾く（gain で傾きを強める。尾びれ）
  */
+/**
+ * 体を曲げ直すのを、何コマに 1 回にするか。曲げるたびに全部の頂点と面の向きを計算し直すので、遠くて見分けられない
+ * ときは間をあける（泳ぐ位置・向きは毎コマ動く）。near は、毎コマ曲げる距離（m）
+ */
+export const bendEvery = (distance, near) => (distance < near ? 1 : distance < near * 2.5 ? 3 : 8);
+
 export function createSpine(geometry, ringOf, { rings, length, center = 0.42, headRigid = 0.12, waveStart = 0.3, waveK = 4.5 }) {
   const rest = geometry.attributes.position.array.slice();
   const posArr = geometry.attributes.position.array;

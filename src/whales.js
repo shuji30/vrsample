@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
-import { createSpine } from './spine.js';
+import { bendEvery, createSpine } from './spine.js';
 
 /**
  * ホエールウォッチング：沖のマッコウクジラ（親 18m と子 11m。クルーザーは 12.7m）。
@@ -796,7 +796,9 @@ export function createWhales({ blocked = () => false } = {}) {
       if (!w.g.visible) continue;
       w.arch += (archWant - w.arch) * Math.min(1, dt * 2);
       w.amp += (ampWant - w.amp) * Math.min(1, dt * 1.5);
-      if (!viewer || w.state === 'dive' || Math.hypot(viewer.x - w.x, viewer.z - w.z) < 500) w.spine.bend(w.arch, w.amp, w.phase);
+      const far = viewer ? Math.hypot(viewer.x - w.x, viewer.z - w.z) : 0;
+      w.frame = (w.frame ?? w.i) + 1;
+      if ((far < 500 || w.state === 'dive') && w.frame % bendEvery(far, 120) === 0) w.spine.bend(w.arch, w.amp, w.phase);
       // 背中から落ちたあとは、水の中でひねりを戻す
       if (w.state !== 'breach') w.roll = (w.roll ?? 0) * Math.max(0, 1 - dt * 1.5);
       w.g.rotation.set(w.pitch, w.yaw, w.roll ?? 0, 'YXZ');

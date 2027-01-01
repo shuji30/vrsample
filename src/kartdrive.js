@@ -6,7 +6,7 @@ import { BIKE_TRACK } from './biketrack.js';
 import { createWheelInput, FULL_DEGREES } from './wheel.js';
 import { createWheelFFB } from './wheelffb.js';
 import { createFfbBridge } from './ffbbridge.js';
-import { createEngineSound, createSignalSound } from './audio.js';
+import { createEngineSound, createSignalSound, createTireSound } from './audio.js';
 import { ROOM, ANNEX } from './room.js';
 
 /**
@@ -58,6 +58,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   const wheel = createWheelInput({ bridge });
   const ffb = createWheelFFB({ bridge });
   const engine = createEngineSound();
+  const tires = createTireSound();
   const signal = createSignalSound();
   const keys = new Set();
   let driving = false;
@@ -112,6 +113,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     player.setDriving(true);
     desktop.setDriving(true);
     if (!vehicle.silent) engine.start();   // シーソーなど、エンジンの無い乗り物は鳴らさない
+    if (vehicle.squeal) tires.start();
     if (renderer.xr.isPresenting) calibrateHead();
     world.onKartEnter?.(vehicle);
     // ハンコンをつなぎ直す。車（ハンドルで運転する乗り物）は、開いていても一度閉じてから開き直す
@@ -205,9 +207,11 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     if (!driving) return;
     driving = false;
     walkArmed.steer = walkArmed.throttle = walkArmed.brake = false;
+    walkArmed.from = null;
     player.setDriving(false);
     desktop.setDriving(false);
     engine.stop();
+    tires.stop();
     ffb.release();
     vehicle.side(tmp);
     if (renderer.xr.isPresenting) {
@@ -460,20 +464,27 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
    * ハンドルで向きを変え、アクセルで前へ、ブレーキで後ろへ。ハンコン（ゲームパッドでない機器）が
    * つながっているときだけ返す（ゲームパッドは、これまでどおり左スティックで歩く）。
    * 軸ごとに、一度「離した（まっすぐの）」値を見るまでは 0 とする。ペダルを踏んだまま降りたときや、
-   * ペダルの軸の読み違いで踏まれたままに見えるときに、勝手に歩き出さないように
+   * ペダルの軸の読み違いで踏まれたままに見えるときに、勝手に歩き出さないように。
+   * ハンドルは、切ったまま降りるとその角度で残る（FFB が止まり、自分では戻らない）ので、まっすぐを通らなくても、
+   * 降りたときから WALK_WAKE 度動かしたら効かせる。そのとき急に回り出さないように、0.4 秒かけて効かせていく
    */
-  const walkArmed = { steer: false, throttle: false, brake: false };
+  const WALK_WAKE = 8;
+  const walkArmed = { steer: false, throttle: false, brake: false, from: null, at: 0 };
   function walkInput() {
     if (driving) return null;
     // 設定の画面でキャリブレーションしているあいだは、回しても踏んでも歩かない（閉じたら、離すまで待つ）
-    if (wheel.panelOpen) { walkArmed.steer = walkArmed.throttle = walkArmed.brake = false; return null; }
+    if (wheel.panelOpen) { walkArmed.steer = walkArmed.throttle = walkArmed.brake = false; walkArmed.from = null; return null; }
     const w = wheel.read();
     if (w?.kind !== 'wheel') return null;
-    if (Math.abs(w.steer) < 0.05) walkArmed.steer = true;
+    if (!walkArmed.steer) {
+      walkArmed.from ??= w.angle;
+      if (Math.abs(w.steer) < 0.05 || Math.abs(w.angle - walkArmed.from) > WALK_WAKE) { walkArmed.steer = true; walkArmed.at = performance.now(); }
+    }
+    const ease = Math.min(1, (performance.now() - walkArmed.at) / 400);
     if (w.throttle < 0.05) walkArmed.throttle = true;
     if (w.brake < 0.05) walkArmed.brake = true;
     const out = {
-      steer: walkArmed.steer && Math.abs(w.steer) > 0.04 ? w.steer : 0,
+      steer: walkArmed.steer && Math.abs(w.steer) > 0.04 ? w.steer * ease : 0,
       throttle: walkArmed.throttle && w.throttle > 0.05 ? w.throttle : 0,
       brake: walkArmed.brake && w.brake > 0.05 ? w.brake : 0,
     };
@@ -594,6 +605,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // GT3 はエンジンの回転数をそのまま（ギアで上下する）
     const rpm = vehicle.rpm01 ?? Math.min(1, Math.abs(vehicle.speed) / spec.maxSpeed * 0.85 + input.throttle * 0.15);
     engine.update(rpm, input.throttle);
+    if (vehicle.squeal) tires.update(vehicle.squeal());
     ffb.update(dt, {
       angle: input.kind === 'wheel' ? input.angle : input.steer * wheel.fullDegrees,
       fullDegrees: wheel.fullDegrees,

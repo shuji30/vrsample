@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CIRCUIT, circuitNearest, circuitFrame, CIRCUIT_LENGTH } from './circuit.js';
+import { CIRCUIT, CIRCUIT_LENGTH, circuitBank, circuitFrame, circuitHalf, circuitNearest, circuitRail, circuitSurface, circuitWall } from './circuit.js';
 import { createCircuitMap } from './circuitmap.js';
 import { attachCarModel, CAR_MODELS } from './carmodel.js';
 import { CARS, createCarDynamics, tireSqueal, wheelAngle } from './cardynamics.js';
@@ -60,20 +60,21 @@ function numberTexture(text, color) {
 /**
  * コースの窓口（update が使う）。サーキットのほか、高速道路（road.js）も同じ形で渡せる。
  * nearest(x, z, sHint) → { s, lateral（左が +）, y }、frame(s) → { p, t, n }、
- * onGrass(near)：芝に出ているか、limit(after)：壁までの横の距離、targetY(after)：路面の高さ
+ * onGrass(near)：芝に出ているか、limit(after)：壁までの横の距離、targetY(after)：路面の高さ。
+ * あれば bank(near)：横の傾き（左が高いと +）、wall(after)：壁に沿う向き { t, n }
  */
-const CW = CIRCUIT.width / 2;
-const onCircuitBridge = (after) => after.y - CIRCUIT.origin.y > 0.3;
 export const CIRCUIT_TRACK = {
   length: CIRCUIT_LENGTH,
   nearest: (x, z, sHint) => circuitNearest(x, z, sHint),
   frame: (s) => circuitFrame(s),
-  onGrass: (near) => Math.abs(near.lateral) > CW + CIRCUIT.curb,
-  onCurb: (near) => Math.abs(near.lateral) > CW && Math.abs(near.lateral) <= CW + CIRCUIT.curb,
-  // 橋の上は、路面の縁の壁。ほかは外の防護壁
-  limit: (after) => (onCircuitBridge(after) ? CW + 0.6 : CIRCUIT.wall - 1.2),
-  // コースの上は路面、外は平らな地面（橋の上からは外へ出られない）
-  targetY: (after) => (Math.abs(after.lateral) < CW + CIRCUIT.curb + 0.5 || onCircuitBridge(after) ? after.y : CIRCUIT.origin.y),
+  onGrass: (near) => Math.abs(near.lateral) > circuitHalf(near.s) + CIRCUIT.curb,
+  onCurb: (near) => { const over = Math.abs(near.lateral) - circuitHalf(near.s); return over > 0 && over <= CIRCUIT.curb; },
+  // 外の防護壁（橋の上は、路面の縁の壁）。車の半分の幅だけ手前で止まる
+  limit: (after) => circuitRail(after.s, after.lateral) - 1.2,
+  wall: (after) => circuitWall(after.s, Math.sign(after.lateral) || 1),
+  bank: (near) => circuitBank(near.s, near.lateral),
+  // 路面・路肩・逃げ場の高さ（横の傾きも入っている）
+  targetY: (after) => after.y,
 };
 
 /** 車の模型（プレイヤーの車・女の子の車で共通） */
@@ -427,6 +428,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   let pitchV = 0;
   let pitch = 0;
   let roll = 0;
+  let tilt = 0;          // 路面の横の傾き（車から見て、左が高いと +）
   let dashIn = 0;
   let mapIn = 0;
   let mapCars = [];
@@ -444,7 +446,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     state.speed = 0;
     dyn.reset(0);
     pedal.steer = pedal.throttle = pedal.brake = 0;
-    slope = pitch = pitchV = roll = 0;
+    slope = pitch = pitchV = roll = tilt = 0;
     state.reverse = false;
     state.gear = 1;
     state.rpm = spec.idle;
@@ -455,7 +457,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   /** サーキットのグリッドへ（s の位置、横 lateral） */
   function placeOnCircuit(s, lateral) {
     const f = circuitFrame(s);
-    place(f.p.x + f.n.x * lateral, f.p.z + f.n.z * lateral, Math.atan2(f.t.x, f.t.z), f.p.y);
+    place(f.p.x + f.n.x * lateral, f.p.z + f.n.z * lateral, Math.atan2(f.t.x, f.t.z), CIRCUIT.origin.y + circuitSurface(s, lateral));
     state.s = s;
     state.atCircuit = true;
   }
@@ -546,6 +548,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     state.u = near.s / T.length;
     state.lateral = near.lateral;
     state.onGrass = T.onGrass(near);
+    // 横の傾き。コーナーでは内側へ引かれて、平らな道より少し速く回れる
+    if (T.bank) { const { n } = T.frame(near.s); tilt = T.bank(near) * (Math.cos(state.yaw) * n.x - Math.sin(state.yaw) * n.z); }
     // 路面は、車輪ごとに見る（片側だけ芝や縁石に乗ると、そちらへ取られる）
     if (T.onCurb || state.onGrass) {
       const { n } = T.frame(near.s);
@@ -576,7 +580,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     if (!wheel) delta += Math.max(0, Math.abs(beta) - 0.06) * Math.sign(beta) * 0.9;
     delta = THREE.MathUtils.clamp(delta, -0.55, 0.55);
     dyn.step(dt, {
-      delta, drive, engineBrake, brake, handbrake, reverse: state.reverse, slope,
+      delta, drive, engineBrake, brake, handbrake, reverse: state.reverse, slope, bank: tilt,
       grip: surface.grip,
       rolling: surface.rolling,
       // 助けは、ハンコンでは弱くする（足とハンドルで加減できるので）
@@ -599,7 +603,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     const after = T.nearest(group.position.x, group.position.z, state.s, group.position.y);
     const limit = T.limit(after);
     if (Math.abs(after.lateral) > limit) {
-      const f = T.frame(after.s);
+      const f = T.wall?.(after) ?? T.frame(after.s);
       const back = Math.abs(after.lateral) - limit;
       group.position.x -= f.n.x * Math.sign(after.lateral) * back;
       group.position.z -= f.n.z * Math.sign(after.lateral) * back;
@@ -653,6 +657,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     else roll += (THREE.MathUtils.clamp(dyn.state.ay * soft.roll, -soft.rollMax, soft.rollMax) - roll) * Math.min(1, dt * 6);
     group.rotation.set(0, state.yaw, 0);
     model.body.rotation.set(pitch - slope, 0, roll);
+    // 横に傾いた路面に、車輪ごと合わせる（運転席から見ているときは、上と同じ理由で傾けない）
+    model.root.rotation.z = fromSeat ? 0 : Math.atan(tilt);
     // 車輪
     model.wheels.forEach((w, i) => {
       w.spin.rotation.x += dyn.state.wheels[i].omega * dt;   // 空転・ロックも見える

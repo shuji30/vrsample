@@ -51,7 +51,7 @@ import { createCarousel, carouselBlocks } from './carousel.js';
 import { createCarouselGame } from './carouselgame.js';
 import { createFerrisWheel, ferrisBlocks, FERRIS, ferrisDeckY } from './ferriswheel.js';
 import { createFerrisGame } from './ferrisgame.js';
-import { createCircuit } from './circuit.js';
+import { CIRCUIT, createCircuit } from './circuit.js';
 import { createGT3 } from './gt3.js';
 import { createGT3Race } from './gt3race.js';
 import { createCorgi } from './corgi.js';
@@ -403,7 +403,7 @@ export function createWorld(renderer, scene, {
 
   // 丘の東のふもとのサーキットと GT3。家の右の芝生に飾ってある GT3 に乗ると、暗くなって
   // サーキットのグリッドへ移る（女の子も自分の GT3 で並ぶ）。降りると、暗くなって丘の上へ戻る
-  const circuit = createCircuit();
+  const circuit = createCircuit({ ground: park.hill.groundMaterial });   // 逃げ場の芝は、まわりの地面と同じ材質
   scene.add(circuit.group);
   scene.add(createTrackside({ quality: textureQuality }).group);   // 看板・タイヤの壁・観客・タイヤの跡
   const GT3_PARK = { x: 14.5, z: -0.6, yaw: -Math.PI / 2, y: 0.08 };   // y は飾り台の上面
@@ -1822,7 +1822,7 @@ export function createWorld(renderer, scene, {
         if (tennisGame?.active) tennisGame.stop();
         catchGame?.suspend();
         gt3Race?.start();
-        if (!gt3Race) gt3.placeOnCircuit(250, -3);
+        if (!gt3Race) gt3.placeOnCircuit(CIRCUIT.startAt - CIRCUIT.grid - CIRCUIT.slot, -3);
       } else if (kartGame) kartGame.playerDriving = true;
     },
     onKartExit: (v) => {

@@ -126,6 +126,18 @@ canvas { display: block; }
 }
 #overlay details[open] summary { margin-bottom: 4px; }
 
+/* おまけのダウンロード（ac/mod/ の zip） */
+#overlay .downloads { display: flex; flex-direction: column; gap: 6px; }
+#overlay .downloads a {
+  padding: 8px 12px;
+  border: 1px solid rgba(142, 240, 255, 0.5);
+  border-radius: 8px;
+  background: rgba(142, 240, 255, 0.15);
+  color: inherit;
+  text-decoration: none;
+}
+#overlay .downloads a:hover { background: rgba(142, 240, 255, 0.28); }
+
 #girl-name {
   display: flex;
   flex-wrap: wrap;

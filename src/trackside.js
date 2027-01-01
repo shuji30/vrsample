@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CIRCUIT, CIRCUIT_LENGTH, circuitCurvature, circuitElevation, circuitFrame, circuitNearest } from './circuit.js';
+import { CIRCUIT, CIRCUIT_LENGTH, CIRCUIT_ZONE, circuitCurvature, circuitElevation, circuitFrame, circuitHalf, circuitNearest, circuitRail, circuitRailPoint, circuitSurface } from './circuit.js';
 import { TRACK_LENGTH, groundHeight, trackPoint, trackTangent } from './karttrack.js';
 
 /**
@@ -8,7 +8,8 @@ import { TRACK_LENGTH, groundHeight, trackPoint, trackTangent } from './karttrac
  *   カートコース：路面のタイヤの跡
  * 同じ形は InstancedMesh にまとめる
  */
-const W = CIRCUIT.width / 2;
+/** これよりきつい所を、コーナーと見る（1/m） */
+const TIGHT = 1 / 135;
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
@@ -123,6 +124,58 @@ function panels(name, texture, list, w, h, total) {
   return mesh;
 }
 
+/** 防護壁に沿って len（m、負なら手前へ）進んだ s。壁は道に対して斜めに走るので、道の長さとは違う */
+function alongRail(s, side, len) {
+  const dir = Math.sign(len);
+  const f = { p: new THREE.Vector3(), t: new THREE.Vector3(), n: new THREE.Vector3() };
+  const at = (u) => { circuitFrame(u, f); const w = side * circuitRail(u, side); return [f.p.x + f.n.x * w, f.p.z + f.n.z * w]; };
+  let now = at(s);
+  for (let left = Math.abs(len); left > 1e-6;) {
+    const e = Math.min(0.3, left);
+    const next = at(s + dir * e);
+    s += (dir * e * e) / Math.max(0.05, Math.hypot(next[0] - now[0], next[1] - now[1]));
+    now = at(s);
+    left -= e;
+  }
+  return s;
+}
+
+/**
+ * 防護壁の内側に沿わせた看板。list：[s, side, 絵の番号]、1 枚は w × h（m）。壁の向きと曲がりに合わせて、1 枚を 4 つに折る
+ * （平らな板のまま道と平行に置くと、斜めに走る壁から端が離れたり、突き抜けたりする）
+ */
+function railBoards(name, texture, list, w, h, total) {
+  const pos = [];
+  const normal = [];
+  const uv = [];
+  const idx = [];
+  for (const [s, side, k] of list) {
+    // 左側の看板は進む向きに、右側の看板は逆向きに読む
+    const pts = [0, 0.25, 0.5, 0.75, 1].map((u) => circuitRailPoint(alongRail(s, side, side * (u - 0.5) * w), side, 0.25));
+    if (pts.some((p) => !p)) continue;   // 壁の無い所（橋の下など）
+    for (let j = 0; j < 4; j++) {
+      const a = pts[j];
+      const c = pts[j + 1];
+      const len = Math.hypot(c.x - a.x, c.z - a.z);
+      const b = pos.length / 3;
+      for (const [p, u, v] of [[a, j / 4, 0], [c, (j + 1) / 4, 0], [c, (j + 1) / 4, 1], [a, j / 4, 1]]) {
+        pos.push(p.x, p.y + v * h, p.z);
+        normal.push(-(c.z - a.z) / len, 0, (c.x - a.x) / len);
+        uv.push(u, 1 - (k + 1 - v) / total);
+      }
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture, side: THREE.DoubleSide }));
+  mesh.name = name;
+  return mesh;
+}
+
 /** コーナー（曲がりの強い所が続く区間）：[{ from, to, side（外側。左が +） }] */
 function corners() {
   const list = [];
@@ -130,7 +183,7 @@ function corners() {
   for (let s = 0; s < CIRCUIT_LENGTH; s += 2) {
     const k = circuitCurvature(s, 10);
     const side = -Math.sign(k);
-    if (Math.abs(k) > 1 / 75 && circuitElevation(s) < 0.3) {
+    if (Math.abs(k) > TIGHT && circuitElevation(s) < 0.3) {
       if (open && open.side === side) open.to = s;
       else { open = { from: s, to: s, side }; list.push(open); }
     } else if (open && s - open.to > 16) open = null;
@@ -149,26 +202,24 @@ export function createTrackside({ quality = 1 } = {}) {
   // --- 看板：コースのふちの防護壁の内側。直線と、ゆるいカーブに ----------------------------------------
   const boards = [];
   for (let s = 20; s < CIRCUIT_LENGTH - 10; s += 9) {
-    if (circuitElevation(s) > 0.2 || Math.abs(circuitCurvature(s, 10)) > 1 / 75) continue;
+    if (circuitElevation(s) > 0.2 || Math.abs(circuitCurvature(s, 10)) > TIGHT) continue;
     const block = Math.floor(s / 110);
     if (block % 3 === 2) continue;   // ところどころ空ける
     const side = block % 2 ? 1 : -1;
-    circuitFrame(s, f);
     // スタンドとピットの前は、見通しのために置かない
     if (Math.abs(s - CIRCUIT.startAt) < 55) continue;
-    const d = side * (CIRCUIT.wall - 0.25);
-    boards.push([f.p.x + f.n.x * d, f.p.y, f.p.z + f.n.z * d, yawOf() - side * (Math.PI / 2), (block * 3 + Math.floor(s / 9)) % BOARDS.length]);
+    boards.push([s, side, (block * 3 + Math.floor(s / 9)) % BOARDS.length]);
   }
-  group.add(panels('trackside:boards', boardTexture(), boards, 7.2, 1.05, BOARDS.length));
+  group.add(railBoards('trackside:boards', boardTexture(), boards, 7.2, 1.05, BOARDS.length));
 
   // --- コーナーの外のタイヤの壁（3 段積み。白と赤と黒） -------------------------------------------------
   const tires = [];
   for (const c of bends) {
-    for (let s = c.from - 4; s <= c.to + 10; s += 0.72) {
-      circuitFrame(s, f);
-      const d = c.side * (CIRCUIT.wall - 0.55);
+    for (let s = c.from - 4; s <= c.to + 10; s = alongRail(s, c.side, 0.9)) {
+      const p = circuitRailPoint(s, c.side, 0.55);
+      if (!p) continue;
       const paint = Math.floor(s / 5) % 3;
-      tires.push([f.p.x + f.n.x * d, f.p.y + 0.42, f.p.z + f.n.z * d, rand() * 6, paint === 0 ? 0xb8322a : paint === 1 ? 0xd9d7d0 : 0x1c1d1f]);
+      tires.push([p.x, p.y + 0.42, p.z, rand() * 6, paint === 0 ? 0xb8322a : paint === 1 ? 0xd9d7d0 : 0x1c1d1f]);
     }
   }
   // 横から見て 3 段に見える、くびれのある筒
@@ -200,8 +251,8 @@ export function createTrackside({ quality = 1 } = {}) {
       const s = c.from - d;
       if (s < 0 || circuitElevation(s) > 0.2 || bends.some((o) => s > o.from - 6 && s < o.to + 6)) return;
       circuitFrame(s, f);
-      const w = c.side * (W + 4.5);
-      marks.push([f.p.x + f.n.x * w, f.p.y + 0.35, f.p.z + f.n.z * w, yawOf() + Math.PI, i]);
+      const w = c.side * (circuitHalf(s) + 4.5);
+      marks.push([f.p.x + f.n.x * w, CIRCUIT.origin.y + circuitSurface(s, w) + 0.35, f.p.z + f.n.z * w, yawOf() + Math.PI, i]);
     });
   }
   if (marks.length) group.add(panels('trackside:distance', signMap, marks, 1.1, 1.1, 3));
@@ -209,7 +260,7 @@ export function createTrackside({ quality = 1 } = {}) {
   // --- 観客：スタンドの段に座っている -----------------------------------------------------------------
   circuitFrame(CIRCUIT.startAt, f);
   const yaw = yawOf();
-  const stand = new THREE.Vector3().copy(f.p).addScaledVector(f.n, -(CIRCUIT.wall + 6)).setY(CIRCUIT.origin.y);
+  const stand = new THREE.Vector3().copy(f.p).addScaledVector(f.n, -(CIRCUIT.wall + 6)).setY(CIRCUIT_ZONE.y);
   const bodies = [];
   const heads = [];
   const CLOTHES = [0xd8d4cb, 0x3b5f8f, 0xb8473a, 0xe0b04a, 0x4f7f5a, 0x2e3038, 0xc98aa0, 0x7f9fb8];
@@ -245,7 +296,7 @@ export function createTrackside({ quality = 1 } = {}) {
   const line = Float32Array.from({ length: N }, (_, i) => THREE.MathUtils.clamp(circuitCurvature(i * step, 22) * 210, -3.6, 3.6));
   group.add(tireMarks('trackside:marks', N, (i) => {
     circuitFrame(i * step, f);
-    return { x: f.p.x + f.n.x * line[i], y: f.p.y + 0.055, z: f.p.z + f.n.z * line[i], nx: f.n.x, nz: f.n.z, dark: dark[i] };
+    return { x: f.p.x + f.n.x * line[i], y: CIRCUIT.origin.y + circuitSurface(i * step, line[i]) + 0.055, z: f.p.z + f.n.z * line[i], nx: f.n.x, nz: f.n.z, dark: dark[i] };
   }, { gauge: 1.6, width: 0.62 }));
 
   // --- カートコースのタイヤの跡 -------------------------------------------------------------------------
@@ -275,14 +326,15 @@ export function circuitGroves({ height, avoid }) {
     for (const side of [-1, 1]) {
       if (rand() < 0.35) continue;
       circuitFrame(s + rand() * 20, f);
-      const off = side * (CIRCUIT.wall + 12 + rand() * 26);
+      const off = side * (circuitRail(s, side) + 12 + rand() * 26);
       const broad = rand() < 0.65;
       const n = 3 + Math.floor(rand() * 4);
       for (let i = 0; i < n; i++) {
         const x = f.p.x + f.n.x * off + (rand() - 0.5) * 22;
         const z = f.p.z + f.n.z * off + (rand() - 0.5) * 22;
         // コースのどの所からも離し（交差やヘアピンの内側）、スタンドとピットも避ける
-        if (Math.abs(circuitNearest(x, z).lateral) < CIRCUIT.wall + 6 || avoid(x, z)) continue;
+        const near = circuitNearest(x, z);
+        if (Math.abs(near.lateral) < circuitRail(near.s, near.lateral) + 6 || avoid(x, z)) continue;
         circuitFrame(CIRCUIT.startAt, f);
         const along = (x - f.p.x) * f.t.x + (z - f.p.z) * f.t.z;
         const across = (x - f.p.x) * f.n.x + (z - f.p.z) * f.n.z;

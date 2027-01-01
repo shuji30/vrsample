@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node scripts/serve.mjs .",
     "vendor": "node scripts/vendor.mjs",
-    "voice": "node scripts/voicevox.mjs"
+    "voice": "node scripts/voicevox.mjs",
+    "ac:track": "node ac/track/build.mjs",
+    "ac:car": "node ac/car/build.mjs"
   },
   "devDependencies": {
     "@pixiv/three-vrm": "3.5.5",

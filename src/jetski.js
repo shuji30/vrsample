@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SEA_LEVEL, hillHeight } from './hill.js';
 import { PIER, makeWake } from './cruiser.js';
+import { dressCraft } from './craftmodel.js';
 
 /**
  * ジェットスキー。桟橋の本体の西の横に、西（沖）を向けてつないである。
@@ -110,6 +111,40 @@ function makeModel() {
   return { g, chrome, dark };
 }
 
+/** 計器の画面（models/jetski.glb の Screen の上）。速さ（km/h）が変わったときだけ描き直す。null は消えている */
+function makeGauge(model) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 72;
+  const x = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.128, 0.072), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  face.position.set(0, 0.9555, 0.4523);
+  face.rotation.set(-Math.PI / 2 + 0.55, 0, Math.PI, 'YXZ');
+  model.add(face);
+  let shown;
+  return (kmh) => {
+    if (kmh === shown) return;
+    shown = kmh;
+    x.fillStyle = '#0a1016';
+    x.fillRect(0, 0, 128, 72);
+    if (kmh !== null) {
+      x.fillStyle = '#dff3ff';
+      x.textAlign = 'right';
+      x.font = 'bold 46px sans-serif';
+      x.fillText(String(kmh), 84, 46);
+      x.font = '14px sans-serif';
+      x.fillText('km/h', 122, 46);
+      x.fillStyle = '#1d3340';
+      x.fillRect(8, 56, 112, 8);
+      x.fillStyle = '#38c8ff';
+      x.fillRect(8, 56, 112 * Math.min(1, kmh / (MAX * 3.6)), 8);
+    }
+    tex.needsUpdate = true;
+  };
+}
+
 export function createJetski({ blocked = () => false } = {}) {
   const group = new THREE.Group();
   group.name = 'jetski';
@@ -142,6 +177,9 @@ export function createJetski({ blocked = () => false } = {}) {
   const girlPivot = new THREE.Object3D();
   girlPivot.position.set(0, SEAT_TOP, -1.0);
   model.add(girlPivot);
+  // 見た目は models/jetski.glb（blender/craft/build_jetski.py）。読めるまで・読めないときは、上の模型のまま
+  let gauge = null;
+  dressCraft('./models/jetski.glb', { shell: [model], keep: [girlPivot], parts: { Body: model, Steer: steering }, after: () => { gauge = makeGauge(model); } });
   const wake = makeWake();
   group.add(wake);
 
@@ -178,6 +216,7 @@ export function createJetski({ blocked = () => false } = {}) {
     model.position.y = bob;
     model.rotation.set(pitch + Math.sin(time * 1.7) * 0.015, 0, roll + Math.sin(time * 1.3) * 0.02, 'YXZ');
     steering.rotation.y = state.steer * 0.35;
+    gauge?.(riding ? Math.round(Math.abs(v) * 3.6) : null);
     const len = Math.min(24, Math.abs(v) * 1.5);
     wake.visible = v > 0.8;
     wake.scale.set(2.2 + v * 0.35, len, 1);

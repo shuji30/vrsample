@@ -495,7 +495,7 @@ export function createWorld(renderer, scene, {
   }) : null;
   let corgiMode = '';
 
-  // 家の左の芝生のメリーゴーランド。プレイヤーが木馬に乗ると、女の子がすぐ内側の馬車に座る
+  // 家の左の芝生のメリーゴーランド。プレイヤーが木馬に乗ると、女の子がすぐ前の木馬に横乗りする
   const carousel = createCarousel();
   scene.add(carousel.group);
   let carouselRidden = false;

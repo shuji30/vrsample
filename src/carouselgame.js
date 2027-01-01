@@ -5,16 +5,19 @@ import { CAROUSEL } from './carousel.js';
 
 /**
  * メリーゴーランド（女の子の側）。プレイヤーが木馬に乗ると、女の子は遊びをやめて歩いてきて、
- * すぐ内側の馬車に座り、前の手すりを握る。回りはじめると喜び、ときどき隣のプレイヤーに話しかける。
+ * すぐ前の木馬に横乗りして、片手で棒を握り、振り返ってプレイヤーを見つめる。回りはじめると喜び、ときどき話しかける。
  * プレイヤーが降りると、止まるのを待ってから降りて、キャッチボールへ戻る。
  *
  * 歩く道：庭の左の端（x -6）から、メリーゴーランドのまわり（半径 4.2m の円）を回って、
- * 馬車の外側の乗り込む所へ。回転台を突っ切らないように、円に沿った点を足す。
+ * 前の木馬の外側の乗り込む所へ。回転台を突っ切らないように、円に沿った点を足す。
  */
 
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 const WALK = 1.2;
-const GET_IN = 1.0;
+const GET_IN = 1.4;
+const HOP = 0.35;        // 鞍へ上がるときに、いちど上へ持ち上がる高さ（m）
+/** 鞍の上で振り返る姿勢（ラジアン。twist は + で左、side は + で左へ傾く、tilt は首をかしげる） */
+const LOOK = { twist: -0.28, side: 0.04, tilt: 0.08 };
 /** 庭からメリーゴーランドへ出る所（庭の左の端） */
 const GARDEN_EDGE = new THREE.Vector2(-6.2, -4.8);
 const RING = CAROUSEL.radius + 1.0;
@@ -35,9 +38,7 @@ export function createCarouselGame({ character, carousel, voice = null }) {
   const board = new THREE.Vector3();
   const left = new THREE.Vector3();
   const right = new THREE.Vector3();
-  const axis = new THREE.Vector3();
-  const gaze = new THREE.Object3D();
-  gaze.userData = { held: false, velocity: new THREE.Vector3() };
+  const UP = new THREE.Vector3(0, 1, 0);
 
   function start() {
     if (state !== 'off') return;
@@ -106,16 +107,21 @@ export function createCarouselGame({ character, carousel, voice = null }) {
     out.y = body.seatRootY(out.y);
     return out;
   }
-  function holdRail() {
-    carousel.girlRail(1, left);
-    carousel.girlRail(-1, right);
-    const lx = Math.cos(body.yaw);
-    const lz = -Math.sin(body.yaw);
-    const leftness = (p) => (p.x - body.position.x) * lx + (p.z - body.position.z) * lz;
-    if (leftness(left) < leftness(right)) { const t = left.clone(); left.copy(right); right.copy(t); }
-    carousel.girlRailAxis(axis);
-    body.reachHands({ left: { target: left, amount: 1, grip: axis }, right: { target: right, amount: 1, grip: axis } });
-    body.setGrip(1);
+  /** 左手で棒を握り、右手は膝の上（スカートの前）に置く */
+  function holdPole() {
+    carousel.girlPole(left);
+    carousel.girlSeat(seat);
+    const fx = Math.sin(body.yaw);
+    const fz = Math.cos(body.yaw);
+    right.set(seat.x + fx * 0.25 - fz * 0.05, seat.y + 0.14, seat.z + fz * 0.25 + fx * 0.05);
+    body.reachHands({ left: { target: left, amount: 1, grip: UP }, right: { target: right, amount: 1, lap: true } });
+    body.setGrip(1, 'left');
+    body.setGrip(0.2, 'right');
+  }
+  /** 横乗り。上半身をプレイヤーのほうへひねり、見つめ続ける */
+  function sit(amount) {
+    body.setSeat(amount, 'upright', { skirt: true });
+    body.setFootFloor(null);
   }
 
   function update(dt) {
@@ -133,17 +139,17 @@ export function createCarouselGame({ character, carousel, voice = null }) {
         if (followPath(dt)) { state = 'getIn'; timer = 0; from.copy(body.position); }
         break;
       case 'getIn': {
-        // 台に上がって、馬車に座る（段差 0.25m も、座る高さへ持ち上げるあいだに越える）
+        // 台に上がって、鞍へ横に腰かける
         timer += dt;
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);
         seatPoint(seat);
         body.position.lerpVectors(from, seat, e);
+        body.position.y += Math.sin(Math.PI * k) * HOP;
         body.turnTowards(carousel.girlYaw(), dt);
         if (k > 0.5) body.setYaw(carousel.girlYaw());
-        body.setSeat(e, 'upright');
-        body.setFootFloor(carousel.girlFloorY());
-        if (k > 0.5) holdRail();
+        sit(e);
+        if (k > 0.5) holdPole();
         if (k >= 1) { state = 'ride'; carousel.girlSeated = true; voice?.say('carouselReady'); }
         break;
       }
@@ -151,13 +157,12 @@ export function createCarouselGame({ character, carousel, voice = null }) {
         seatPoint(seat);
         body.position.copy(seat);
         body.setYaw(carousel.girlYaw());
-        body.setSeat(1, 'upright');
-        body.setFootFloor(carousel.girlFloorY());
-        holdRail();
-        // 外側の木馬に乗っているプレイヤーを見る
-        carousel.eye(gaze.position);
-        character.watch(gaze);
-        body.setAttend(false);
+        sit(1);
+        holdPole();
+        // すぐ後ろの木馬に乗っているプレイヤーを、振り返って見つめる
+        character.watch(null);
+        body.setTorso({ twist: LOOK.twist, side: LOOK.side, tilt: LOOK.tilt });
+        body.setAttend(playerRiding, { steady: playerRiding });
         if (carousel.running && !wasRunning) voice?.say('carouselStart');
         wasRunning = carousel.running;
         chatIn -= dt;
@@ -171,7 +176,9 @@ export function createCarouselGame({ character, carousel, voice = null }) {
         const k = Math.min(1, timer / GET_IN);
         const e = k * k * (3 - 2 * k);
         body.position.lerpVectors(from, board.setY(0), e);
-        body.setSeat(1 - e, 'upright');
+        body.position.y += Math.sin(Math.PI * k) * HOP * 0.6;
+        body.setTorso();
+        sit(1 - e);
         if (k > 0.3) { body.reachHands(null); body.setGrip(0); }
         if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
         break;
@@ -189,6 +196,7 @@ export function createCarouselGame({ character, carousel, voice = null }) {
   function finish() {
     body.reachHands(null);
     body.setGrip(0);
+    body.setTorso();
     body.setFootFloor(null);
     body.setAttend(true);
     carousel.girlSeated = false;

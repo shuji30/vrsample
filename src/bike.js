@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BIKE_TRACK, nearestOnBikeTrack } from './biketrack.js';
+import { dressCraft } from './craftmodel.js';
+import { mergeShadows } from './merge.js';
 
 /**
  * ポケバイ（小さなバイク）。カート（kart.js）と同じ窓口（group / body / state / steering /
@@ -12,8 +14,9 @@ import { BIKE_TRACK, nearestOnBikeTrack } from './biketrack.js';
  * バックは歩くくらい（ブレーキを踏み続けて止まってから）。
  */
 export const BIKE = {
-  length: 1.1,
-  wheelBase: 0.78,
+  length: 0.92,
+  wheelBase: 0.655,     // 見た目の前輪と後輪の間
+  turnBase: 0.78,       // 曲がり方の計算に使う長さ（大きいほどゆるく曲がる）
   wheelRadius: 0.13,
   eyeHeight: 0.95,
   seatZ: -0.05,
@@ -47,20 +50,20 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
   const add = (mesh, parent = body) => { mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh; };
 
   // フレーム・タンク・シート・前のカウル・テールカウル
-  const frame = add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.7), metal));
-  frame.position.set(0, 0.2, 0.36);
-  const tank = add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.3), paint));
-  tank.position.set(0, 0.36, 0.42);
+  const frame = add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.5), metal));
+  frame.position.set(0, 0.2, 0.24);
+  const tank = add(new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.11, 0.22), paint));
+  tank.position.set(0, 0.4, 0.36);
   const seat = add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.3), dark));
   seat.position.set(0, 0.35, 0.12);
   const tail = add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.2), paint));
   tail.position.set(0, 0.36, -0.06);
   tail.rotation.x = -0.25;
   const cowl = add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.2), paint));
-  cowl.position.set(0, 0.36, 0.72);
+  cowl.position.set(0, 0.36, 0.56);
   cowl.rotation.x = -0.45;
   const screen = add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.02), new THREE.MeshStandardMaterial({ color: 0x9fd0ff, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.55 })));
-  screen.position.set(0, 0.52, 0.76);
+  screen.position.set(0, 0.52, 0.6);
   screen.rotation.x = -0.6;
   const engine = add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.2), dark));
   engine.position.set(0, 0.16, 0.28);
@@ -73,7 +76,7 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
 
   // ハンドル（フォークの上。steering を回すと前輪も切れる）
   const steering = new THREE.Group();
-  steering.position.set(0, 0.5, 0.6);
+  steering.position.set(0, 0.5, 0.485);
   body.add(steering);
   const bar = add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.46, 8), metal), steering);
   bar.rotation.z = Math.PI / 2;
@@ -99,6 +102,26 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
     wheels.push({ knuckle, wheel: w, hub, front });
   }
 
+  // 見た目は models/bike.glb（blender/craft/build_bike.py）。読めるまで・読めないときは、上の模型のまま。
+  // 前のフォークと前輪は、傾いた軸（ハンドルの根もと → 前輪の中心）のまわりに切れる。前輪の中心は動かない
+  const front = new THREE.Group();
+  front.position.copy(steering.position);
+  lean.add(front);
+  const rake = new THREE.Vector3(0, steering.position.y - BIKE.wheelRadius, steering.position.z - BIKE.wheelBase).normalize();
+  dressCraft('./models/bike.glb', {
+    shell: [lean],
+    parts: { Body: body, Steer: steering, Fork: front, Wheel_R: wheels[1].knuckle },
+    colors: { Paint: color },
+    after: (part) => {
+      const wheel = part('Wheel_F');
+      wheel.position.sub(front.position);
+      front.add(wheel);
+      mergeShadows(wheel, { key: 'bike:Wheel_F' });
+      wheels[0].wheel = wheels[0].hub = wheel;
+      wheels[1].wheel = wheels[1].hub = wheels[1].knuckle.getObjectByName('Wheel_R');
+    },
+  });
+
   const state = {
     speed: 0, steer: 0, yaw: 0, lean: 0, onGrass: false, trackIndex: -1, u: 0, lateral: 0,
     brakeHeld: 0, hit: 0, travelYaw: 0, slip: 0, pitch: 0, roll: 0, boost: 1,
@@ -118,6 +141,7 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
     lean.rotation.z = -state.lean;
     const angle = state.steer * steerLimit();
     steering.rotation.y = angle;
+    front.quaternion.setFromAxisAngle(rake, angle);
     for (const w of wheels) {
       if (w.front) w.knuckle.rotation.y = angle;
       w.wheel.rotation.x = spin;
@@ -171,7 +195,7 @@ export function createBike({ color = 0xf2a31b, name = 'bike' } = {}) {
 
       const delta = state.steer * steerLimit();
       const turnSpeed = Math.sign(state.speed || 1) * Math.max(Math.abs(state.speed), throttle * 0.8, brake * 0.5);
-      let yawRate = (turnSpeed * Math.tan(delta)) / BIKE.wheelBase;
+      let yawRate = (turnSpeed * Math.tan(delta)) / BIKE.turnBase;
       const speed = Math.abs(state.speed);
       if (speed > 0.5) {
         const limit = BIKE.grip / speed;

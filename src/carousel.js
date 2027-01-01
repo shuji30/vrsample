@@ -3,17 +3,18 @@ import { mergeStatic, mergeShadows } from './merge.js';
 import { addBulbGlow, addLightPool } from './nightglow.js';
 import { createHorseModel, poseHorse } from './horse.js';
 import { audioContext, bus } from './mixer.js';
+import { dressCraft, instances } from './craftmodel.js';
 
 /**
  * メリーゴーランド。家の左の芝生に置く。
  *
- * 回転台（半径 3.2m、高さ 0.25m）に、支柱ごとに上下する木馬が 6 頭と、二人がけの馬車が 1 台。
+ * 回転台（半径 3.2m、高さ 0.25m）に、棒ごと上下する木馬が 6 頭。
  * 真ん中の柱と、紅白の縞の屋根、屋根のふちの電球（夜は光る）。回るあいだは、手回しオルガン風の
  * ワルツを WebAudio で合成して鳴らす（外の音源は使わない）。
  *
  * 乗り物の窓口（kartdrive.js の乗り降り・VR の目線合わせ・視点をそのまま使う）。プレイヤーは
- * 馬車の外側の木馬に乗る。女の子はスカートなので木馬にはまたがらず、すぐ内側の馬車に座る
- * （carouselgame.js）。前に目隠しの板がある。
+ * 0 番の木馬に乗る。女の子は、すぐ前の木馬（1 番）に横乗りする（脚は内側へそろえる。スカートなので、またがらない）。
+ * 片手で棒を握り、振り返ってプレイヤーを見つめる（carouselgame.js）。
  *
  * 回り方：乗って、女の子が座ったら（来なければ 8 秒たったら）ゆっくり回りはじめ、1 周 14 秒で回る。
  * 降りると、ゆっくり止まる。VR で酔いにくいよう、速くしすぎず、加速も減速もゆるやかにする。
@@ -25,19 +26,25 @@ export const CAROUSEL = {
   radius: 3.2,
   height: 0.25,
   horseRadius: 2.45,
-  carriageRadius: 1.55,
   omega: (Math.PI * 2) / 14,
   accel: 0.08,     // rad/s²
 };
 const HORSES = 6;
 const HORSE_BACK = 0.3;
+/** 鞍の上の高さ（木馬の上下する台から） */
+const SADDLE = 0.3 + 1.52 * 0.62;
+/**
+ * 女の子の横乗り（木馬のローカル）。yaw：体の向き（-90° で真横の内側。そこから後ろのプレイヤーのほうへ少し回す）。
+ * 前の馬から見たプレイヤーは -150° の向き。x・z：腰を下ろす所。pole：棒を握る高さ（鞍の上から）
+ */
+export const GIRL_RIDE = { horse: 1, yaw: -1.95, x: 0.05, z: -0.37, pole: 0.36 };
 const COLORS = [
-  { coat: 0xf5f1ea, dark: 0xd9b24a },   // 白に金のたてがみ
-  { coat: 0xf2b8c8, dark: 0xb05078 },
-  { coat: 0xd9a441, dark: 0x7a4a1a },
-  { coat: 0xa9c8f0, dark: 0x3a5a9a },
-  { coat: 0xf5f1ea, dark: 0x8a6ad0 },
-  { coat: 0x7a4a2a, dark: 0x2a1d16 },
+  { coat: 0xf5f1ea, dark: 0xd9b24a, saddle: 0x24508c },   // 白に金のたてがみ
+  { coat: 0xf0c4cc, dark: 0xa8506e, saddle: 0x8c2a4a },
+  { coat: 0xd0a050, dark: 0xf0e2c0, saddle: 0x7a2418 },
+  { coat: 0xb4cae6, dark: 0x3a5a9a, saddle: 0x2a3c78 },
+  { coat: 0xf5f1ea, dark: 0x7c62b8, saddle: 0x4c3488 },
+  { coat: 0x7a4a2a, dark: 0x2a1d16, saddle: 0x1e6048 },
 ];
 
 /** 歩けない所か（回転台と、そのまわり。margin は体の半径ぶん） */
@@ -188,19 +195,20 @@ export function createCarousel() {
   valance.material.side = THREE.DoubleSide;
   valance.position.y = roofY - 0.17;
   rotor.add(valance);
+  const BULBS = 48;      // 飾り板 1 枚に 4 つ
   const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffd070, emissiveIntensity: 0.6, roughness: 0.3 });
   const bulbGeo = new THREE.SphereGeometry(0.045, 8, 6);
-  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, 40);
+  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, BULBS);
   const m4 = new THREE.Matrix4();
-  for (let i = 0; i < 40; i++) {
-    const a = (i / 40) * Math.PI * 2;
+  for (let i = 0; i < BULBS; i++) {
+    const a = ((i + 0.5) / BULBS) * Math.PI * 2;
     m4.makeTranslation(Math.cos(a) * (C.radius + 0.34), roofY - 0.17, Math.sin(a) * (C.radius + 0.34));
     bulbs.setMatrixAt(i, m4);
   }
   rotor.add(bulbs);
   // 夜の灯り：電球の光ぼけ（回転台といっしょに回る）と、足もとの光だまり（回らない）
-  const bulbGlow = addBulbGlow(rotor, Array.from({ length: 40 }, (_, i) => {
-    const a = (i / 40) * Math.PI * 2;
+  const bulbGlow = addBulbGlow(rotor, Array.from({ length: BULBS }, (_, i) => {
+    const a = ((i + 0.5) / BULBS) * Math.PI * 2;
     return new THREE.Vector3(Math.cos(a) * (C.radius + 0.34), roofY - 0.17, Math.sin(a) * (C.radius + 0.34));
   }), { size: 0.9 });
   // 台の上と、まわりの芝。台の上は少し強く
@@ -216,11 +224,12 @@ export function createCarousel() {
     // 反時計まわりに回るので、進む向きは (-sin a, cos a)
     holder.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a));
     rotor.add(holder);
-    const pole = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, roofY - C.height, 8), gold));
-    pole.position.y = (roofY - C.height) / 2;
-    holder.add(pole);
     const bob = new THREE.Group();
     holder.add(bob);
+    // 棒は馬といっしょに上下する（下の端は床の下、上の端は天井の上に隠れる）
+    const pole = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, roofY - C.height + 0.3, 8), gold));
+    pole.position.y = (roofY - C.height) / 2;
+    bob.add(pole);
     const model = createHorseModel({ ...COLORS[i], blaze: false, saddle: true });
     model.root.scale.setScalar(0.62);
     // 脚は地面に着かない（浮いて走る形）。支柱が乗り手のすぐ前（首の付け根）を通るよう、
@@ -232,48 +241,6 @@ export function createCarousel() {
     bob.add(model.root);
     horses.push({ holder, bob, model, phase: i * 1.7 });
   }
-  // 馬車（プレイヤーの馬の内側、少し後ろ）
-  const carriageAngle = -0.18;
-  const carriage = new THREE.Group();
-  carriage.position.set(Math.cos(carriageAngle) * C.carriageRadius, C.height, Math.sin(carriageAngle) * C.carriageRadius);
-  carriage.rotation.y = Math.atan2(-Math.sin(carriageAngle), Math.cos(carriageAngle));
-  rotor.add(carriage);
-  const cartMat = new THREE.MeshStandardMaterial({ color: 0x3a78c8, roughness: 0.45, metalness: 0.2 });
-  // 床は低い板（足を置く所）、座面は台の上。以前は床の箱が座面のすぐ下まであって、脚が埋まった
-  const cartFloor = shade(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 1.0), cartMat));
-  cartFloor.position.set(0, 0.03, 0);
-  carriage.add(cartFloor);
-  const pedestal = shade(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.37, 0.4), cartMat));
-  pedestal.position.set(0, 0.06 + 0.185, -0.24);
-  carriage.add(pedestal);
-  const seat = shade(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.06, 0.42), cream));
-  seat.position.set(0, 0.46, -0.23);
-  carriage.add(seat);
-  for (const s of [-1, 1]) {
-    const wall = shade(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 1.0), cartMat));
-    wall.position.set(s * 0.43, 0.3, 0);
-    carriage.add(wall);
-  }
-  const backrest = shade(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 0.08), cartMat));
-  backrest.position.set(0, 0.62, -0.44);
-  carriage.add(backrest);
-  const swirl = shade(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.035, 8, 20, Math.PI), gold));
-  swirl.position.set(0, 0.9, -0.44);
-  carriage.add(swirl);
-  // 前の目隠しの板（外から見て、座った膝の奥が見えないように）と、握る手すり
-  const front = shade(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.62, 0.08), cartMat));
-  front.position.set(0, 0.31, 0.46);
-  carriage.add(front);
-  const rail = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.7, 10), gold));
-  rail.rotation.z = Math.PI / 2;
-  rail.position.set(0, 0.72, 0.36);
-  carriage.add(rail);
-  for (const s of [-1, 1]) {
-    const post = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 8), gold));
-    post.position.set(s * 0.33, 0.63, 0.4);
-    carriage.add(post);
-  }
-
   // 乗るときにつかめる所：プレイヤーの馬のまわりの見えない箱
   const player = horses[0];
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.2, 1.4), new THREE.MeshBasicMaterial({ visible: false }));
@@ -282,6 +249,32 @@ export function createCarousel() {
   const steering = new THREE.Object3D();
   steering.position.set(0, 1.25, 0.05);
   player.bob.add(steering);
+
+  // 見た目は models/carousel.glb（blender/craft/build_carousel.py）。読めるまで・読めないときは、上の模型のまま。
+  // 木馬は 2 通りの姿を 3 頭ずつ。同じ姿の馬は、材質ごとに 1 回で描く（体・たてがみ・鞍の色だけ 1 頭ずつ変える）
+  let herds = null;
+  dressCraft('./models/carousel.glb', {
+    shell: [group],
+    keep: [bulbs, pool.mesh, body],
+    parts: { Body: group, Rotor: rotor },
+    colors: { Coat: 0xffffff, Hair: 0xffffff, Saddle: 0xffffff },
+    make: (part) => {
+      const sphere = new THREE.Sphere(new THREE.Vector3(0, 1.6, 0), C.radius + 1.2);
+      const made = ['Horse_A', 'Horse_B'].map((name, k) => {
+        const own = horses.map((h, i) => ({ h, i })).filter(({ i }) => i % 2 === k);
+        const herd = instances(part(name), own.length, {
+          key: `carousel:${name}`, sphere,
+          tints: { Coat: own.map(({ i }) => COLORS[i].coat), Hair: own.map(({ i }) => COLORS[i].dark), Saddle: own.map(({ i }) => COLORS[i].saddle) },
+        });
+        return { ...herd, own: own.map(({ h }) => h) };
+      });
+      const all = new THREE.Group();
+      all.add(...made.map((m) => m.group));
+      all.userData.herds = made;
+      return all;
+    },
+    after: (part, root, made) => { herds = made.userData.herds; delete made.userData.herds; rotor.add(made); pose(0); },
+  });
 
   const music = createWaltz();
   const state = {
@@ -305,8 +298,16 @@ export function createCarousel() {
       // 回っているときだけ上下（止まると真ん中の高さに戻る）
       const k = Math.min(1, state.omega / C.omega);
       h.bob.position.y = 0.14 * Math.sin(state.angle * 3 + h.phase) * k;
-      poseHorse(h.model, { phase: 0.15, gait: 3, amount: 0.7, time, headDown: 0 });
+      if (!herds) poseHorse(h.model, { phase: 0.15, gait: 3, amount: 0.7, time, headDown: 0 });
     });
+    for (const { own, place, commit } of herds ?? []) {
+      own.forEach((h, i) => {
+        h.holder.updateMatrix();
+        h.bob.updateMatrix();
+        place(i, m4.multiplyMatrices(h.holder.matrix, h.bob.matrix));
+      });
+      commit();
+    }
     const lit = 0.5 + 0.5 * Math.max(0, Math.sin(time * 6));
     // 夜はいつも灯す（回っているあいだは、またたく）
     bulbMat.emissiveIntensity = running ? 0.8 + 0.6 * lit + night * 1.6 : 0.5 + night * 2.2;
@@ -391,33 +392,31 @@ export function createCarousel() {
       const d = Math.hypot(dx, dz) || 1;
       return out.set(C.x + (dx / d) * (C.radius + 0.7), 0, C.z + (dz / d) * (C.radius + 0.7));
     },
-    /** 女の子の座る所（馬車の座面の上面）と向き */
+    /** 女の子の座る所（前の木馬の鞍の上）と、横乗りの体の向き */
     girlSeat(out = new THREE.Vector3()) {
-      carriage.updateMatrixWorld(true);
-      return carriage.localToWorld(out.set(0.18, 0.49, -0.2));
+      const { bob } = horses[GIRL_RIDE.horse];
+      bob.updateWorldMatrix(true, false);
+      return bob.localToWorld(out.set(GIRL_RIDE.x, SADDLE, GIRL_RIDE.z));
     },
-    /** 馬車の床（足を置く所）の高さ（ワールド） */
-    girlFloorY() { carriage.updateMatrixWorld(true); return carriage.localToWorld(tmp.set(0, 0.06, 0)).y; },
     girlYaw() {
-      carriage.getWorldDirection(tmp);
+      const { bob } = horses[GIRL_RIDE.horse];
+      bob.updateWorldMatrix(true, false);
+      tmp.set(Math.sin(GIRL_RIDE.yaw), 0, Math.cos(GIRL_RIDE.yaw)).transformDirection(bob.matrixWorld);
       return Math.atan2(tmp.x, tmp.z);
     },
-    /** 女の子が乗り込む所（馬車の外側の、台の外） */
+    /** 女の子が乗り込む所（前の木馬の外側の、台の外） */
     girlBoard(out = new THREE.Vector3()) {
-      carriage.getWorldPosition(tmp);
+      horses[GIRL_RIDE.horse].holder.getWorldPosition(tmp);
       const dx = tmp.x - C.x;
       const dz = tmp.z - C.z;
       const d = Math.hypot(dx, dz) || 1;
       return out.set(C.x + (dx / d) * (C.radius + 0.6), 0, C.z + (dz / d) * (C.radius + 0.6));
     },
-    /** 女の子の握る手すり（左右）と、その向き */
-    girlRail(side, out = new THREE.Vector3()) {
-      carriage.updateMatrixWorld(true);
-      return carriage.localToWorld(out.set(0.18 + side * 0.17, 0.72, 0.36));
-    },
-    girlRailAxis(out = new THREE.Vector3()) {
-      carriage.updateMatrixWorld(true);
-      return out.set(1, 0, 0).transformDirection(carriage.matrixWorld);
+    /** 女の子の握る棒（馬といっしょに上下する）。向きは真上 */
+    girlPole(out = new THREE.Vector3()) {
+      const { bob } = horses[GIRL_RIDE.horse];
+      bob.updateWorldMatrix(true, false);
+      return bob.localToWorld(out.set(0, SADDLE + GIRL_RIDE.pole, 0));
     },
     set girlSeated(v) { girlSeated = Boolean(v); },
     /** 女の子が乗りに向かっている（回りはじめるのを待つ） */

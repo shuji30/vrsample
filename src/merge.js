@@ -250,6 +250,7 @@ export function checkMerged() {
   const bad = new Map();
   const now = new THREE.Matrix4();
   for (const { mesh, body, relative, material, color, shadow } of merged) {
+    if (mesh.userData.replaced) continue;   // GLB と入れ替えて隠した模型（craftmodel.js）
     mesh.updateWorldMatrix(true, false);
     now.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
     let why = '';

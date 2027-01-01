@@ -138,6 +138,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
         // いちばん下では、足を地面に着ける（地面へめり込ませない）
         body.setFootFloor(0);
         holdHandles(e);      // 手は少しずつ伸ばす
+        body.setClothBoard(seesaw.board.matrix, seesaw.board, e);
         if (k >= 1) { state = 'ride'; seesaw.girlSeated = true; voice?.say('seesawReady'); }
         break;
       }
@@ -147,6 +148,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
         body.setYaw(seesaw.girlYaw());
         body.setSeat(1, 'upright', { skirt: true, straddle: true });
         holdHandles();
+        body.setClothBoard(seesaw.board.matrix, seesaw.board, 1);
         // 向かいのプレイヤー（の目の高さ）を見る
         seesaw.eye(gaze.position);
         character.watch(gaze);
@@ -174,6 +176,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
         body.position.lerpVectors(from, side, e);
         body.setSeat(1 - e, 'upright', { skirt: true, straddle: true });
         holdHandles(1 - e);
+        body.setClothBoard(seesaw.board.matrix, seesaw.board, 1 - e);
         if (k >= 1) { body.setSeat(0, 'upright'); body.position.y = 0; finish(); }
         break;
       }
@@ -194,6 +197,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
   }
 
   function finish() {
+    body.setClothBoard(null, null, 0);
     body.setTorso();
     body.reachHands(null);
     body.setGrip(0);

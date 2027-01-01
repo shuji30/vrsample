@@ -18,7 +18,7 @@ import { DEFAULT_GIRL_MODEL, girlModelId } from './girlchoice.js';
  *   chat ：座って話すとき。ask 女の子から聞いてくる割合、idle だまっていて、ひとりごとを言うまでの秒、greet 近づいたときに声をかける割合
  *   lines：せりふの好み（voice.js の LINES の中から選ぶ。声のファイルがもうあるもの）
  *   own  ：その子だけのせりふ。声のファイルがあるものだけ使う（無いあいだは lines から選ぶ。ほかの声が混ざらないように）。
- *          声は、VOICEVOX を起動して node scripts/voicevox.mjs で作る（変わったせりふだけ作る）。仮名で書く
+ *          声は、VOICEVOX を起動して node scripts/voicevox.mjs --girl all で作る（変わったせりふだけ作る）。仮名で書く
  *
  * 直したら node scripts/kartgirls.mjs --check で、走りの時間・コースを外れないか・せりふの間違いを確かめる
  */

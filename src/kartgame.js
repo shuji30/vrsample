@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ROOM } from './room.js';
-import { KART } from './kart.js';
+import { KART, KART_PEDALS } from './kart.js';
 import { createKartAI } from './kartai.js';
 import { carCrash, carOverlap } from './carcrash.js';
 import { gardenPath } from './catchball.js';
@@ -21,6 +21,10 @@ import { TRACK_LENGTH, groundHeight, trackPoint } from './karttrack.js';
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 /** 座席の上の面の高さ（models/kart.glb に合わせる。m） */
 const SEAT_TOP = 0.275;
+/** ハンドルの輪の半径（models/kart.glb の Steer。m）と、手が輪といっしょに回る限り（ラジアン） */
+const RIM = 0.145;
+const RIM_THICK = 0.015;
+const HOLD_TURN = 0.9;
 const GET_IN = 0.7;
 const WALK = 1.0;
 
@@ -37,6 +41,8 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
   const side = new THREE.Vector3();
   const leftHand = new THREE.Vector3();
   const rightHand = new THREE.Vector3();
+  const leftRim = new THREE.Vector3();
+  const feet = { frame: kart.group, ...KART_PEDALS, press: { left: 0, right: 0 } };
   const from = new THREE.Vector3();
   const driver = { get state() { return `kart:${state}`; } };
   // 前を見る（視線の先に置く見えない的）
@@ -91,10 +97,29 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
     return kart.group.localToWorld(out.set(0, body.seatRootY(SEAT_TOP), KART.seatZ - 0.08));
   }
 
+  /**
+   * 両手でハンドルの左右（9 時と 3 時）を握り、足をペダルに乗せる（右がアクセル、左がブレーキ）。
+   * 手はハンドルといっしょに回る。大きく切ったときは、持ちかえずに済む角度（HOLD_TURN）までで、あとは手の中を輪がすべる
+   */
   function holdWheel() {
-    kart.steering.localToWorld(leftHand.set(0.14, -0.02, 0.01));
-    kart.steering.localToWorld(rightHand.set(-0.14, -0.02, 0.01));
-    body.reachHands({ left: { target: leftHand, amount: 1 }, right: { target: rightHand, amount: 1 } });
+    const turn = THREE.MathUtils.clamp(kart.steering.rotation.z, -HOLD_TURN, HOLD_TURN);
+    const pivot = kart.steering.parent;
+    pivot.updateWorldMatrix(true, false);
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    pivot.localToWorld(leftHand.set(RIM * cos, RIM * sin, 0));
+    pivot.localToWorld(rightHand.set(-RIM * cos, -RIM * sin, 0));
+    leftRim.set(-sin, cos, 0).transformDirection(pivot.matrixWorld);
+    body.reachHands({ left: { target: leftHand, amount: 1, grip: leftRim, hang: true, thick: RIM_THICK, rim: RIM }, right: { target: rightHand, amount: 1, grip: leftRim, hang: true, thick: RIM_THICK, rim: RIM } });
+    body.setGrip(1);
+    const { throttle, brake } = kart.state.pedals;
+    feet.press.left = brake;
+    feet.press.right = throttle;
+    body.setPedals(feet);
+  }
+  function letGo() {
+    body.reachHands(null);
+    body.setGrip(0);
   }
 
   function lookAhead() {
@@ -250,7 +275,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
         side.y = groundHeight(side.x, side.z);   // 坂の途中で降りても、地面に立つ
         body.position.lerpVectors(from, side, e);
         body.setSeat(1 - e, 'kart');
-        if (k > 0.5) { body.reachHands(null); body.reach(null); }
+        if (k > 0.5) { letGo(); body.reach(null); }
         if (k >= 1) {
           body.setSeat(0, 'kart');
           body.position.y = groundHeight(body.position.x, body.position.z);
@@ -270,7 +295,8 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
   }
 
   function finish() {
-    body.reachHands(null);
+    letGo();
+    body.setPedals(null);
     body.reach(null);
     body.setAttend(true);
     driving = false;

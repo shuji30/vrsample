@@ -470,7 +470,8 @@ export function createFishing({ scene, onEvent = null } = {}) {
   // --- 女の子の竿 ---------------------------------------------------------------
   const girl = { phase: 'off', timer: 0, next: 10, fish: null, bobberAt: new THREE.Vector3(BENCH.x - 1.4, WATER_Y + 0.02, BENCH.z - 3.4) };
   const girlTip = new THREE.Vector3();
-  const girlHold = new THREE.Vector3(BENCH.x - 0.42, BENCH.top + 0.32, BENCH.z - 0.22);
+  // 右の腰の前（体の真ん前に置くと、両腕を折りたたまないと届かず、手首が折れた）
+  const girlHold = new THREE.Vector3(BENCH.x - 0.31, BENCH.top + 0.3, BENCH.z - 0.28);
   function updateGirl(dt, seated) {
     if (!seated) {
       if (girl.fish) { scene.remove(girl.fish); girl.fish = null; }
@@ -481,7 +482,7 @@ export function createFishing({ scene, onEvent = null } = {}) {
     if (girl.phase === 'off') { girl.phase = 'wait'; girl.timer = 0; girl.next = 12 + Math.random() * 12; }
     girl.timer += dt;
     girlRod.visible = girlLine.visible = true;
-    const up = girl.phase === 'reel' || girl.phase === 'show' ? 1.0 : 0.45;
+    const up = girl.phase === 'reel' || girl.phase === 'show' ? 1.0 : 0.6;
     girlRod.position.copy(girlHold);
     girlRod.rotation.set(up, 0.3, 0);   // 竿先は少し左（自分の浮きのほう。プレイヤーの竿と交差しないように）
     girlRod.updateMatrixWorld(true);
@@ -546,11 +547,12 @@ export function createFishing({ scene, onEvent = null } = {}) {
     girlSeat(out = new THREE.Vector3()) { return out.set(BENCH.x - 0.42, BENCH.top, BENCH.z + 0.04); },
     girlYaw() { return Math.PI; },
     girlSide(out = new THREE.Vector3()) { return out.set(BENCH.x - 0.42, 0, BENCH.z + 0.9); },
-    /** 女の子の手の置き所（竿の持つ所の左右） */
-    girlHands(left, right) {
+    /** 女の子の手の置き所（右手はリールの手前、左手はその先）。竿先への向きを返す */
+    girlHands(left, right, axis = new THREE.Vector3()) {
       girlRod.updateMatrixWorld(true);
-      girlRod.localToWorld(left.set(0.02, 0, 0.12));
-      girlRod.localToWorld(right.set(-0.02, 0, -0.06));
+      girlRod.localToWorld(left.set(0, 0, -0.15));
+      girlRod.localToWorld(right.set(0, 0, 0.04));
+      return axis.set(0, 0, -1).transformDirection(girlRod.matrixWorld);
     },
     /** 女の子が見る所：プレイヤーの浮きがしずんだ・かかった・釣れたらそちら、ふだんは自分の浮き */
     gazeTarget(out = new THREE.Vector3()) {

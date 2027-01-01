@@ -104,7 +104,7 @@ export function createSeesawGame({ character, seesaw, voice = null }) {
     if (leftness(left) < leftness(right)) { const t = left.clone(); left.copy(right); right.copy(t); }
     // 拳の穴をグリップに通す（親指は上）。手の向きは前腕にそろえる（hang）
     const axis = seesaw.girlHandleAxis(gripAxis);
-    body.reachHands({ left: { target: left, amount, grip: axis, hang: true }, right: { target: right, amount, grip: axis, hang: true } });
+    body.reachHands({ left: { target: left, amount, grip: axis, hang: true, thick: 0.0215 }, right: { target: right, amount, grip: axis, hang: true, thick: 0.0215 } });
     body.setGrip(amount);
   }
 

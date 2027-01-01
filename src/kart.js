@@ -20,6 +20,12 @@ const SLOPE_GRAVITY = 5.5;
  *
  * カートのローカル座標は、前が +Z、左が +X、上が +Y。原点は後輪の車軸の真ん中の地面。
  */
+/**
+ * ペダル（models/kart.glb の Throttle・Brake。blender/craft/build_kart.py）の板の真ん中：中心からの左右 x・高さ y・前後 z と、
+ * かかとを着ける床の高さ floor（カートのローカル、m）。press は、踏みきったときに前へ倒れる角度（ラジアン）
+ */
+export const KART_PEDALS = { x: 0.1, y: 0.185, z: 0.975, floor: 0.066, press: 0.24 };
+
 export const KART = {
   length: 1.6,
   width: 1.1,
@@ -126,6 +132,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
   spoke.position.y = -0.02;
 
   // 車輪（前 2 つは切れる）
+  const pedalParts = {};
   const wheels = [];
   const tire = new THREE.CylinderGeometry(KART.wheelRadius, KART.wheelRadius, 0.14, 18);
   tire.rotateZ(Math.PI / 2);
@@ -172,11 +179,19 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
       steer.quaternion.copy(wheelPivot.quaternion).invert();
       steering.add(steer);
       mergeShadows(steer, { key: 'kart:Steer' });
+      // ペダル：根元のまわりに、踏んだぶんだけ前へ倒れる
+      for (const k of ['Throttle', 'Brake']) {
+        const m = part(k);
+        m.traverse((o) => { o.castShadow = false; });
+        body.add(m);
+        pedalParts[k.toLowerCase()] = m;
+      }
       pose();
     },
   });
 
   const state = {
+    pedals: { throttle: 0, brake: 0 },   // ペダルの踏みぐあい（0〜1。見た目と、運転する女の子の足）
     speed: 0,        // 前向きの速さ（m/s、バックは負）
     steer: 0,        // ハンドルの位置 -1（右）〜 1（左）
     yaw: 0,          // 進む向き（ワールド、+Z が 0）
@@ -232,6 +247,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
       w.wheel.rotation.x = spins[i] * (w.spinScale ?? 1);
       w.hub.rotation.x = spins[i] * (w.spinScale ?? 1);
     });
+    for (const k in pedalParts) pedalParts[k].rotation.x = state.pedals[k] * KART_PEDALS.press;
     steering.rotation.z = -state.steer * 1.6;   // ハンドルは前輪の 3 倍ほど回す
   }
 
@@ -289,6 +305,9 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
       // ハンドルは一定の速さで追いかける（キーボードでもガクッと切れない）。ハンコンは直結
       const ds = steer - state.steer;
       state.steer += wheel ? ds : Math.sign(ds) * Math.min(Math.abs(ds), KART.steerRate * dt);
+
+      // 足は、一瞬では踏みかえられない
+      for (const [k, v] of [['throttle', throttle], ['brake', brake]]) state.pedals[k] += (v - state.pedals[k]) * Math.min(1, dt * 9);
 
       // 路面：中心線からのずれが路面と縁石の外なら芝生。すべりやすさと抵抗は、車輪ごとに見る
       const near = nearestOnTrack(group.position.x, group.position.z, state.trackIndex);

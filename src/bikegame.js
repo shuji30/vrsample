@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { ROOM } from './room.js';
 import { gardenPath } from './catchball.js';
-import { BIKE_TRACK, bikeTrackPoint } from './biketrack.js';
+import { BIKE_TRACK } from './biketrack.js';
+import { createLapTimer } from './laptimer.js';
 
 /**
  * ポケバイ（女の子の側）。プレイヤーがポケバイに乗ると、女の子は遊びをやめてコースの横
  * （スタートの近くの芝生）まで歩いてきて、見守って応援する。周回ごとにラップタイムを
- * 計って教えてくれ、ベストが出ると喜ぶ。スタートの横のタイムの看板にも出す（VR でも見える）。
+ * 計って教えてくれ、ベストが出ると喜ぶ。ゴールの旗の横の電光掲示板（laptimer.js）にも出す（VR でも見える）。
  * プレイヤーが降りてしばらくすると、キャッチボールへ戻る。
  *
  * 女の子はポケバイには乗らない。またがる姿勢は、短いスカートだとどうしても中が見えて
@@ -45,6 +46,7 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
     progress = wrapDiff(bike.state.u - BIKE_TRACK.startAt);
     laps = 0;
     counting = false;
+    timer?.reset();
   }
 
   function trackLaps(dt) {
@@ -59,6 +61,7 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
         lastLap = clock - lapStart;
         const best = bestLap === null || lastLap < bestLap;
         if (best) bestLap = lastLap;
+        timer?.finishLap(lastLap, best);
         const n = lastLap.toFixed(1);
         // 声では秒を整数に丸める（VOICEVOX の声を前もって作っておける数にする。吹き出しは 1 桁まで）
         if (state === 'watch') voice?.say(best && laps > 1 ? 'bikeBest' : 'bikeLap', { n, spoken: Math.round(lastLap) });
@@ -66,66 +69,27 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
       // スタートの線を越えたところから計りはじめる
       counting = true;
       lapStart = clock;
-      drawBoard();
     }
   }
 
-  // --- タイムの看板（スタートの横）と PC の表示 -----------------------------------
-  let lastDrawn = '';
-  const boardCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-  let boardTexture = null;
-  if (boardCanvas && scene) {
-    boardCanvas.width = 256;
-    boardCanvas.height = 128;
-    boardTexture = new THREE.CanvasTexture(boardCanvas);
-    boardTexture.colorSpace = THREE.SRGBColorSpace;
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), new THREE.MeshBasicMaterial({ map: boardTexture, toneMapped: false }));
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 0.64), new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.7 }));
-    back.rotation.y = Math.PI;
-    back.position.z = -0.01;
-    board.add(back);
-    const at = bikeTrackPoint(BIKE_TRACK.startAt);
-    // 表（+Z）をコースの側（-X）へ向ける。女の子の立つ所（SPOT）とは 1.5m ずらす
-    board.position.set(at.x + 1.8, 1.5, at.z + 1.4);
-    board.rotation.y = -Math.PI / 2 - 0.25;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.5 }));
-    post.position.set(at.x + 1.8, 0.6, at.z + 1.4);
-    scene.add(board, post);
-    drawBoard();
+  // --- タイムの電光掲示板と、PC の画面の隅の表示 -----------------------------------
+  const timer = typeof document !== 'undefined' && scene ? createLapTimer() : null;
+  if (timer) {
+    // ゴールの市松の旗（biketrack.js。x -6.2・z -20.4）のすぐ右。表を、ストレートを走ってくる側へ向ける
+    timer.group.position.set(-5.1, 0, -20.7);
+    timer.group.rotation.y = -0.42;
+    scene.add(timer.group);
   }
-  const hud = typeof document !== 'undefined' ? document.createElement('div') : null;
+  const hud = timer ? document.createElement('div') : null;
   if (hud) {
     hud.id = 'bike-hud';
-    hud.style.cssText = 'position:fixed;right:16px;top:14px;padding:6px 18px;border-radius:10px;background:rgba(16,20,28,0.72);'
-      + 'color:#fff;font:bold 20px/1.4 sans-serif;text-align:center;pointer-events:none;z-index:15;display:none;white-space:pre-line';
+    hud.style.cssText = 'position:fixed;right:16px;top:14px;padding:6px;border-radius:10px;background:#15181d;'
+      + 'box-shadow:0 2px 10px rgba(0,0,0,0.4);pointer-events:none;z-index:15;display:none';
+    timer.canvas.style.cssText = 'display:block;width:min(260px,38vw);height:auto;border-radius:5px';
+    hud.appendChild(timer.canvas);
     document.body.appendChild(hud);
   }
-  function lines() {
-    const now = counting ? (clock - lapStart).toFixed(1) : '--';
-    return [
-      `ラップ ${now} 秒`,
-      `前の周 ${lastLap === null ? '--' : lastLap.toFixed(1)} 秒`,
-      `ベスト ${bestLap === null ? '--' : bestLap.toFixed(1)} 秒`,
-    ];
-  }
-  function drawBoard() {
-    if (!boardCanvas) return;
-    const text = lines();
-    const key = text.join('|');
-    if (key === lastDrawn) return;
-    lastDrawn = key;
-    const ctx = boardCanvas.getContext('2d');
-    ctx.fillStyle = '#10141c';
-    ctx.fillRect(0, 0, 256, 128);
-    ctx.fillStyle = '#7fd1ff';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('ポケバイ タイム', 128, 26);
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 22px sans-serif';
-    text.forEach((l, i) => ctx.fillText(l, 128, 58 + i * 26));
-    boardTexture.needsUpdate = true;
-  }
+  const times = () => ({ now: counting ? clock - lapStart : null, last: lastLap, best: bestLap, lap: counting ? laps : 0 });
 
   // --- 女の子 -------------------------------------------------------------------
   function start() {
@@ -172,9 +136,8 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
     trackLaps(dt);
     if (hud) {
       hud.style.display = playerRiding ? '' : 'none';
-      if (playerRiding) hud.textContent = lines().join('\n');
     }
-    if (playerRiding) drawBoard();
+    if (playerRiding) timer?.update(dt, times());
     if (!body.loaded) return;
     unwanted = playerRiding ? 0 : unwanted + dt;
     if (state !== 'off' && unwanted > 4) { finish(); return; }

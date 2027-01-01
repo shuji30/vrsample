@@ -5,7 +5,7 @@ import { CAROUSEL } from './carousel.js';
 
 /**
  * メリーゴーランド（女の子の側）。プレイヤーが木馬に乗ると、女の子は遊びをやめて歩いてきて、
- * すぐ前の木馬に横乗りして、片手で棒を握り、振り返ってプレイヤーを見つめる。回りはじめると喜び、ときどき話しかける。
+ * すぐ前の木馬に横乗りして、棒を左の肩・前腕・手で挟み、右手も添えて、振り返ってプレイヤーを見つめる。回りはじめると喜び、ときどき話しかける。
  * プレイヤーが降りると、止まるのを待ってから降りて、キャッチボールへ戻る。
  *
  * 歩く道：庭の左の端（x -6）から、メリーゴーランドのまわり（半径 4.2m の円）を回って、
@@ -17,7 +17,13 @@ const WALK = 1.2;
 const GET_IN = 1.4;
 const HOP = 0.35;        // 鞍へ上がるときに、いちど上へ持ち上がる高さ（m）
 /** 鞍の上で振り返る姿勢（ラジアン。twist は + で左、side は + で左へ傾く、tilt は首をかしげる） */
-const LOOK = { twist: -0.28, side: 0.04, tilt: 0.08 };
+export const LOOK = { twist: -0.2, side: 0, tilt: 0.05 };
+/** 棒を持つ両手。up：左肩からの高さ、along：指の付け根の向き、lean：棒を手のひらに斜めに通す量、elbow：ひじを逃がす向き（体から見て、左・上・前が +） */
+export const HUG = {
+  left: { up: 0.014, along: [-0.34, 0, 0.94], lean: 0.42, elbow: [0.04, -0.23, 0] },
+  right: { up: -0.2, along: [0.98, 0, -0.1], lean: 0, elbow: [-0.5, -0.7, 0.2] },
+};
+const POLE_THICK = 0.025;
 /** 庭からメリーゴーランドへ出る所（庭の左の端） */
 const GARDEN_EDGE = new THREE.Vector2(-6.2, -4.8);
 const RING = CAROUSEL.radius + 1.0;
@@ -38,6 +44,8 @@ export function createCarouselGame({ character, carousel, voice = null }) {
   const board = new THREE.Vector3();
   const left = new THREE.Vector3();
   const right = new THREE.Vector3();
+  const aim = { leftElbow: new THREE.Vector3(), leftAlong: new THREE.Vector3(), rightElbow: new THREE.Vector3(), rightAlong: new THREE.Vector3() };
+  let shoulderUp = null;      // 鞍から左肩までの高さ（子によって違う）
   const UP = new THREE.Vector3(0, 1, 0);
 
   function start() {
@@ -107,16 +115,24 @@ export function createCarouselGame({ character, carousel, voice = null }) {
     out.y = body.seatRootY(out.y);
     return out;
   }
-  /** 左手で棒を握り、右手は膝の上（スカートの前）に置く */
-  function holdPole() {
+  /**
+   * 棒を左腕で抱える：ひじを体の横につけて深く曲げ、前腕を棒に沿わせて、肩の高さで握る（肩・前腕・手で挟む）。
+   * 右手は、体の前から、その下を握る。向きはどれも体から見たもの（HUG。外は左が +）
+   */
+  const turn = (out, [x, y, z]) => out.set(Math.cos(body.yaw) * x + Math.sin(body.yaw) * z, y, -Math.sin(body.yaw) * x + Math.cos(body.yaw) * z);
+  function holdPole(dt, amount = 1) {
     carousel.girlPole(left);
-    carousel.girlSeat(seat);
-    const fx = Math.sin(body.yaw);
-    const fz = Math.cos(body.yaw);
-    right.set(seat.x + fx * 0.25 - fz * 0.05, seat.y + 0.14, seat.z + fz * 0.25 + fx * 0.05);
-    body.reachHands({ left: { target: left, amount: 1, grip: UP }, right: { target: right, amount: 1, lap: true } });
+    const up = body.shoulder('left', right).y - left.y;
+    shoulderUp = shoulderUp === null || amount < 1 ? up : shoulderUp + (up - shoulderUp) * Math.min(1, dt * 2);
+    right.copy(left);
+    left.y += shoulderUp + HUG.left.up;
+    right.y += shoulderUp + HUG.right.up;
+    body.reachHands({
+      left: { target: left, amount, grip: UP, thick: POLE_THICK, along: turn(aim.leftAlong, HUG.left.along), lean: HUG.left.lean, pole: turn(aim.leftElbow, HUG.left.elbow) },
+      right: { target: right, amount, grip: UP, thick: POLE_THICK, along: turn(aim.rightAlong, HUG.right.along), lean: HUG.right.lean, pole: turn(aim.rightElbow, HUG.right.elbow) },
+    });
     body.setGrip(1, 'left');
-    body.setGrip(0.2, 'right');
+    body.setGrip(1, 'right');
   }
   /** 横乗り。上半身をプレイヤーのほうへひねり、見つめ続ける */
   function sit(amount) {
@@ -149,7 +165,7 @@ export function createCarouselGame({ character, carousel, voice = null }) {
         body.turnTowards(carousel.girlYaw(), dt);
         if (k > 0.5) body.setYaw(carousel.girlYaw());
         sit(e);
-        if (k > 0.5) holdPole();
+        if (k > 0.5) holdPole(dt, (k - 0.5) * 2);
         if (k >= 1) { state = 'ride'; carousel.girlSeated = true; voice?.say('carouselReady'); }
         break;
       }
@@ -158,7 +174,7 @@ export function createCarouselGame({ character, carousel, voice = null }) {
         body.position.copy(seat);
         body.setYaw(carousel.girlYaw());
         sit(1);
-        holdPole();
+        holdPole(dt);
         // すぐ後ろの木馬に乗っているプレイヤーを、振り返って見つめる
         character.watch(null);
         body.setTorso({ twist: LOOK.twist, side: LOOK.side, tilt: LOOK.tilt });

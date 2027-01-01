@@ -322,8 +322,8 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   // カブリオレは、メーターとフロントガラスの表示（carmodel.js の hud）で同じ絵を使う。横長で、字を大きく
   const wide = style === 'cabriolet';
   const dashCanvas = document.createElement('canvas');
-  dashCanvas.width = wide ? 768 : 256;
-  dashCanvas.height = wide ? 256 : 128;
+  dashCanvas.width = wide ? 768 : 512;
+  dashCanvas.height = 256;
   const dashTex = new THREE.CanvasTexture(dashCanvas);
   dashTex.colorSpace = THREE.SRGBColorSpace;
   // ハンドルの真ん中の四角い部分（ハブ）の、運転席側の面にはめ込む（実車の GT3 のハンドルのように、ハンドルと一緒に回る）。
@@ -733,29 +733,34 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   function drawDash() {
     if (style === 'cabriolet') { drawWide(); return; }
     const c = model.dashCanvas.getContext('2d');
+    c.setTransform(2, 0, 0, 2, 0, 0);     // 下の寸法は 256 × 128 のつもり
     c.fillStyle = '#0b0d12';
     c.fillRect(0, 0, 256, 128);
-    // 回転数の LED（8000 を超えたら赤）
-    const k = (state.rpm - spec.idle) / (spec.redline - spec.idle);
-    for (let i = 0; i < 12; i++) {
-      const on = k > i / 12;
-      c.fillStyle = on ? (i < 7 ? '#3fdc5a' : i < 10 ? '#ffc830' : '#ff3a2a') : '#242833';
-      c.fillRect(10 + i * 20, 6, 16, 12);
+    // エンジンの回転：上いっぱいの帯（上限の手前で黄、近づくと赤）と、数字。消えているところも、どこまであるか見えるようにする
+    const k = state.rpm / spec.redline;
+    for (let i = 0; i < 16; i++) {
+      c.fillStyle = k > i / 16 ? (i < 10 ? '#3fdc5a' : i < 13 ? '#ffc830' : '#ff3a2a') : '#39414f';
+      c.fillRect(9 + i * 15, 9, 12, 24);
     }
     c.fillStyle = '#fff';
     c.textAlign = 'center';
     c.font = 'bold 64px sans-serif';
-    c.fillText(state.reverse ? 'R' : String(state.gear), 128, 86);
+    c.fillText(state.reverse ? 'R' : String(state.gear), 128, 92);
     c.font = 'bold 26px sans-serif';
     c.textAlign = 'left';
-    c.fillText(`${Math.round(Math.abs(state.speed) * 3.6)}`, 36, 70);   // 左の端は、メーターの丸い枠に隠れる
+    c.fillText(`${Math.round(Math.abs(state.speed) * 3.6)}`, 12, 66);
     c.font = '14px sans-serif';
-    c.fillText('km/h', 36, 88);
+    c.fillText('km/h', 12, 84);
     c.fillText(state.auto ? 'AT' : 'MT', 12, 116);
     c.textAlign = 'right';
     c.font = 'bold 18px sans-serif';
-    c.fillText(hud.lap, 248, 62);
-    c.fillText(hud.pos, 248, 88);
+    c.fillText(hud.lap, 248, 60);
+    c.fillText(hud.pos, 248, 82);
+    c.fillStyle = k > 13 / 16 ? '#ff5a48' : '#9fe8b0';
+    c.font = 'bold 20px sans-serif';
+    c.fillText(`${Math.round(state.rpm / 100) * 100}`, 216, 116);
+    c.font = '13px sans-serif';
+    c.fillText('rpm', 248, 116);
     model.dashTex.needsUpdate = true;
   }
   drawDash();
@@ -766,7 +771,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   // --- ルームミラー ---
   // 後ろ向きのカメラで小さな画面に描いて、ミラーの面に左右を反転して貼る（鏡に映ったように）。
   // 自分の車は描かない（ウイングが真ん中を横切って、後ろの車が隠れる）。後ろを映すカメラのようなもの
-  const mirrorTarget = new THREE.WebGLRenderTarget(384, 112, { samples: 0 });
+  const mirrorTarget = new THREE.WebGLRenderTarget(576, 160, { samples: 0 });
   mirrorTarget.texture.colorSpace = THREE.LinearSRGBColorSpace;
   mirrorTarget.texture.wrapS = THREE.RepeatWrapping;
   mirrorTarget.texture.repeat.x = -1;
@@ -784,14 +789,34 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   mirrorCam.position.set(MR.x, MR.y, MR.z);
   // 真後ろの少し下を見る（車のローカルで向きを決める）
   mirrorCam.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(mirrorCam.position, new THREE.Vector3(MR.x, MR.y - 0.34, -15), new THREE.Vector3(0, 1, 0)));
-  model.body.add(mirrorCam);
+  // 車体（model.body）ではなく車に付ける。車体は加減速と坂で前後に傾くのに、座っている女の子は傾かないので、
+  // 車体に付けると、遠くを大きく写す鏡の中で、女の子だけが細かく揺れて見えた
+  group.add(mirrorCam);
   let mirrorFrame = 0;
+  /** ドアミラー：同じ絵の左右の端（斜め後ろ）を、それぞれの鏡に映す。前は空の映り込みだけで、後ろの道も車も映っていなかった */
+  const doorMirrors = [];
+  function addDoorMirrors() {
+    model.doorGlass?.forEach((glass, i) => {
+      if (!glass) return;
+      const { geometry, center, aspect } = glass;
+      const part = Math.min(1, aspect / mirrorCam.aspect);
+      const uv = geometry.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setX(k, (i ? 1 - part : 0) + uv.getX(k) * part);
+      const mesh = new THREE.Mesh(geometry, mirror.material);
+      mesh.name = 'gt3-mirror';
+      mesh.position.copy(center);
+      model.body.add(mesh);
+      doorMirrors.push(mesh);
+    });
+    model.doorGlass = null;
+  }
 
   /**
    * ミラーを描く（main.js の描画の前。運転席から見ているときだけ呼ぶ）。重いので 2 フレームに 1 回。
+   * hide は、鏡に映さない物（女の子の吹き出し。字が裏返しで、後ろの道を隠す）。
    * three.js の Reflector と同じく、VR（xr.enabled）と影の更新を一時的に止めて、別の描き先へ描く
    */
-  function renderMirror(renderer, scene) {
+  function renderMirror(renderer, scene, hide = []) {
     // GLB の車が読めたら、その車の鏡の面の形に替える（四角い板だと、枠からずれてはみ出した）
     if (model.mirrorGlass) {
       const { geometry, center, aspect } = model.mirrorGlass;
@@ -803,7 +828,9 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       mirrorCam.aspect = aspect;
       mirrorCam.updateProjectionMatrix();
     }
+    if (model.doorGlass) addDoorMirrors();
     mirror.visible = true;
+    for (const m of doorMirrors) m.visible = true;
     if ((mirrorFrame++ & 1) === 1) return;
     const prevTarget = renderer.getRenderTarget();
     const prevXr = renderer.xr.enabled;
@@ -816,6 +843,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     renderer.shadowMap.autoUpdate = false;
     group.visible = false;
     group.updateMatrixWorld(true);
+    const shown = hide.filter((o) => o?.visible);
+    for (const o of shown) o.visible = false;
     renderer.setRenderTarget(mirrorTarget);
     renderer.state.buffers.depth.setMask(true);
     if (renderer.autoClear === false) renderer.clear();
@@ -824,13 +853,17 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     scene.matrixWorldAutoUpdate = false;
     try { renderer.render(scene, mirrorCam); } finally { scene.matrixWorldAutoUpdate = prevAuto; }
     group.visible = true;
+    for (const o of shown) o.visible = true;
     renderer.xr.enabled = prevXr;
     renderer.shadowMap.autoUpdate = prevShadow;
     renderer.shadowMap.needsUpdate = shadowDue;
     renderer.setRenderTarget(prevTarget);
   }
   /** 運転席から見ていないとき（降りた・追いかけ視点）は、ミラーの面を隠す（古い絵が残らないように） */
-  function hideMirror() { mirror.visible = false; }
+  function hideMirror() {
+    mirror.visible = false;
+    for (const m of doorMirrors) m.visible = false;
+  }
   return {
     group,
     body,

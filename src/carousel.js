@@ -34,10 +34,11 @@ const HORSE_BACK = 0.3;
 /** 鞍の上の高さ（木馬の上下する台から） */
 const SADDLE = 0.3 + 1.52 * 0.62;
 /**
- * 女の子の横乗り（木馬のローカル）。yaw：体の向き（-90° で真横の内側。そこから後ろのプレイヤーのほうへ少し回す）。
- * 前の馬から見たプレイヤーは -150° の向き。x・z：腰を下ろす所。pole：棒を握る高さ（鞍の上から）
+ * 女の子の横乗り（木馬のローカル）。yaw：体の向き（-90° で真横の内側）。前へ少し回して、棒が左肩の斜め前に
+ * 来るようにする（真横や後ろに来ると、上腕がうしろへ引かれて、肩とひじが折れて見えた）。後ろのプレイヤーへは、顔と上半身を向ける。
+ * 前の馬から見たプレイヤーは -150° の向き。x・z：腰を下ろす所（棒が左肩に触れるくらいまで寄せる）
  */
-export const GIRL_RIDE = { horse: 1, yaw: -1.95, x: 0.05, z: -0.37, pole: 0.36 };
+export const GIRL_RIDE = { horse: 1, yaw: -1.1, x: 0.10, z: -0.265 };
 const COLORS = [
   { coat: 0xf5f1ea, dark: 0xd9b24a, saddle: 0x24508c },   // 白に金のたてがみ
   { coat: 0xf0c4cc, dark: 0xa8506e, saddle: 0x8c2a4a },
@@ -412,11 +413,11 @@ export function createCarousel() {
       const d = Math.hypot(dx, dz) || 1;
       return out.set(C.x + (dx / d) * (C.radius + 0.6), 0, C.z + (dz / d) * (C.radius + 0.6));
     },
-    /** 女の子の握る棒（馬といっしょに上下する）。向きは真上 */
+    /** 女の子の握る棒（馬といっしょに上下する）の、鞍の高さの点。向きは真上 */
     girlPole(out = new THREE.Vector3()) {
       const { bob } = horses[GIRL_RIDE.horse];
       bob.updateWorldMatrix(true, false);
-      return bob.localToWorld(out.set(0, SADDLE + GIRL_RIDE.pole, 0));
+      return bob.localToWorld(out.set(0, SADDLE, 0));
     },
     set girlSeated(v) { girlSeated = Boolean(v); },
     /** 女の子が乗りに向かっている（回りはじめるのを待つ） */

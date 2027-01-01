@@ -214,10 +214,10 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     body.setSeat(1, 'kart');
     her.steering.updateMatrixWorld(true);
     // ハンドルのローカル +X は車の右（gt3.js）。左手は -X の縁
-    her.steering.localToWorld(lh.set(-0.155, 0, 0));
-    her.steering.localToWorld(rh.set(0.155, 0, 0));
+    her.steering.localToWorld(lh.set(-0.16, 0, 0));
+    her.steering.localToWorld(rh.set(0.16, 0, 0));
     axis.set(0, 1, 0).transformDirection(her.steering.matrixWorld);
-    body.reachHands({ left: { target: lh, amount: 1, grip: axis }, right: { target: rh, amount: 1, grip: axis } });
+    body.reachHands({ left: { target: lh, amount: 1, grip: axis, hang: true, thick: 0.022, rim: 0.16 }, right: { target: rh, amount: 1, grip: axis, hang: true, thick: 0.022, rim: 0.16 } });
     body.setGrip(1);
     // 前（と、ときどき横のプレイヤー）を見る
     gaze.position.copy(her.root.position).add(new THREE.Vector3(Math.sin(her.root.rotation.y) * 20, 1.1, Math.cos(her.root.rotation.y) * 20));

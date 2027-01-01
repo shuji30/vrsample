@@ -182,11 +182,13 @@ export function createGolfGame({ character, golf, voice = null, playerHead, came
   /** 立つ所：球の横（右打ち。狙う向きが体の左）。
    *  縁（幅 6cm・高さ 9cm〜、6 番の坂の上では 25cm）の上には立たない：縁から 12cm 以内なら、球から離れる向きへ
    *  5cm ずつずらして縁の外へ（以前は縁の上に立ち、足が縁と坂のレーンに埋まった） */
+  const STAND = { far: 0.71, lie: 0.97, bend: 0.55, left: 0.065, right: 0.155, ease: 0.03 };      // 球から足までの距離、柄を地面から起こす角度、前かがみ、柄の端から左手・右手まで、腕の長さに足す手のぶん
+  let putterLength = 0.9;
   function stance(out) {
     const b = Gb();
     const fx = -girlAim.y;
     const fz = girlAim.x;
-    out.set(b.x - fx * 0.42, 0, b.z - fz * 0.42);
+    out.set(b.x - fx * STAND.far - girlAim.x * 0.05, 0, b.z - fz * STAND.far - girlAim.y * 0.05);      // 手が体の正面に来るように、球は少し左足寄り
     for (let k = 0; k < 8 && railDist(out.x, out.z) < 0.12; k++) { out.x -= fx * 0.05; out.z -= fz * 0.05; }
     return out;
   }
@@ -194,10 +196,10 @@ export function createGolfGame({ character, golf, voice = null, playerHead, came
     const b = Gb();
     const fx = -girlAim.y;
     const fz = girlAim.x;
-    // グリップはおなかの前、ヘッドは球の後ろ（back だけ引く）
-    const grip = tmp.set(body.position.x + fx * 0.28, 0.78, body.position.z + fz * 0.28);
+    // 柄を寝かせて、両手が肩の真下に来るようにする（立てると、腕が届かず、手首が折れた）。ヘッドは球の後ろ（back だけ引く）
     const headAt = tmp2.set(b.x - girlAim.x * (0.05 + back), golf.laneY(b.x, b.z), b.z - girlAim.y * (0.05 + back));
-    const shaft = grip.clone().sub(headAt).normalize();
+    const swing = back * 0.55;      // 手もヘッドについていくぶん、柄は少しだけ傾く
+    const shaft = new THREE.Vector3(-fx * Math.cos(STAND.lie) + girlAim.x * swing, Math.sin(STAND.lie), -fz * Math.cos(STAND.lie) + girlAim.y * swing).normalize();
     // ヘッドの長い辺（ローカル x）は狙いと直角、打つ面（ローカル z）は狙いの向き。
     // 以前は side に狙いの向きそのものを入れていたので、長い辺が狙いの向きに伸び、トンカチのように見えた
     const side = new THREE.Vector3(-girlAim.y, 0, girlAim.x);
@@ -207,11 +209,21 @@ export function createGolfGame({ character, golf, voice = null, playerHead, came
     golf.girlPutter.quaternion.setFromRotationMatrix(m4);
     golf.girlPutter.position.copy(headAt);
     golf.girlPutter.visible = true;
-    // 両手でグリップを握る
+    // 両手でグリップを握る。左手が柄の端、利き手の右手がその下
     golf.girlPutter.updateMatrixWorld(true);
-    golf.girlPutter.localToWorld(left.set(0, 0.8, 0));
-    golf.girlPutter.localToWorld(right.set(0, 0.7, 0));
-    body.reachHands({ left: { target: left, amount: 1 }, right: { target: right, amount: 1 } });
+    // 構えるあいだに、右ひじが軽く曲がる高さへ柄の長さを合わせる（腕の長さは子によって違う）
+    if (girlStep === 'address') {
+      const gap = golf.girlPutter.localToWorld(right.set(0, putterLength - STAND.right, 0)).distanceTo(body.shoulder('right', left)) - body.armLength('right') - STAND.ease;
+      putterLength = THREE.MathUtils.clamp(putterLength + gap * 0.12, 0.78, 1.1);
+      golf.girlPutter.userData.fit(putterLength);
+    }
+    golf.girlPutter.localToWorld(left.set(0, putterLength - STAND.left, 0));
+    golf.girlPutter.localToWorld(right.set(0, putterLength - STAND.right, 0));
+    // 親指は柄の先のほう、手のひらは向かい合わせ、指は手前の下から巻く
+    const down = new THREE.Vector3(0, -1, 0).addScaledVector(shaft, shaft.y).normalize();
+    const thumbs = shaft.negate();
+    const hold = (target, sign) => ({ target, amount: 1, grip: thumbs, thick: 0.012, along: down.clone().add(new THREE.Vector3(girlAim.x, 0, girlAim.y).multiplyScalar(sign > 0 ? -0.5 : 0.25)).normalize(), lean: 0.18, pole: new THREE.Vector3(girlAim.x * sign * 0.6 - fx * 0.5, -0.5, girlAim.y * sign * 0.6 - fz * 0.5) });
+    body.reachHands({ left: hold(left, 1), right: hold(right, -1) });
     body.setGrip(1);
   }
 
@@ -234,7 +246,7 @@ export function createGolfGame({ character, golf, voice = null, playerHead, came
         body.position.z += (at.z - body.position.z) * Math.min(1, dt * 4);
         body.turnTowards(Math.atan2(-girlAim.y, girlAim.x), dt * 2);
         body.stand(dt);
-        body.setBend(0.35);
+        body.setBend(STAND.bend);
         placeGirlPutter(0);
         // カップのほうを見てから、球を見る
         if (timer < 0.8) watchPoint(cup()[0], golf.laneY(...cup()), cup()[1]);

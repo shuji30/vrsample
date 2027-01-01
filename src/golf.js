@@ -294,13 +294,20 @@ export function createGolf() {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.86, 6), new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 0.9, roughness: 0.3 }));
     shaft.position.y = 0.43;
     g.add(shaft);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8), new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.8 }));
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 16), new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.8 }));
     grip.position.y = 0.76;
     g.add(grip);
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.035), new THREE.MeshStandardMaterial({ color: 0x3a3d44, metalness: 0.8, roughness: 0.35 }));
     head.position.set(0.035, 0.015, 0);
     g.add(head);
     g.userData.head = head;
+    /** 柄の長さを、持つ人の背丈に合わせる */
+    g.userData.fit = (length) => {
+      shaft.scale.y = length / 0.86;
+      shaft.position.y = length / 2;
+      grip.scale.y = 1.2;
+      grip.position.y = length - 0.122;
+    };
     return g;
   }
   const playerPutter = putterModel();

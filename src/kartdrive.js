@@ -206,8 +206,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   function exit() {
     if (!driving) return;
     driving = false;
-    walkArmed.steer = walkArmed.throttle = walkArmed.brake = false;
-    walkArmed.from = null;
+    walkArmed.throttle = walkArmed.brake = false;
+    walkArmed.zero = null;
     player.setDriving(false);
     desktop.setDriving(false);
     engine.stop();
@@ -465,26 +465,32 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
    * つながっているときだけ返す（ゲームパッドは、これまでどおり左スティックで歩く）。
    * 軸ごとに、一度「離した（まっすぐの）」値を見るまでは 0 とする。ペダルを踏んだまま降りたときや、
    * ペダルの軸の読み違いで踏まれたままに見えるときに、勝手に歩き出さないように。
-   * ハンドルは、切ったまま降りるとその角度で残る（FFB が止まり、自分では戻らない）ので、まっすぐを通らなくても、
-   * 降りたときから WALK_WAKE 度動かしたら効かせる。そのとき急に回り出さないように、0.4 秒かけて効かせていく
+   * ハンドルは、切ったまま降りるとその角度で残る（FFB が止まり、自分では戻らない）。降りたときの角度（zero）をまっすぐと見なし、
+   * そこからどちらへ回してもすぐ曲がれるようにする。本当の真ん中（WALK_CENTER 度以内）を通ったら、ふだんの真ん中へなめらかに戻す。
+   * （以前は本当の角度のまま使っていて、90° より大きく切って降りると、いっぱいに張りついて、回しても変わらなかった）
    */
-  const WALK_WAKE = 8;
-  const walkArmed = { steer: false, throttle: false, brake: false, from: null, at: 0 };
+  const WALK_CENTER = 10;
+  const walkArmed = { throttle: false, brake: false, zero: null, centered: false, at: 0, retryAt: 0 };
   function walkInput() {
     if (driving) return null;
     // 設定の画面でキャリブレーションしているあいだは、回しても踏んでも歩かない（閉じたら、離すまで待つ）
-    if (wheel.panelOpen) { walkArmed.steer = walkArmed.throttle = walkArmed.brake = false; walkArmed.from = null; return null; }
+    if (wheel.panelOpen) { walkArmed.throttle = walkArmed.brake = false; walkArmed.zero = null; return null; }
     const w = wheel.read();
-    if (w?.kind !== 'wheel') return null;
-    if (!walkArmed.steer) {
-      walkArmed.from ??= w.angle;
-      if (Math.abs(w.steer) < 0.05 || Math.abs(w.angle - walkArmed.from) > WALK_WAKE) { walkArmed.steer = true; walkArmed.at = performance.now(); }
+    const now = performance.now();
+    if (w?.kind !== 'wheel') {
+      // ハンコンが見えなくなっていたら、2 秒ごとにつなぎ直す（HID の機器。以前は、次に車へ乗るまで効かないままだった）
+      if (now - walkArmed.retryAt > 2000) { walkArmed.retryAt = now; if (!reconnecting) wheel.refresh(); }
+      return null;
     }
-    const ease = Math.min(1, (performance.now() - walkArmed.at) / 400);
+    if (walkArmed.zero === null) { walkArmed.zero = w.angle; walkArmed.centered = false; }
+    if (Math.abs(w.angle) < WALK_CENTER) walkArmed.centered = true;
+    if (walkArmed.centered) walkArmed.zero *= Math.exp(-Math.min(0.1, (now - walkArmed.at) / 1000) / 0.15);
+    walkArmed.at = now;
+    const steer = THREE.MathUtils.clamp((w.angle - walkArmed.zero) / FULL_DEGREES, -1, 1);
     if (w.throttle < 0.05) walkArmed.throttle = true;
     if (w.brake < 0.05) walkArmed.brake = true;
     const out = {
-      steer: walkArmed.steer && Math.abs(w.steer) > 0.04 ? w.steer * ease : 0,
+      steer: Math.abs(steer) > 0.04 ? steer : 0,
       throttle: walkArmed.throttle && w.throttle > 0.05 ? w.throttle : 0,
       brake: walkArmed.brake && w.brake > 0.05 ? w.brake : 0,
     };

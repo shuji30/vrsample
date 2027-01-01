@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { KART } from './kart.js';
 import { KART_TRACK, TRACK_LENGTH, trackPoint, trackTangent } from './karttrack.js';
 
+/** 抜くときに、相手の真ん中から横へあける間隔（m。車体の幅 1.24m より少し広く） */
+const PASS_ROOM = 1.4;
+
 /**
  * カートを自動で走らせる（女の子の運転）。
  *
@@ -60,9 +63,9 @@ export function createKartAI(kart, { skill = 0.85, attack = 0.68 } = {}) {
       if (rivalAhead > 0 && rivalAhead < reach && closing) {
         const rivalLeft = -rival.state.lateral;
         const room = KART_TRACK.width / 2 - 0.4;
-        if (Math.abs(inside - rivalLeft) < 1.2) {
-          const left = rivalLeft + 1.25;
-          const right = rivalLeft - 1.25;
+        if (Math.abs(inside - rivalLeft) < PASS_ROOM) {
+          const left = rivalLeft + PASS_ROOM;
+          const right = rivalLeft - PASS_ROOM;
           inside = Math.abs(left) <= room ? (Math.abs(right) <= room && Math.abs(right - inside) < Math.abs(left - inside) ? right : left)
             : Math.max(-room, right);
         }
@@ -99,7 +102,7 @@ export function createKartAI(kart, { skill = 0.85, attack = 0.68 } = {}) {
     }
     // すぐ前に相手がいて、横へ出きれていないあいだは、相手の速さまで待つ
     // （止まっている相手のうしろで待つと、いつまでも抜けないので、相手が走っているときだけ）
-    if (rivalAhead > 0 && rivalAhead < 1.5 && Math.abs(rival.speed) > 2 && Math.abs(rival.state.lateral - s.lateral) < 0.8) {
+    if (rivalAhead > 0 && rivalAhead < 2.3 && Math.abs(rival.speed) > 2 && Math.abs(rival.state.lateral - s.lateral) < 1) {
       want = Math.min(want, Math.abs(rival.speed) + 0.3);
     }
     // 大きくずれている（コースの外、向きが違う）ときは、ゆっくり戻る

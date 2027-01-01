@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ROOM } from './room.js';
 import { KART } from './kart.js';
 import { createKartAI } from './kartai.js';
+import { carCrash, carOverlap } from './carcrash.js';
 import { gardenPath } from './catchball.js';
 import { TRACK_LENGTH, groundHeight, trackPoint } from './karttrack.js';
 
@@ -14,7 +15,7 @@ import { TRACK_LENGTH, groundHeight, trackPoint } from './karttrack.js';
  * カート用の座り方（背もたれに預け、膝を立ててハンドルの下に収める）で、両手はハンドルの左右を握る
  * （ハンドルが回ると手もいっしょに回る）。
  *
- * 2 台がぶつかったら、押し合って離す（円どうしの当たり）。
+ * 2 台がぶつかったら、押し合って、速さと向きが変わる（collide。車体の大きさの箱どうし）。
  */
 
 const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
@@ -22,8 +23,6 @@ const OUTSIDE_Z = ROOM.minZ - ROOM.wall - 0.25;
 const SEAT_TOP = 0.275;
 const GET_IN = 0.7;
 const WALK = 1.0;
-/** 2 台の当たりの半径（中心どうしがこれより近ければ押し合う） */
-const KART_RADIUS = 0.62;
 
 export function createKartGame({ character, kart, playerKart, clamp, voice = null, race = null, attack }) {
   const body = character.body;
@@ -105,33 +104,37 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
     body.setAttend(false);
   }
 
-  /** 2 台のカートが重なったら押し離す */
-  function separate() {
-    const a = kart.group.position;
-    const b = playerKart.group.position;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const d = Math.hypot(dx, dz);
-    if (d > KART_RADIUS * 2 || d < 1e-4) return 0;
-    const push = (KART_RADIUS * 2 - d) / 2;
-    const nx = dx / d;
-    const nz = dz / d;
-    a.x -= nx * push;
-    a.z -= nz * push;
-    b.x += nx * push;
-    b.z += nz * push;
-    // 後ろからぶつけた側（相手が前にいる側）だけ、相手の速さ近くまで落とす。以前は両方を
-    // 毎フレーム 1 割ずつ落としていて、並んで走ると 2 台ともほとんど進まなかった
-    const forward = (k, sx, sz) => Math.sin(k.state.yaw) * sx + Math.cos(k.state.yaw) * sz;
-    if (forward(kart, nx, nz) > 0.3 && kart.state.speed > playerKart.state.speed) {
-      kart.state.speed = Math.max(playerKart.state.speed, kart.state.speed * 0.85);
+  /**
+   * 2 台のカートの当たり（carcrash.js）。重なったら押し離し、ぶつかった力で速さと向きを変える。
+   * 前は、後輪の車軸を中心にした半径 0.62m の円どうしで見ていて、車体の前の 1m が判定の外にあり、相手に突き抜けた。
+   * 女の子が乗っていないピンクのカート（乗り込む前・降りるとき）は、動かない物として当たる
+   */
+  function collide() {
+    const hersMoves = state === 'drive' || state === 'stopKart';
+    if (!hersMoves && !playerDriving) return false;
+    const fixed = (body, moves) => (moves ? body : { ...body, mass: 1e9, inertia: 1e9 });
+    const hers = fixed(kart.crashBody(), hersMoves);
+    const mine = fixed(playerKart.crashBody(), playerDriving);
+    if (Math.hypot(mine.x - hers.x, mine.z - hers.z) > 2.6) return false;
+    const hit = carOverlap(hers, mine);
+    if (!hit) return false;
+    // 押し離す（動けるほうだけ。壁や柵の外へは出さない）
+    const share = hersMoves && playerDriving ? 0.5 : 1;
+    const move = (k, sign) => {
+      const p = k.group.position;
+      const to = clamp(p.x + hit.n[0] * sign * hit.depth * share, p.z + hit.n[1] * sign * hit.depth * share, { x: p.x, z: p.z });
+      p.x = to.x;
+      p.z = to.z;
+    };
+    if (hersMoves) move(kart, -1);
+    if (playerDriving) move(playerKart, 1);
+    const shock = carCrash(hers, mine, hit);
+    if (shock > 0) {
+      if (hersMoves) kart.takeHit(hers, shock);
+      if (playerDriving) playerKart.takeHit(mine, shock);
     }
-    if (forward(playerKart, -nx, -nz) > 0.3 && playerKart.state.speed > kart.state.speed) {
-      playerKart.state.speed = Math.max(kart.state.speed, playerKart.state.speed * 0.85);
-    }
-    return push;
+    return true;
   }
-
   /**
    * レース（kartrace.js）の指示どおりに走る。レースが無ければ、ずっと走る。
    *   hold   … 止まって待つ（ブレーキを踏み続けるとバックするので、止まったら離す）
@@ -220,7 +223,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
       case 'drive': {
         const input = raceInput();
         kart.update(dt, input, clamp);
-        separate();
+        collide();
         seatPoint(seat);
         body.position.copy(seat);
         body.setYaw(kart.state.yaw);
@@ -277,6 +280,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
 
   return {
     update,
+    collide,
     start,
     stop,
     set onFinish(fn) { onFinish = fn; },

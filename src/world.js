@@ -1356,6 +1356,8 @@ export function createWorld(renderer, scene, {
       golfGame.playerHere = golf.inZone(golfEye.x, golfEye.z);
     }
     startWantedPlays(plays);
+    // カートの当たりは、女の子が乗り込む前の、止まっているピンクのカートにも効かせる
+    kartGame?.collide();
     // ブランコの女の子の席は、女の子を座らせる（burankoGame）前に進める。あとで進めると、
     // 体と手が 1 フレーム前の席と鎖に合わせたままになり、こいでいるあいだ手が鎖から離れて見えた
     buranko.updateGirl(dt);

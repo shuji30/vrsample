@@ -18,6 +18,9 @@ let kartModel = null;
 const STEER_PULL = 0.2;
 /** ハンドルの柱を、もとの輪の位置からさらに前へ伸ばす長さ（m）。先がカウルの中に入る */
 const COLUMN_INTO = 0.11;
+/** 当たりの箱：車体（models/kart.glb）は、後輪の車軸から後ろへ 0.26m・前へ 1.55m、幅 1.28m。BOX_AT は車軸から箱の中心まで */
+const BOX_AT = 0.645;
+const CRASH_BOX = { halfL: 0.9, halfW: 0.62, mass: CARS.kart.mass, inertia: CARS.kart.inertia };
 function loadKartModel() {
   return (kartModel ??= new GLTFLoader().loadAsync(`./models/kart.glb?v=${encodeURIComponent(VERSION)}`));
 }
@@ -248,6 +251,7 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
   const WHEEL_OF = [1, 0, 3, 2];
   const spins = [0, 0, 0, 0];
   let angle = 0;           // 前輪の切れ角（rad）
+  let hit = null;          // ほかのカートに当たった衝撃（readHit）
   const tangent = new THREE.Vector3();
 
   /** 見た目を state に合わせる */
@@ -452,6 +456,28 @@ export function createKart({ color = 0x2b6fd6, number = '1', name = 'kart', perf
       return group.localToWorld(out.set(1.1, 0, KART.seatZ));
     },
     get speed() { return state.speed; },
+    /** 当たりの箱（carcrash.js）。中心は、原点（後輪の車軸）から前へ BOX_AT。向きの変わる速さのぶん、中心の速さは重心と少し違う */
+    crashBody() {
+      const sin = Math.sin(state.yaw);
+      const cos = Math.cos(state.yaw);
+      const vy = dyn.state.vy + dyn.state.r * (BOX_AT - CARS.kart.b);
+      return { ...CRASH_BOX, x: group.position.x + sin * BOX_AT, z: group.position.z + cos * BOX_AT, yaw: state.yaw,
+        vx: sin * state.speed + cos * vy, vz: cos * state.speed - sin * vy, r: dyn.state.r };
+    },
+    /** ほかのカートに当たった：箱の中心の速さ vx・vz（ワールド）と、向きの変わる速さ r を入れ直す。shock は近づいていた速さ（m/s） */
+    takeHit({ vx, vz, r }, shock) {
+      const sin = Math.sin(state.yaw);
+      const cos = Math.cos(state.yaw);
+      const turned = r - dyn.state.r;
+      const v = vx * sin + vz * cos;
+      state.speed = dyn.state.vx = state.backing ? v : Math.max(0, v);
+      dyn.state.r = THREE.MathUtils.clamp(r, -2.5, 2.5);   // 一度に回りきらないように
+      dyn.state.vy = vx * cos - vz * sin - dyn.state.r * (BOX_AT - CARS.kart.b);
+      // 遅い乗り物なので、衝撃は強めに伝える（kartdrive.js は車の速さに合わせてある）
+      if (shock * 2 > (hit?.shock ?? 0)) hit = { shock: shock * 2, side: Math.sign(turned) || 1 };
+    },
+    /** 前に読んでからあとに受けた衝撃（無ければ null）。kartdrive.js が、ハンドルとパッドの振れに使う */
+    readHit() { const h = hit; hit = null; return h; },
   };
 }
 

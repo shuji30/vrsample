@@ -16,14 +16,14 @@
 | `onepiece/`・`knit/` | VOICEVOX:四国めたん | https://zunko.jp/con_ongen_kiyaku.html |
 | `dress/` | VOICEVOX:九州そら | https://zunko.jp/con_ongen_kiyaku.html |
 | `onepiece2/` | VOICEVOX:雨晴はう | https://amehau.com/rules/amehare-hau-rule |
-| `blouse/` | VOICEVOX:暁記ミタマ | https://yogataritobari.studio.site/#rules |
+| `blouse/` | VOICEVOX:冥鳴ひまり | https://meimeihimari.wixsite.com/himari/terms-of-use |
 | `swim/` | VOICEVOX:小夜/SAYO | https://316soramegu.wixsite.com/sayo-official/guideline |
 | `street/` | VOICEVOX:波音リツ | https://www.canon-voice.com/terms/ |
 | `voicevox/` | VOICEVOX:春日部つむぎ | https://tsumugi-official.studio.site/rule |
 
 とくに気をつけること：
 
-- 暁記ミタマは、商用で使う前に、公式サイトからの問い合わせが必要です。
+- 冥鳴ひまりの音声は、特定の思想や団体のための活動には使えません。
 - 雨晴はうの音声は、R18 の作品には使えません。
 
 規約は変わることがあります。使う前に、上のページで最新の内容を確かめてください。

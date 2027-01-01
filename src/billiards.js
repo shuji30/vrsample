@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ROOM, ANNEX, EAST_DOOR } from './room.js';
+import { BALL, collide, isMoving, rebound, roll, still, strike } from './balldynamics.js';
 
 /**
  * ビリヤードの部屋（本の部屋の東へ建て増し）と、ビリヤード台・球・球の動き。
@@ -8,15 +9,15 @@ import { ROOM, ANNEX, EAST_DOOR } from './room.js';
  * - 部屋：床はオーク、壁はしっくい、北と東に窓。天井・陸屋根（深い庇）。本の部屋の東の壁の出入り口（EAST_DOOR）から入る
  * - 台：8 フィート（盤面 2.24 × 1.12m、高さ 0.78m）。緑の羅紗、クルミの木枠、6 つのポケット。台の上に長いランプ
  * - 球：ナインボール（1〜9 と手球）。半径 28.6mm。番号の入った模様を貼る
- * - 動き（step）：台のローカル（x は長い向き、z は短い向き、中心が 0）の 2 次元で、1 フレームを 8 回に刻んで進める。
- *   球どうしは弾性衝突（はね返り 0.95）、クッションは 0.75、転がり抵抗で減速、ポケットの口に入ると落ちる。
- *   球の模様は、転がった距離だけ回す
+ * - 動き（step）：台のローカル（x は長い向き、z は短い向き、中心が 0）の 2 次元で、約 1/1000 秒ずつに刻んで進める。
+ *   滑り・転がり・球どうし・クッション・回転（押し球・引き球・ひねり）の計算は balldynamics.js。ポケットの口に入ると落ちる。
+ *   球の模様は、回転のとおりに回す
  *
  * 台のローカル ↔ ワールドは tableToWorld / worldToTable（台は x 方向に長く、回さない）。
  */
 
 // --- 大きさ ------------------------------------------------------------------------
-export const BALL_R = 0.028575;
+export const BALL_R = BALL.R;
 export const TABLE = {
   x: 5.92,             // 台の中心（ワールド）
   z: 0.45,
@@ -418,7 +419,7 @@ function makeBalls(group) {
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.renderOrder = 2;
     group.add(shadow);
-    balls.push({ n, mesh, shadow, x: 0, z: 0, vx: 0, vz: 0, pocketed: false, drop: 0, pocket: null });
+    balls.push({ n, mesh, shadow, x: 0, z: 0, ...still(), pocketed: false, drop: 0, pocket: null });
   }
   return balls;
 }
@@ -452,19 +453,15 @@ export function createBilliards({ scene, tex }) {
     spots.forEach((sp, i) => {
       const n = i === 0 ? 1 : i === 4 ? 9 : others.shift();
       const b = balls[n];
-      Object.assign(b, { x: sp.x, z: sp.z, vx: 0, vz: 0, pocketed: false, drop: 0, pocket: null });
+      Object.assign(b, { x: sp.x, z: sp.z, ...still(), pocketed: false, drop: 0, pocket: null });
     });
     void order;
-    Object.assign(cue, { x: HEAD_SPOT.x, z: HEAD_SPOT.z, vx: 0, vz: 0, pocketed: false, drop: 0, pocket: null });
+    Object.assign(cue, { x: HEAD_SPOT.x, z: HEAD_SPOT.z, ...still(), pocketed: false, drop: 0, pocket: null });
     for (const b of balls) b.mesh.quaternion.identity();
     placeAll();
   }
 
   // --- 動き -----------------------------------------------------------------
-  const ROLL = 0.14;        // 転がり抵抗（m/s²）
-  const DRAG = 0.1;         // 速さに比例する減速（/s）
-  const CUSHION = 0.75;
-  const BALL_E = 0.95;
   let events = [];          // この 1 回の突きで起きたこと（billiardgame.js が読む）
   const sounds = [];        // 鳴らす音（world.js が毎フレーム取り出す）：{ kind, strength, x, z }（台のローカル）
   const sound = (kind, strength, b) => { if (sounds.length < 16) sounds.push({ kind, strength: Math.min(1, strength), x: b.x, z: b.z }); };
@@ -482,7 +479,7 @@ export function createBilliards({ scene, tex }) {
         b.drop = 0;
         // 音の大きさは、止める前の速さから
         sound('pocket', 0.4 + Math.min(0.6, Math.hypot(b.vx, b.vz) * 0.25), b);
-        b.vx = b.vz = 0;
+        Object.assign(b, still());
         events.push({ type: 'pocket', n: b.n });
         return true;
       }
@@ -499,10 +496,9 @@ export function createBilliards({ scene, tex }) {
     const nearCornerX = ax > TABLE.halfL - CORNER_MOUTH;
     const nearCornerZ = az > TABLE.halfW - CORNER_MOUTH;
     const inSideMouth = ax < SIDE_MOUTH;
-    if (b.x > L && !nearCornerZ) { b.x = L - (b.x - L); if (b.vx > 0) { sound('cushion', b.vx / 2.5, b); b.vx *= -CUSHION; b.vz *= 0.92; events.push({ type: 'rail', n: b.n }); } }
-    if (b.x < -L && !nearCornerZ) { b.x = -L - (b.x + L); if (b.vx < 0) { sound('cushion', -b.vx / 2.5, b); b.vx *= -CUSHION; b.vz *= 0.92; events.push({ type: 'rail', n: b.n }); } }
-    if (b.z > Wd && !nearCornerX && !inSideMouth) { b.z = Wd - (b.z - Wd); if (b.vz > 0) { sound('cushion', b.vz / 2.5, b); b.vz *= -CUSHION; b.vx *= 0.92; events.push({ type: 'rail', n: b.n }); } }
-    if (b.z < -Wd && !nearCornerX && !inSideMouth) { b.z = -Wd - (b.z + Wd); if (b.vz < 0) { sound('cushion', -b.vz / 2.5, b); b.vz *= -CUSHION; b.vx *= 0.92; events.push({ type: 'rail', n: b.n }); } }
+    const hit = (nx, nz) => { const into = rebound(b, nx, nz); if (into) { sound('cushion', into / 2.5, b); events.push({ type: 'rail', n: b.n }); } };
+    if (ax > L && !nearCornerZ) { const s = Math.sign(b.x); b.x = s * (2 * L - ax); hit(-s, 0); }
+    if (az > Wd && !nearCornerX && !inSideMouth) { const s = Math.sign(b.z); b.z = s * (2 * Wd - az); hit(0, -s); }
     // 口の奥の壁（ポケットを外れて口の中で跳ねる）：台の外へは出さない
     const outL = TABLE.halfL + 0.04;
     const outW = TABLE.halfW + 0.045;
@@ -512,42 +508,13 @@ export function createBilliards({ scene, tex }) {
 
   function substep(h) {
     const live = balls.filter((b) => !b.pocketed);
-    for (const b of live) {
-      const v = Math.hypot(b.vx, b.vz);
-      if (v > 0) {
-        const nv = Math.max(0, v - (ROLL + DRAG * v) * h);
-        const k = nv / v;
-        b.vx *= k;
-        b.vz *= k;
-        if (nv < 0.004) { b.vx = 0; b.vz = 0; }
-      }
-      b.x += b.vx * h;
-      b.z += b.vz * h;
-    }
-    // 球どうし
-    const D = BALL_R * 2;
+    for (const b of live) if (isMoving(b)) roll(b, h);
     for (let i = 0; i < live.length; i++) {
       for (let j = i + 1; j < live.length; j++) {
-        const a = live[i];
-        const b = live[j];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const dd = dx * dx + dz * dz;
-        if (dd >= D * D || dd < 1e-12) continue;
-        const d = Math.sqrt(dd);
-        const nx = dx / d;
-        const nz = dz / d;
-        // 重なりを半分ずつ戻す
-        const push = (D - d) / 2;
-        a.x -= nx * push; a.z -= nz * push;
-        b.x += nx * push; b.z += nz * push;
-        const rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
-        if (rel <= 0) continue;
-        const j2 = rel * (1 + BALL_E) / 2;
-        a.vx -= j2 * nx; a.vz -= j2 * nz;
-        b.vx += j2 * nx; b.vz += j2 * nz;
-        events.push({ type: 'hit', a: a.n, b: b.n, speed: rel });
-        sound('ballHit', rel / 2.5, a);
+        const speed = collide(live[i], live[j]);
+        if (!speed) continue;
+        events.push({ type: 'hit', a: live[i].n, b: live[j].n, speed });
+        sound('ballHit', speed / 2.5, live[i]);
       }
     }
     for (const b of live) { if (!pocketCheck(b)) cushions(b); }
@@ -575,11 +542,11 @@ export function createBilliards({ scene, tex }) {
       b.mesh.visible = true;
       b.shadow.visible = true;
       b.shadow.position.set(b.mesh.position.x + 0.006, SURFACE_Y + 0.0015, b.mesh.position.z + 0.004);
-      // 転がった向きへ回す
-      const v = Math.hypot(b.vx, b.vz);
-      if (v > 1e-4 && dt > 0) {
-        axis.set(b.vz, 0, -b.vx).normalize();
-        spin.setFromAxisAngle(axis, (v * dt) / BALL_R);
+      // 回転のとおりに回す（引き球は、進みながら逆へ回る）
+      const w = Math.hypot(b.wx, b.wy, b.wz);
+      if (w > 1e-3 && dt > 0) {
+        axis.set(b.wx / w, b.wy / w, b.wz / w);
+        spin.setFromAxisAngle(axis, w * dt);
         b.mesh.quaternion.premultiply(spin);
       }
     }
@@ -587,19 +554,18 @@ export function createBilliards({ scene, tex }) {
 
   /** 進める（dt 秒）。動いている球があれば true */
   function step(dt) {
-    const n = 8;
+    const n = Math.max(1, Math.ceil(Math.min(dt, 0.05) * 1000));
     const h = Math.min(dt, 0.05) / n;
     for (let i = 0; i < n; i++) substep(h);
     placeAll(Math.min(dt, 0.05));
     return moving();
   }
-  const moving = () => balls.some((b) => !b.pocketed && (b.vx !== 0 || b.vz !== 0));
+  const moving = () => balls.some((b) => !b.pocketed && isMoving(b));
 
-  /** 手球を突く（台のローカルの向き dirX, dirZ、速さ m/s） */
-  function shoot(dirX, dirZ, speed) {
+  /** 手球を突く（台のローカルの向き dirX, dirZ、強さ m/s。at は突く所：side が右、up が上。半径に対する割合） */
+  function shoot(dirX, dirZ, speed, at = null) {
     const l = Math.hypot(dirX, dirZ) || 1;
-    cue.vx = (dirX / l) * speed;
-    cue.vz = (dirZ / l) * speed;
+    strike(cue, dirX / l, dirZ / l, speed, at?.side, at?.up);
     events = [];
     sound('cue', speed / 4, cue);
   }
@@ -610,7 +576,7 @@ export function createBilliards({ scene, tex }) {
       if (!balls.some((b) => b !== cue && !b.pocketed && Math.hypot(b.x - px, b.z - z) < BALL_R * 2.1)) break;
       px -= BALL_R * 2.2;
     }
-    Object.assign(cue, { x: px, z, vx: 0, vz: 0, pocketed: false, drop: 0, pocket: null });
+    Object.assign(cue, { x: px, z, ...still(), pocketed: false, drop: 0, pocket: null });
     placeAll();
   }
   /** 9 番を戻す（フットスポット） */
@@ -621,7 +587,7 @@ export function createBilliards({ scene, tex }) {
       if (!balls.some((o) => o !== b && !o.pocketed && Math.hypot(o.x - px, o.z - FOOT_SPOT.z) < BALL_R * 2.1)) break;
       px += BALL_R * 2.2;
     }
-    Object.assign(b, { x: px, z: FOOT_SPOT.z, vx: 0, vz: 0, pocketed: false, drop: 0, pocket: null });
+    Object.assign(b, { x: px, z: FOOT_SPOT.z, ...still(), pocketed: false, drop: 0, pocket: null });
     placeAll();
   }
 
@@ -637,6 +603,8 @@ export function createBilliards({ scene, tex }) {
     shoot,
     spotCue,
     spotBall,
+    /** 止まらないときに、ぜんぶ止める */
+    stop() { for (const b of balls) Object.assign(b, still()); },
     get moving() { return moving(); },
     /** 最後に突いてから起きたこと（pocket / rail / hit） */
     get events() { return events; },

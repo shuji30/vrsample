@@ -580,6 +580,13 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // 壁に当たって急に止まった
     const drop = before - vehicle.speed;
     if (drop > 1.2) ffb.bump(Math.min(1, drop / 5), -vehicle.state.steer || 1);
+    // ほかの車に当たった：車の向きが振られたほうへ、ハンドルも取られる
+    const hit = vehicle.readHit?.();
+    if (hit && hit.shock > 0.8) {
+      const amount = Math.min(1, hit.shock / 8);
+      ffb.bump(amount, hit.side);
+      input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 180, strongMagnitude: amount, weakMagnitude: amount * 0.6 }).catch?.(() => {});
+    }
     // GT3 は、車輪が縁石に乗っているかを自分で見ている
     const onCurb = vehicle.state.onCurb ?? (!vehicle.state.onGrass && Math.abs(vehicle.state.lateral) > track.width / 2 - 0.05);
     if (onCurb && !wasOnCurb) input.pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 120, strongMagnitude: 0.2, weakMagnitude: 0.5 }).catch?.(() => {});

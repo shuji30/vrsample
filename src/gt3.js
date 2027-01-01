@@ -26,9 +26,9 @@ export const GT3 = {
   wheelRadius: CARS.gt3.wheelRadius,
   maxSpeed: 75,
 };
-/** 芝の抵抗（N）：止まりかけでも重く、速いほど強い。全開で 80km/h ほどで頭打ち、遅ければ抜け出せる */
-const GRASS_DRAG = 2600;
-const GRASS_DRAG_SPEED = 160;
+/** 芝の抵抗（N）：速いほど強い。全開でも 85km/h ほどで頭打ちになり、遅いあいだは軽いので、止まってもすぐ道へ戻れる */
+const GRASS_DRAG = 800;
+const GRASS_DRAG_SPEED = 265;
 const GRASS_DRAG_MAX = 10000;
 /** ?tc=off・?abs=off で、空転・ロックを抑える装置を切る（ハンコン向け） */
 const AIDS = new URLSearchParams(globalThis.location?.search ?? '');
@@ -478,6 +478,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   }
 
   let locked = false;
+  let hit = null;
   function update(dt, input = {}, _clamp = null, { fromSeat = false } = {}) {
     if (!road && !state.atCircuit) return;
     // スタートの合図のあいだは動かない（ブレーキを踏んだまま）
@@ -557,7 +558,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
         const at = { ...near, lateral: near.lateral + (sin * w.x + cos * w.y) * n.x + (cos * w.x - sin * w.y) * n.z };
         const grass = T.onGrass(at);
         const curb = !grass && Boolean(T.onCurb?.(at));
-        surface.grip[i] = grass ? 0.48 : curb ? 0.92 : 1;
+        surface.grip[i] = grass ? 0.55 : curb ? 0.92 : 1;
         surface.rolling[i] = grass ? drag : curb ? 120 : 190 / 4;
         if (curb) { if (w.y > 0) left++; else right++; }
       });
@@ -856,6 +857,19 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       return out.set(park.x + Math.cos(park.yaw) * 1.8, 0, park.z - Math.sin(park.yaw) * 1.8);
     },
     get speed() { return state.speed; },
+    /** ほかの車に当たった（gt3race.js）：ワールドでの速さ vx・vz と、向きの変わる速さ r を入れ直す。shock は衝撃の強さ（m/s） */
+    takeHit({ vx, vz, r }, shock) {
+      const sin = Math.sin(state.yaw);
+      const cos = Math.cos(state.yaw);
+      const turned = r - dyn.state.r;
+      const v = vx * sin + vz * cos;
+      state.speed = dyn.state.vx = state.reverse ? Math.min(0, v) : Math.max(0, v);
+      dyn.state.vy = vx * cos - vz * sin;
+      dyn.state.r = THREE.MathUtils.clamp(r, -1.6, 1.6);   // 一度に回りきらないように
+      if (shock > (hit?.shock ?? 0)) hit = { shock, side: Math.sign(turned) || 1 };
+    },
+    /** 前に読んでからあとに受けた衝撃（{ shock, side }。無ければ null）。kartdrive.js が、ハンドルとパッドの振れに使う */
+    readHit() { const h = hit; hit = null; return h; },
     /** 車の動き（検証用。cardynamics.js） */
     dynamics: dyn.state,
     /** 前輪の手ごたえ（1 = しっかり、限界を越えて滑ると軽くなる）。ハンコンの FFB に使う */

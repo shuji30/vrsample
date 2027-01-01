@@ -71,8 +71,9 @@ export function createSeesaw(tex, { x = -9.6, z = -9.4, yaw = Math.PI / 2, color
   // （肩から 0.63m。腕は手のひらまで 0.45m）。脇なら脚に当たらず、板のどの角度でも届く
   const gripMat = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.8 });
   for (const end of [1, -1]) {
-    const seat = add(new THREE.Mesh(roundedBox(0.36, 0.07, 0.3, 0.022), seatPaint), end > 0 ? body : beam);
-    seat.position.set(end * SEESAW.seatAt, 0.08 + 0.035, 0);
+    // 前（支点の側）は短く。席の中心から 0.18m 前まであると、女の子の側が下りて板が前上がりになったとき、前の角がスカートを突き抜けた
+    const seat = add(new THREE.Mesh(roundedBox(0.28, 0.07, 0.3, 0.022), seatPaint), end > 0 ? body : beam);
+    seat.position.set(end * (SEESAW.seatAt + 0.04), 0.08 + 0.035, 0);
     const handle = new THREE.Group();
     handle.position.set(end * (SEESAW.seatAt - HANDLE.forward), 0.08, 0);
     (end > 0 ? body : beam).add(handle);

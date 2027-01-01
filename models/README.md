@@ -16,14 +16,13 @@ models/corgi.glb        Blender で作った自前のモデル・コーギーの
 models/horse.glb        Blender で作った自前のモデル・馬（GLB。骨入り。鞍・頭絡つき。毛色は src/horse.js が付ける。作り方は blender/horse/make_horse.py）
 models/nature.glb       Blender で作った自前のモデル・木、岩、草花（GLB。作り方は blender/nature/make_nature.py。src/nature.js が読む）
 models/sarusuberi.glb   Blender で作った自前のモデル・さるすべりの木（GLB。満開のピンク。作り方は blender/sarusuberi/）
-models/gt3.glb          GT3 の車。porsche_gt3_rs.glb（"Porsche GT3 RS" by Black Snow、Sketchfab、CC BY 4.0）を Blender で軽くしたもの
+models/gt3.glb          GT3 風のレースカー（架空の車。一から作った。作り方は blender/cars/build_gt3.py）
 models/kart.glb         カート。modular_go-kart.glb（"Modular Go-kart" by Jungle Jim、Sketchfab、CC BY 4.0）を Blender で軽くし、塗装を色を掛けられる灰色に抜いたもの（blender/cars/build_kart.py。src/kart.js が読む）
-models/lexus.glb        ガレージの Lexus。lexus-lc-500-wald-sports-line-wwwvecarzcom.zip（vecarz）を Blender で軽くしたもの（利用条件は要確認）
+models/cabriolet.glb    ガレージの赤いカブリオレ（架空の車。一から作った。作り方は blender/cars/build_cabriolet.py）
 ```
 
-`gt3.glb`・`lexus.glb` の中は、Body（車体と室内）・Wheel_LF/RF/LR/RR（車輪。原点が中心）・Steer（ハンドル。
-extras の axis が回る軸）に分けてあります（`src/carmodel.js` が読む）。元のファイル（`porsche_gt3_rs.glb`・
-`lexus-lc-500-...zip`）は大きいので、リポジトリには入れません（`.gitignore`）。
+`gt3.glb`・`cabriolet.glb` の中は、Body（車体と室内）・Wheel_LF/RF/LR/RR（車輪。原点が中心）・Steer（ハンドル。
+extras の axis が回る軸）に分けてあります（`src/carmodel.js` が読む）。
 
 別のファイルを試したいときは URL で差し替えられます。
 

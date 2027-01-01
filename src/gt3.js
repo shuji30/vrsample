@@ -6,7 +6,7 @@ import { attachCarModel, CAR_MODELS } from './carmodel.js';
 import { CARS, createCarDynamics, wheelAngle } from './cardynamics.js';
 
 /**
- * GT3 のレースカー（見た目は Porsche GT3 RS の GLB。carmodel.js。乗り物の窓口。kartdrive.js の乗り降り・VR の目線合わせ・視点・ハンコン・FFB を使う）。
+ * GT3 のレースカー（見た目は models/gt3.glb。carmodel.js。乗り物の窓口。kartdrive.js の乗り降り・VR の目線合わせ・視点・ハンコン・FFB を使う）。
  *
  * 6 速のシーケンシャル。AT（自動で変速）と MT（手動）を切り替えられる（Q・パッドの十字キー上・
  * VR の右スティックの押し込み・ハンコンに割り当てたボタン。選んだほうは localStorage に覚える）。
@@ -96,8 +96,8 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   // 灯火
   const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 0.8 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, emissiveIntensity: 0.4 });
-  if (style === 'lexus') {
-    // ガレージの Lexus。見た目は models/lexus.glb（carmodel.js が読んで入れ替える）。ここで組むのは、読み込むまで・読めないときの
+  if (style === 'cabriolet') {
+    // ガレージのカブリオレ。見た目は models/cabriolet.glb（carmodel.js が読んで入れ替える）。ここで組むのは、読み込むまで・読めないときの
     // 代わりの模型（もとの F40 ふうの、赤い低いくさび形。前は低く、ボンネットの上にリトラクタブルのふた、後ろは全幅の大きなウイング、
     // エンジンの上はすだれ、ドアに空気の取り入れ口、丸いテール）
     // 車体の下半分。前は 1 つの箱で、車室まで詰まっていたので、助手席の女の子の脚・腰が埋まっていた。
@@ -319,8 +319,8 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   body.add(mirrorStay);
   shell.push(mirrorStay);
   // メーター（ハンドルの奥）。gt3.js の update が描く
-  // Lexus は、メーターとフロントガラスの表示（carmodel.js の hud）で同じ絵を使う。横長で、字を大きく
-  const wide = style === 'lexus';
+  // カブリオレは、メーターとフロントガラスの表示（carmodel.js の hud）で同じ絵を使う。横長で、字を大きく
+  const wide = style === 'cabriolet';
   const dashCanvas = document.createElement('canvas');
   dashCanvas.width = wide ? 768 : 256;
   dashCanvas.height = wide ? 256 : 128;
@@ -344,7 +344,7 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   const mapPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.15), new THREE.MeshBasicMaterial({ map: mapTex, toneMapped: false }));
   // ダッシュボードの上に立てた GPS（カーナビ）ふう：黒い縁の箱と、ダッシュボードへの短い台。車の真ん中寄りに置き、
   // 運転席の目のほうへ向ける（車の前を向いて +X が運転席の側）。ダッシュボードの上（車体の上面 0.81）に載せ、上の縁は運転席から見たボンネットの線より下
-  // （前の道を隠さない）。Lexus は高速道路で地図を描かないので付けない
+  // （前の道を隠さない）。カブリオレは高速道路で地図を描かないので付けない
   const eyeAt = new THREE.Vector3(SEAT.x, 1.12, SEAT.z - 0.05);
   const unit = (x, y, z) => {
     const g = new THREE.Group();
@@ -362,7 +362,7 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   const gpsStand = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.08, 10), carbon);
   gpsStand.position.set(0, -0.1, -0.025);
   gps.add(gpsStand);
-  gps.visible = style !== 'lexus';
+  gps.visible = style !== 'cabriolet';
   // ラップタイマー（青い枠の表示器）。ハンドルと GPS のあいだのダッシュボードの上に（運転席から見てハンドルのすぐ右。
   // ドア側に置くと、ハンドルの輪に隠れた）。createGT3 の update が描く
   const lapCanvas = document.createElement('canvas');
@@ -381,10 +381,10 @@ export function createGT3Model({ color = 0x2a5ad8, accent = 0xffffff, number = '
   const timerStand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), carbon);
   timerStand.position.set(0, -0.066, -0.02);
   timer.add(timerStand);
-  timer.visible = style !== 'lexus';
+  timer.visible = style !== 'cabriolet';
   // tailMats・headMats：ブレーキ・夜に光らせる材質（GLB の車は、その車のライトも足す。carmodel.js）
   const model = { root, body, steering, wheels, dash, dashCanvas, dashTex, tailMat, headMat: lightMat, tailMats: [tailMat], headMats: [lightMat], mapPlane, mapCanvas, mapTex, mirrorFrame, gps, lapTimer: timer, lapCanvas, lapTex };
-  // 見た目を GLB（Porsche GT3 RS・Lexus）に入れ替える。読めないときは、ここで組んだ模型のまま
+  // 見た目を GLB（GT3・カブリオレ）に入れ替える。読めないときは、ここで組んだ模型のまま
   if (CAR_MODELS[style]) {
     attachCarModel(model, style, { eyeAt, shell, color: style === 'gt3' ? color : null })
       .catch((err) => console.warn(`[car] ${CAR_MODELS[style].url} を読めませんでした。コードで組んだ模型のまま走ります`, err));
@@ -702,7 +702,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     model.lapTex.needsUpdate = true;
   }
 
-  /** Lexus の表示：左に速さ、右にギア、上に回転の帯。背景は透明（メーターの面では黒になる） */
+  /** カブリオレの表示：左に速さ、右にギア、上に回転の帯。背景は透明（メーターの面では黒になる） */
   function drawWide() {
     const c = model.dashCanvas.getContext('2d');
     c.clearRect(0, 0, 768, 256);
@@ -730,7 +730,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
   }
 
   function drawDash() {
-    if (style === 'lexus') { drawWide(); return; }
+    if (style === 'cabriolet') { drawWide(); return; }
     const c = model.dashCanvas.getContext('2d');
     c.fillStyle = '#0b0d12';
     c.fillRect(0, 0, 256, 128);

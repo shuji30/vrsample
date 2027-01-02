@@ -214,8 +214,9 @@ export function createDesktopControls(renderer, camera, world) {
   const BOOM_FULL = 1.0;
   const gauge = typeof document !== 'undefined' ? document.createElement('div') : null;
   if (gauge) {
-    gauge.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:220px;height:12px;border-radius:6px;background:rgba(10,16,34,.6);border:1px solid rgba(255,255,255,.35);overflow:hidden;display:none;z-index:15;pointer-events:none';
-    gauge.innerHTML = '<div style="height:100%;width:0;background:linear-gradient(90deg,#8ef0ff,#ffd24a)"></div>';
+    gauge.id = 'power-gauge';
+    gauge.style.display = 'none';
+    gauge.innerHTML = '<i></i>';
     document.body.appendChild(gauge);
   }
   const isBoomerang = (object) => Boolean(object?.userData.boomerang);

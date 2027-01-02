@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hudCard } from './hud.js';
 import { pavement } from './pavement.js';
 import { roundedBox, postCap } from './shapes.js';
 import { SEA_LEVEL, hillHeight, AIRFIELD_ZONE, COASTER_ZONE, PLATEAU } from './hill.js';
@@ -476,21 +477,18 @@ export function createCessna({ onTravel = () => {} } = {}) {
     drawPanel();
   }
 
-  // PC の表示（速さ・高さ・操作）。VR では計器盤の canvas に同じことを描く
+  // PC・スマホの表示（速さ・高さ）。操作の説明は main.js の rideHints。VR では計器盤の canvas に描く
   let hud = null;
   function showHud(on) {
     if (typeof document === 'undefined') return;
-    if (!hud && on) {
-      hud = document.createElement('div');
-      hud.style.cssText = 'position:fixed;left:14px;bottom:14px;padding:8px 12px;background:rgba(20,24,36,.78);color:#fff;font:600 14px/1.5 sans-serif;border-radius:8px;z-index:20;pointer-events:none;white-space:pre';
-      document.body.appendChild(hud);
-    }
+    if (!hud && on) hud = hudCard('cessna-hud');
     if (!hud) return;
     hud.style.display = on ? '' : 'none';
     if (!on) return;
     const alt = Math.max(0, Math.round(pos.y - Math.max(hillHeight(pos.x, pos.z), SEA_LEVEL)));
-    hud.textContent = `速さ ${Math.round(v * 3.6)} km/h　高さ ${alt} m${hold ? `　（${girlName()}を待っています）` : ''}${stalled ? '　失速！ W を離して機首を下げる' : ''}\n`
-      + (onGround ? 'W 加速（86km/h を超えると離陸）/ S ブレーキ / A・D 向き / C 視点 / E 降りる' : 'W 上昇 / S 降下 / A・D 旋回 / C 視点 / E 降りる（暗くして戻る）');
+    const text = `速さ ${Math.round(v * 3.6)} km/h　高さ ${alt} m`
+      + (hold ? `\n${girlName()}を待っています` : stalled ? '\n失速！ 機首を下げる' : onGround ? '\n86 km/h を超えると離陸' : '');
+    if (hud.textContent !== text) hud.textContent = text;
   }
 
   function update(dt, input, clamp, ctx) {
@@ -608,6 +606,8 @@ export function createCessna({ onTravel = () => {} } = {}) {
     state,
     steering,
     kind: 'cessna',
+    /** 地面の上か（操作の説明が変わる） */
+    get onGround() { return onGround; },
     silent: false,
     chaseBack: 12,
     chaseUp: 4,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hudCard } from './hud.js';
 import { GOLF_ZONE } from './hill.js';
 import { girlName } from './girlname.js';
 
@@ -470,13 +471,11 @@ export function createGolf() {
     board.tex.needsUpdate = true;
   }
 
-  // PC の強さの表示（右下）と、狙いの線
+  // PC の強さの表示（hud.js の札）と、狙いの線
   let hud = null;
   function pcHud() {
     if (hud || typeof document === 'undefined') return hud;
-    hud = document.createElement('div');
-    hud.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:24;display:none;width:220px;padding:8px 10px;background:rgba(18,22,34,.78);color:#fff;border-radius:10px;font:600 13px/1.45 sans-serif';
-    document.body.appendChild(hud);
+    hud = hudCard('golf-hud');
     return hud;
   }
   const aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.06, gapSize: 0.05 }));
@@ -576,8 +575,7 @@ export function createGolf() {
       aimLine.computeLineDistances();
       if (el) {
         el.style.display = '';
-        el.innerHTML = `${text}<div style="margin-top:6px;height:10px;background:#333a4a;border-radius:5px;overflow:hidden"><div style="height:100%;width:${Math.round(power * 100)}%;background:${power > 0.8 ? '#e8403a' : '#46c46a'}"></div></div>`
-          + '<div style="opacity:.6;font-size:11px;margin-top:4px">ドラッグで狙う／スペース長押しで強さ・離して打つ</div>';
+        el.innerHTML = `<div>${text}</div><div class="bar${power > 0.8 ? ' strong' : ''}"><i style="width:${Math.round(power * 100)}%"></i></div>`;
       }
     },
     showText(text) {

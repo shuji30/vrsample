@@ -1,3 +1,40 @@
+/* ふたりの休日：画面の見た目。
+   色・字・角の丸み・重なりの順は、下の変数だけで決める（VR の板など canvas に描くものは src/uitheme.js に同じ色を置く） */
+:root {
+  --bg: #0b1020;
+  --panel: rgba(16, 24, 48, 0.94);      /* 画面（開始・設定・地図） */
+  --card: rgba(16, 24, 48, 0.76);       /* 遊んでいるあいだに重ねる札 */
+  --line: rgba(143, 220, 255, 0.35);
+  --text: #e8ecf8;
+  --head: #bfe8ff;
+  --sub: #a9b9d9;
+  --accent: #5fc8ff;
+  --accent-dark: #2f6fb0;
+  --soft: rgba(142, 240, 255, 0.14);    /* 押せる物の地 */
+  --soft-on: rgba(142, 240, 255, 0.28);
+  --warn: #ffcf8a;
+  --danger: #b23645;
+  --fs-s: 12px;
+  --fs-m: 14px;
+  --fs-l: 16px;
+  --fs-xl: 20px;
+  --fs-title: 24px;
+  --r-s: 8px;
+  --r-l: 14px;
+  --tap: 44px;                          /* 指で押す物の大きさ */
+  /* 重なりの順：札 → 操作 → 案内 → 画面 → 知らせ → エラー。<dialog> は、いつもこの上に出る */
+  --z-card: 10;
+  --z-control: 20;
+  --z-guide: 30;
+  --z-screen: 40;
+  --z-toast: 50;
+  --z-fatal: 100;
+  --safe-l: max(16px, env(safe-area-inset-left));
+  --safe-r: max(16px, env(safe-area-inset-right));
+  --safe-t: max(14px, env(safe-area-inset-top));
+  --safe-b: max(16px, env(safe-area-inset-bottom));
+}
+
 * { box-sizing: border-box; }
 
 html, body {
@@ -5,556 +42,578 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: #0b1020;
-  color: #e8ecf8;
+  background: var(--bg);
+  color: var(--text);
   font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 
 canvas { display: block; }
 
+/* Tab で選んでいる所は、どこでも同じ枠で示す */
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* スクロールの帯を、暗い画面に合わせる */
+#overlay, .ui-dialog, .ui-dialog .scroll, #wheel-panel, #map-screen .map-list { scrollbar-width: thin; scrollbar-color: rgba(143, 220, 255, 0.4) transparent; }
+
+/* --- ボタン（開始画面・設定・遊べること・ハンコンの設定で共通） --------------------------- */
+.ui-btn,
+#wheel-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 6px 14px;
+  border: 1px solid rgba(142, 240, 255, 0.5);
+  border-radius: var(--r-s);
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-m);
+  text-decoration: none;
+  cursor: pointer;
+}
+.ui-btn:hover, #wheel-panel button:hover { background: var(--soft-on); }
+.ui-btn:disabled { opacity: 0.5; cursor: default; }
+.ui-btn.primary, #wheel-panel button.primary { border-color: var(--accent); background: var(--accent-dark); color: #fff; }
+body.touch .ui-btn { min-height: var(--tap); }
+.note { font-size: var(--fs-s); color: var(--sub); }
+
+/* --- 開始画面 ------------------------------------------------------------------- */
 #overlay {
   position: fixed;
   top: 16px;
   left: 16px;
-  max-width: min(420px, calc(100vw - 32px));
-  padding: 16px 20px;
-  border-radius: 14px;
-  background: rgba(10, 16, 34, 0.72);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  line-height: 1.6;
-  font-size: 14px;
-  /* 説明が長いので、画面の高さに収めて中をスクロールできるようにする（閉じられるので、
-     説明の上でドラッグして見回せなくても困らない） */
+  z-index: var(--z-screen);
+  width: min(380px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  box-sizing: border-box;
-  transition: opacity 0.4s;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: rgba(16, 24, 48, 0.84);
+  backdrop-filter: blur(8px);
+  font-size: var(--fs-m);
+  line-height: 1.6;
 }
-
-#overlay h1 {
-  margin: 0 0 8px;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-}
-
-#overlay h1 .subtitle {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  font-weight: normal;
-  color: #bfe8ff;
-  letter-spacing: 0.08em;
-}
-
 #overlay p { margin: 6px 0; }
-
-#overlay ul {
-  margin: 8px 0 6px;
-  padding-left: 1.2em;
-}
-
-#overlay li { margin: 2px 0; }
-
-#overlay h2 {
-  margin: 12px 0 4px;
-  font-size: 14px;
-  color: #bfe8ff;
-}
-
-#overlay table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-#overlay th,
-#overlay td {
-  padding: 3px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  text-align: left;
-  vertical-align: top;
-}
-
-#overlay th { color: #8fa3cc; font-weight: normal; }
-
-#overlay td:first-child { white-space: nowrap; }
-
-#overlay .note { font-size: 12px; color: #8fa3cc; }
-
-/* 開始画面の上：題と「はじめる」（売り物の水準 B1） */
-#overlay header.title {
-  text-align: center;
-  padding: 4px 0 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  margin-bottom: 6px;
-}
-#overlay header.title h1 { font-size: 24px; margin-bottom: 2px; }
-#overlay header.title h1 .subtitle { font-size: 14px; }
-#overlay .version { font-size: 11px; color: #6f82a8; margin: 0 0 10px; }
+#overlay header { text-align: center; }
+#overlay h1 { margin: 0; font-size: var(--fs-title); letter-spacing: 0.04em; }
+#overlay h1 .subtitle { display: block; font-size: var(--fs-m); font-weight: normal; color: var(--head); letter-spacing: 0.08em; }
+#overlay .version { margin: 2px 0 12px; font-size: var(--fs-s); color: var(--sub); }
 #start {
   display: block;
   width: 100%;
-  padding: 12px 16px;
+  min-height: 54px;
   border: none;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #5fc8ff, #2f8fe0);
+  border-radius: var(--r-s);
+  background: linear-gradient(180deg, #2f8fe0, #2272bd);
   color: #fff;
   font: inherit;
-  font-size: 18px;
+  font-size: var(--fs-xl);
   font-weight: bold;
   letter-spacing: 0.2em;
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(47, 143, 224, 0.35);
 }
-#start:hover { filter: brightness(1.08); }
-#start:disabled { background: #3a4766; color: #a8b6d6; box-shadow: none; cursor: default; letter-spacing: 0.05em; }
-
-/* 「はじめる」の下の「⚙ 設定」と、設定の画面（settings.js） */
-#settings-open {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  padding: 8px 12px;
-  border: 1px solid rgba(142, 240, 255, 0.5);
-  border-radius: 10px;
-  background: rgba(142, 240, 255, 0.12);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-#settings-open:hover { background: rgba(142, 240, 255, 0.22); }
-#settings-open:disabled { opacity: 0.5; cursor: default; }
-#settings-screen {
-  width: min(440px, calc(100vw - 24px));
-  max-height: calc(100vh - 24px);
-  max-height: calc(100dvh - 24px);
-  padding: 16px 20px;
-  overflow-y: auto;
-  border: 1px solid rgba(143, 220, 255, 0.35);
-  border-radius: 14px;
-  background: #101830;
-  color: #e8ecf8;
-  font-size: 15px;
-  line-height: 1.5;
-}
-#settings-screen::backdrop { background: rgba(6, 10, 22, 0.45); }
-#settings-screen .head { display: flex; align-items: center; justify-content: space-between; }
-#settings-screen h2 { margin: 0; font-size: 20px; color: #bfe8ff; }
-#settings-screen h3 { margin: 14px 0 2px; font-size: 13px; font-weight: normal; color: #8fa3cc; }
-#settings-screen .close {
-  width: 36px; height: 36px; border: none; border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 20px; cursor: pointer;
-}
-#settings-screen .row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; }
-#settings-screen .row .name { flex: 1 0 auto; }
-#settings-screen label.row { flex-wrap: nowrap; }
-#settings-screen label.row .name { flex: 0 0 64px; }
-#settings-screen input[type="range"] { flex: 1; min-width: 0; height: 32px; accent-color: #5fc8ff; cursor: pointer; }
-#settings-screen output { flex: 0 0 48px; text-align: right; font-variant-numeric: tabular-nums; }
-#settings-screen .choices { display: flex; gap: 6px; }
-#settings-screen .choices label { position: relative; cursor: pointer; }
-#settings-screen .choices input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-#settings-screen .choices span { display: block; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; white-space: nowrap; }
-#settings-screen .choices input:checked + span { border-color: #5fc8ff; background: #2f6fb0; color: #fff; }
-#settings-screen .choices input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
-#settings-screen .note { margin: 8px 0 0; font-size: 12px; color: #9fb0d2; }
-#settings-screen .reload { margin-left: 4px; padding: 4px 10px; border: 1px solid rgba(142, 240, 255, 0.5); border-radius: 6px; background: rgba(142, 240, 255, 0.15); color: #e8ecf8; font: inherit; cursor: pointer; }
-
-/* 説明は開け閉めできる欄にしまう */
-#overlay details {
-  margin: 10px 0 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.03);
-}
-#overlay summary {
-  cursor: pointer;
-  color: #bfe8ff;
-  font-weight: bold;
-  font-size: 14px;
-}
-#overlay details[open] summary { margin-bottom: 4px; }
-
-/* おまけのダウンロード（ac/mod/ の zip） */
-#overlay .downloads { display: flex; flex-direction: column; gap: 6px; }
-#overlay .downloads a {
-  padding: 8px 12px;
-  border: 1px solid rgba(142, 240, 255, 0.5);
-  border-radius: 8px;
-  background: rgba(142, 240, 255, 0.15);
-  color: inherit;
-  text-decoration: none;
-}
-#overlay .downloads a:hover { background: rgba(142, 240, 255, 0.28); }
-
-#overlay .check { cursor: pointer; }
-#overlay .check input { width: 16px; height: 16px; margin: 0 4px 0 0; vertical-align: -2px; accent-color: #2f8fe0; }
-
+#start:hover { filter: brightness(1.1); }
+#start:disabled { background: #3a4766; color: #c3cee6; box-shadow: none; cursor: default; letter-spacing: 0.05em; }
+#overlay .girl { margin: 14px 0; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--r-s); background: rgba(255, 255, 255, 0.04); }
+#overlay .girl .row { display: flex; align-items: center; justify-content: space-between; }
+#overlay h2 { margin: 0; font-size: var(--fs-m); color: var(--head); }
+#overlay .check { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+#overlay .check input { width: 18px; height: 18px; margin: 0; accent-color: #2f8fe0; }
 #girl-model {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
   padding: 4px 8px;
-  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: var(--r-s);
   background: #1b2540;
   color: inherit;
   font: inherit;
 }
-
-#wheel-settings {
-  padding: 4px 12px;
-  border-radius: 6px;
-  border: 1px solid rgba(142, 240, 255, 0.5);
-  background: rgba(142, 240, 255, 0.15);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-#status,
-#credit {
-  font-size: 12px;
-  color: #8fa3cc;
-}
-
-/* VRM のライセンス表記（作者名）。モデルが無いときは空のまま */
-#credit:empty { display: none; }
-
-/* VR セッション中は、開始画面とハンコンの設定の画面を消す。透明にするだけだと、VR に入って PC の画面の更新が止まったとき、
-   薄くなる途中の暗い板（backdrop-filter つき）が残ることがあるので、すぐに外す */
-body.xr-presenting #overlay,
-body.xr-presenting #wheel-panel { display: none !important; }
-
-/* 開始画面を開き直す「☰ メニュー」 */
+#overlay .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#overlay .menu .ui-btn { min-height: var(--tap); }
+#status:empty, #voice-status:empty, #credit:empty { display: none; }
 #overlay.closed { display: none; }
-#overlay-open {
-  position: fixed;
-  top: 16px;
-  left: 16px;
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 16px;
-  background: rgba(10, 16, 34, 0.72);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  display: none;
-}
-#overlay.closed ~ #overlay-open { display: block; }
-body.xr-presenting #overlay-open { display: none !important; }
 
-/* 実測表示（?perf / ?debug）。等幅で 2 台の PC を見比べるためのもの */
-#perf {
+body.touch #girl-model { min-height: var(--tap); }
+/* スマホの横：高さが無いので、題とボタンを左、女の子を右に分ける */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #overlay:not(.closed) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; align-content: start; width: min(720px, calc(100vw - 32px)); }
+  #overlay .girl { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+}
+
+/* 遊んでいるあいだの左上：「☰ メニュー」「🗺 マップ」 */
+#overlay-open, #map-open {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(10, 16, 34, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #9fb3d9;
-  white-space: pre;
+  top: var(--safe-t);
+  z-index: var(--z-control);
+  display: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 18px;
+  background: var(--card);
+  color: #fff;
+  font: inherit;
+  font-size: var(--fs-m);
+  white-space: nowrap;
+  cursor: pointer;
+}
+#overlay-open { left: var(--safe-l); }
+#map-open { left: calc(var(--safe-l) + 108px); }
+#overlay-open:hover, #map-open:hover { background: var(--accent-dark); }
+#overlay.closed ~ #overlay-open, #overlay.closed ~ #map-open { display: block; }
+body.touch #overlay-open, body.touch #map-open { height: var(--tap); border-radius: 22px; }
+
+/* --- 重ねる画面（dialog.js）：設定・遊べること・操作のしかた・クレジット・マップ --------------- */
+.ui-dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: #101830;
+  color: var(--text);
+  font-size: var(--fs-m);
+  line-height: 1.6;
+}
+.ui-dialog::backdrop { background: rgba(6, 10, 22, 0.55); }
+.ui-dialog .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ui-dialog .head h2 { margin: 0; font-size: var(--fs-xl); color: var(--head); }
+.close {
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: var(--fs-xl);
+  cursor: pointer;
+}
+.close:hover { background: rgba(255, 255, 255, 0.24); }
+.ui-dialog h3 { margin: 18px 0 6px; font-size: var(--fs-m); font-weight: bold; color: var(--head); }
+.ui-dialog ul { margin: 8px 0; padding-left: 1.2em; }
+.ui-dialog a:not(.ui-btn) { color: var(--accent); }
+.ui-dialog code { padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
+/* 中だけをスクロールする画面（見出しと × が、いつも見える） */
+.ui-dialog.wide { width: min(860px, calc(100vw - 24px)); }
+.ui-dialog.fixed-head[open] { display: flex; flex-direction: column; overflow: hidden; }
+.ui-dialog .scroll { overflow-y: auto; min-height: 0; margin-right: -12px; padding-right: 12px; }
+
+/* 遊べること */
+.plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; align-items: start; }
+.play { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--r-s); background: rgba(255, 255, 255, 0.04); }
+.play h4 { margin: 0; font-size: var(--fs-l); }
+.play > p { grid-column: 1 / -1; margin: 0; color: var(--sub); }
+.play details { grid-column: 1 / -1; }
+.play summary { min-height: 28px; color: var(--head); cursor: pointer; }
+body.touch .play summary { min-height: var(--tap); line-height: var(--tap); }
+.play details p { margin: 4px 0; }
+
+/* 操作のしかた */
+.tabs { display: flex; gap: 6px; margin: 10px 0; }
+.tabs button { flex: 1; min-height: var(--tap); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--r-s); background: none; color: inherit; font: inherit; cursor: pointer; }
+.tabs button[aria-selected="true"] { border-color: var(--accent); background: var(--accent-dark); color: #fff; }
+#help-screen table { width: 100%; border-collapse: collapse; }
+#help-screen th, #help-screen td { padding: 7px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); text-align: left; vertical-align: top; }
+#help-screen th { width: 42%; font-weight: normal; color: var(--sub); }
+
+kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: 600 var(--fs-s)/1.5 system-ui, sans-serif;
+  text-align: center;
+}
+
+/* 設定 */
+#settings-screen .row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; }
+#settings-screen .row .name { flex: 1 0 auto; }
+#settings-screen label.row { flex-wrap: nowrap; }
+#settings-screen label.row .name { flex: 0 0 64px; }
+#settings-screen input[type="range"] { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); cursor: pointer; }
+#settings-screen output { flex: 0 0 48px; text-align: right; font-variant-numeric: tabular-nums; }
+#settings-screen .choices { display: flex; gap: 6px; }
+#settings-screen .choices label { position: relative; cursor: pointer; }
+#settings-screen .choices input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#settings-screen .choices span { display: block; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--r-s); white-space: nowrap; }
+#settings-screen .choices input:checked + span { border-color: var(--accent); background: var(--accent-dark); color: #fff; }
+#settings-screen .choices input:focus-visible + span { outline: 3px solid #fff; outline-offset: 2px; }
+#settings-screen .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+#settings-screen .note { margin: 8px 0 0; }
+body.touch #settings-screen .pc-only, body.touch .pc-only { display: none; }
+
+/* クレジット */
+#credits-screen .downloads { display: flex; flex-direction: column; gap: 8px; }
+
+/* --- マップ（map.js） ------------------------------------------------------------- */
+#map-screen { width: fit-content; max-width: calc(100vw - 24px); padding: 12px 14px 14px; }
+#map-screen .map-note { flex: 1; color: var(--sub); }
+#map-screen .map-note.warn { color: var(--warn); }
+#map-screen .map-body { display: flex; gap: 14px; margin-top: 8px; min-height: 0; }
+#map-screen canvas { flex: none; touch-action: none; border-radius: 6px; }
+#map-screen .map-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; width: 300px; min-height: 0; padding: 4px; overflow-y: auto; }
+#map-screen .map-list .ui-btn { min-height: 40px; padding: 4px 8px; }
+body.touch #map-screen .map-list .ui-btn { min-height: var(--tap); }
+@media (max-aspect-ratio: 1/1) {
+  #map-screen .map-body { flex-direction: column; }
+  #map-screen .map-list { width: auto; }
+}
+
+/* --- 遊びの札（hud.js）：右上 --------------------------------------------------------- */
+#hud-cards {
+  position: fixed;
+  top: var(--safe-t);
+  right: var(--safe-r);
+  z-index: var(--z-card);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
   pointer-events: none;
 }
+.hud-card {
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-s);
+  background: var(--card);
+  color: #fff;
+  font-size: var(--fs-m);
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+.hud-card .now { color: var(--accent); font-size: var(--fs-l); }
+.hud-card .warn { color: var(--warn); }
+.hud-card .sub { font-size: var(--fs-s); font-weight: normal; color: var(--sub); }
+.hud-card .big { font-size: 44px; line-height: 1.2; text-align: center; }
+.hud-card .bar { height: 10px; margin-top: 6px; overflow: hidden; border-radius: 5px; background: rgba(255, 255, 255, 0.18); }
+.hud-card .bar i { display: block; height: 100%; background: #46c46a; }
+.hud-card .bar.strong i { background: #e8403a; }
+/* 札は 1 つだけ。ゴルフなどの途中で乗り物に乗ったら、乗り物の札だけにする */
+body.riding :is(#golf-hud, #billiard-hud, #spin-pad) { display: none !important; }
+#race-hud { font-size: var(--fs-l); }
+#golf-hud { min-width: 220px; }
+#bike-hud { padding: 6px; }
+#bike-hud canvas { width: 170px; height: auto; border-radius: 5px; }
+#gt-hud canvas { width: 200px; height: 142px; margin: 4px auto 0; }
 
-body.xr-presenting #perf { opacity: 0; }
+/* ビリヤード：手球のどこを突くか */
+#spin-pad {
+  position: fixed;
+  left: 20px;
+  top: 112px;
+  z-index: var(--z-control);
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #fff, #e6e0cc 70%, #b9b29c);
+  box-shadow: 0 0 0 3px var(--card);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+#spin-pad .ring { position: absolute; inset: 25%; border: 1px dashed rgba(0, 0, 0, 0.35); border-radius: 50%; pointer-events: none; }
+#spin-pad .dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #2f6fc0; pointer-events: none; }
+#spin-pad .name { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); padding: 3px 8px; border-radius: var(--r-s); background: var(--card); color: #fff; font-size: var(--fs-s); white-space: nowrap; pointer-events: none; }
 
-/* --- スマホ・タブレットのタッチ操作（touch.js） ----------------------------------- */
+/* --- 下の中央：いまできること（PC）・ためている強さ・最初の案内 ------------------------------ */
+#action-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: var(--z-control);
+  display: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 7px 16px;
+  transform: translateX(-50%);
+  border-radius: 18px;
+  background: var(--card);
+  font-size: var(--fs-m);
+  font-weight: 600;
+  pointer-events: none;
+}
+#action-hint .hint { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+body:has(#overlay:not(.closed)) #action-hint { visibility: hidden; }
+
+#power-gauge {
+  position: fixed;
+  left: 50%;
+  bottom: 118px;
+  z-index: var(--z-control);
+  width: 220px;
+  height: 12px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  background: var(--card);
+  pointer-events: none;
+}
+#power-gauge i { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #8ef0ff, #ffd24a); }
+
+#guide {
+  position: fixed;
+  left: 50%;
+  bottom: 140px;
+  z-index: var(--z-guide);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(520px, calc(100vw - 32px));
+  padding: 8px 8px 8px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--card);
+  font-size: var(--fs-m);
+  line-height: 1.6;
+}
+#guide p { flex: 1; margin: 0; }
+#guide b { color: var(--head); }
+
+/* 短い知らせ：上の中央 */
+#toast {
+  position: fixed;
+  left: 50%;
+  top: var(--safe-t);
+  z-index: var(--z-toast);
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 16px;
+  transform: translate(-50%, -8px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel);
+  font-size: var(--fs-m);
+  font-weight: 600;
+  white-space: pre-wrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+  pointer-events: none;
+}
+#toast.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
+#toast.error { border-color: #ff9c9c; }
+
+/* --- 会話の札（talk.js） -------------------------------------------------------------- */
+#talk {
+  position: fixed;
+  right: var(--safe-r);
+  bottom: var(--safe-b);
+  z-index: var(--z-control);
+  width: min(300px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-l);
+  background: var(--card);
+  font-size: var(--fs-m);
+  line-height: 1.45;
+}
+#talk .head { margin: 0 2px 6px; font-weight: 600; }
+#talk button { display: block; width: 100%; min-height: 36px; margin: 4px 0; padding: 4px 10px; border: 0; border-radius: var(--r-s); background: var(--accent-dark); color: #fff; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+#talk button:hover { filter: brightness(1.2); }
+#talk button.leave { background: #3a4766; }
+#talk .keys { margin-top: 4px; font-size: var(--fs-s); color: var(--sub); }
+
+/* --- ハンコンの設定（wheel.js） --------------------------------------------------------- */
+#wheel-panel {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  z-index: var(--z-screen);
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+  font-size: var(--fs-m);
+  line-height: 1.6;
+}
+#wheel-panel .head { display: flex; align-items: center; justify-content: space-between; }
+#wheel-panel .head h2 { margin: 0; font-size: var(--fs-xl); color: var(--head); }
+#wheel-panel .head .close { min-height: 0; font-size: var(--fs-xl); padding: 0; border: none; border-radius: 50%; }
+#wheel-panel h3 { margin: 18px 0 6px; font-size: var(--fs-l); color: var(--head); }
+#wheel-panel p { margin: 4px 0; }
+#wheel-panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#wheel-panel .step { min-height: 1.6em; color: var(--warn); font-weight: bold; }
+#wheel-panel .devices { margin: 0; padding: 0; list-style: none; }
+#wheel-panel .devices li::before { content: "● "; color: #7be08f; }
+#wheel-panel .meter { display: flex; align-items: center; gap: 10px; }
+#wheel-panel .meter .name { flex: 0 0 6em; }
+#wheel-panel .meter .track { position: relative; flex: 1; max-width: 320px; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.15); }
+#wheel-panel .meter .track i { position: absolute; height: 100%; border-radius: 6px; background: var(--accent); }
+#wheel-panel .meter .track b { position: absolute; left: 50%; width: 1px; height: 100%; background: #fff; }
+#wheel-panel .keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; margin: 8px 0; }
+#wheel-panel .keys button { justify-content: flex-start; }
+#wheel-panel button.on { border-color: var(--warn); background: var(--warn); color: #222; }
+#wheel-panel .assign { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+#wheel-panel .assign .name { flex: 0 0 7em; }
+#wheel-panel select, #wheel-panel input[type="number"] { min-height: 34px; max-width: 260px; padding: 2px 8px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--r-s); background: #1b2540; color: inherit; font: inherit; }
+#wheel-panel input[type="number"] { width: 6em; }
+#wheel-panel input[type="range"], #wheel-panel input[type="checkbox"] { accent-color: var(--accent); vertical-align: middle; }
+#wheel-panel textarea { width: 100%; height: 10em; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: var(--r-s); background: #1b2540; color: inherit; font: var(--fs-s) ui-monospace, Consolas, monospace; }
+#wheel-panel details { margin-top: 18px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--r-s); }
+#wheel-panel summary { color: var(--head); font-weight: bold; cursor: pointer; }
+#wheel-panel a { color: var(--accent); }
+#wheel-panel small { font-size: inherit; }
+/* 開いているあいだは、下に重なる案内とボタンを隠す */
+body:has(#wheel-panel) :is(#overlay-open, #map-open, #guide, #action-hint) { visibility: hidden; }
+#wheel-panel .ok { color: #7be08f; }
+#wheel-panel .bad { color: #ffb0a0; }
+#wheel-panel [hidden] { display: none; }
+
+/* --- スマホ・タブレットのタッチ操作（touch.js） ------------------------------------------- */
 #touch-ui {
   position: fixed;
   inset: 0;
+  z-index: var(--z-control);
   pointer-events: none;
-  z-index: 12;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-
 .touch-stick {
   position: absolute;
   left: max(20px, env(safe-area-inset-left));
   bottom: max(24px, env(safe-area-inset-bottom));
   width: 136px;
   height: 136px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
   border-radius: 50%;
   background: rgba(10, 16, 34, 0.35);
-  border: 2px solid rgba(255, 255, 255, 0.35);
   pointer-events: auto;
   touch-action: none;
 }
-
 .touch-knob {
   position: absolute;
-  left: 34px;
-  top: 34px;
+  left: 36px;
+  top: 36px;
   width: 60px;
   height: 60px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
   border-radius: 50%;
   background: rgba(142, 240, 255, 0.55);
-  border: 2px solid rgba(255, 255, 255, 0.7);
   pointer-events: none;
 }
-
+/* 右下。2 段：上の段（サイドブレーキ・シフト など）と、下の段（アクセル・ブレーキ など）。どちらも右から並べる */
 .touch-buttons {
   position: absolute;
-  right: max(16px, env(safe-area-inset-right));
+  right: var(--safe-r);
   bottom: max(20px, env(safe-area-inset-bottom));
-  /* 2 段：上の段（サイドブレーキ・シフト など）と、下の段（アクセル・ブレーキ など）。どちらも右から並べる */
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 12px;
   pointer-events: none;
 }
-
-.touch-row {
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: flex-end;
-  gap: 12px;
-  pointer-events: none;
-}
-
+.touch-row { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 12px; pointer-events: none; }
 .touch-row:empty { display: none; }
-
 .touch-btn {
-  pointer-events: auto;
-  touch-action: none;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.5);
-  background: rgba(10, 16, 34, 0.5);
-  color: #fff;
-  font: 600 12px/1.15 sans-serif;
-  padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: var(--card);
+  color: #fff;
+  font: 600 var(--fs-s)/1.15 system-ui, sans-serif;
+  pointer-events: auto;
+  touch-action: none;
+}
+.touch-btn small { margin-top: 2px; font-size: 11px; font-weight: 400; }
+.touch-btn.big { width: 88px; height: 88px; background: rgba(40, 80, 140, 0.72); font-size: var(--fs-l); }
+.touch-btn.small { width: 60px; height: 60px; }
+/* 左上の 2 段め：「やめる」と、その右に 視点・ジャイロ・AT/MT。1 段めは「☰ メニュー」「🗺 マップ」 */
+.touch-quit, .touch-chips { position: absolute; top: calc(var(--safe-t) + 52px); pointer-events: none; }
+.touch-quit { left: var(--safe-l); }
+.touch-chips { left: calc(var(--safe-l) + 92px); display: flex; gap: 8px; }
+.touch-btn.chip, .touch-btn.quit { flex-direction: row; height: var(--tap); border-radius: 22px; white-space: nowrap; }
+.touch-btn.chip { padding: 0 12px; }
+.touch-btn.chip.on { background: rgba(40, 130, 80, 0.85); }
+.touch-btn.quit { width: 84px; border-color: rgba(255, 255, 255, 0.6); background: var(--danger); font-size: var(--fs-m); }
+/* 運転中の左下（◀ ▶ ハンドル。スティックと入れ替える） */
+.touch-dpad { position: absolute; left: var(--safe-l); bottom: max(24px, env(safe-area-inset-bottom)); display: flex; gap: 14px; pointer-events: none; }
+.touch-btn.dpad { width: 84px; height: 84px; border-radius: 18px; font-size: 30px; }
+.touch-btn.pressed { background: rgba(142, 240, 255, 0.75); color: #0b1020; }
+
+/* スマホ：札・案内・会話は、上の 2 段と、下のスティックとボタンを避けて置く */
+body.touch #hud-cards { max-width: calc(100vw - 32px); }
+body.touch #gt-hud { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--fs-s); }
+body.touch #gt-hud canvas { width: 104px; height: 74px; margin: 0; }
+body.touch #race-hud .big { font-size: 32px; }
+body.touch #spin-pad { top: auto; bottom: 176px; }
+body.touch #power-gauge { bottom: 176px; }
+body.touch #guide { bottom: 190px; }
+body.touch #talk button { min-height: var(--tap); }
+@media (orientation: portrait) {
+  body.touch #hud-cards { top: calc(var(--safe-t) + 106px); }
+  body.touch #talk { bottom: 176px; }
+  body.touch #toast { top: auto; bottom: 200px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch #hud-cards { max-width: 46vw; }
+  body.touch #bike-hud canvas { width: 130px; }
+  body.touch #guide { left: 176px; right: 264px; bottom: var(--safe-b); width: auto; transform: none; }
+  body.touch #spin-pad { left: 176px; bottom: 24px; }
+}
+@media (max-width: 430px) {
+  .touch-dpad { gap: 10px; }
+  .touch-btn.dpad { width: 72px; height: 78px; }
+  .touch-row { gap: 10px; }
+  .touch-btn.big { width: 78px; height: 78px; font-size: var(--fs-m); }
 }
 
-.touch-btn small { font-size: 9px; font-weight: 400; opacity: 0.85; margin-top: 2px; }
-
-.touch-btn.big {
-  width: 88px;
-  height: 88px;
-  background: rgba(40, 80, 140, 0.6);
-  font-size: 16px;
-}
-
-.touch-btn.small {
-  width: 58px;
-  height: 58px;
-  font-size: 11px;
-}
-
-/* 上の小さいボタン（降りる・視点・ジャイロ・AT/MT）。左上の「？ 説明」の右に並べる
-   （右上は GT3 のラップタイムの表などと重なった） */
-.touch-chips {
-  position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  left: calc(max(16px, env(safe-area-inset-left)) + 84px);
-  display: flex;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.touch-btn.chip {
-  border-radius: 18px;
-  height: 36px;
-  padding: 0 14px;
-  font-size: 12px;
-  flex-direction: row;
-}
-
-.touch-btn.chip.on { background: rgba(60, 170, 110, 0.7); }
-
-/* 左上の「やめる」（「？ 説明」の下）。降りる・立つ・ビリヤードなどをやめる（PC の Esc） */
-.touch-quit {
-  position: absolute;
-  top: calc(max(14px, env(safe-area-inset-top)) + 46px);
-  left: max(16px, env(safe-area-inset-left));
-  pointer-events: none;
-}
-
-.touch-btn.quit {
-  border-radius: 20px;
-  height: 40px;
-  padding: 0 18px;
-  font-size: 14px;
-  flex-direction: row;
-  background: rgba(170, 50, 60, 0.72);
-  border-color: rgba(255, 255, 255, 0.6);
-}
-
-/* 運転中の左下のボタン（◀ ▶ ハンドル。スティックと入れ替える） */
-.touch-dpad {
-  position: absolute;
-  left: max(16px, env(safe-area-inset-left));
-  bottom: max(24px, env(safe-area-inset-bottom));
-  display: flex;
-  gap: 14px;
-  pointer-events: none;
-}
-
-.touch-btn.dpad {
-  width: 84px;
-  height: 84px;
-  border-radius: 18px;
-  font-size: 30px;
-}
-
-.touch-btn.pressed { background: rgba(142, 240, 255, 0.55); color: #0b1020; }
-
-/* VR のボタン（three.js の VRButton。下のまん中）は、スマホではボタンと重なるので、右下のボタンの上へ
-   （右上は、説明画面の × と重なった） */
+/* VR のボタン（three.js の VRButton）。VR を使えない端末では出さない（main.js が no-vr を付ける） */
+body.no-vr #VRButton { display: none !important; }
 body.touch #VRButton {
   bottom: calc(max(20px, env(safe-area-inset-bottom)) + 200px) !important;
   left: auto !important;
-  right: max(16px, env(safe-area-inset-right)) !important;
+  right: var(--safe-r) !important;
   width: auto !important;
-  padding: 8px 12px !important;
-  font-size: 11px !important;
 }
 
-/* 説明画面は、タッチ操作のボタンの上に出す */
-body.touch #overlay { z-index: 20; }
+/* VR のあいだは、画面の UI を全部外す。透明にするだけだと、VR に入って PC の画面の更新が止まったとき、
+   薄くなる途中の暗い板（backdrop-filter つき）が残ることがある */
+body.xr-presenting :is(#overlay, #wheel-panel, #overlay-open, #map-open, #hud-cards, #action-hint, #guide, #toast, #power-gauge, #spin-pad) { display: none !important; }
 
-/* PC：いまスペースでできること（main.js の updateActionHint） */
-#action-hint {
-  position: fixed;
-  left: 50%;
-  bottom: 70px;
-  transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: 16px;
-  background: rgba(10, 16, 34, 0.55);
-  color: #e8f4ff;
-  font: 600 14px/1.3 sans-serif;
-  pointer-events: none;
-  z-index: 11;
-  display: none;
-}
+/* --- 読み込めなかったときの画面（main.js の showFatal。売り物の水準 B5） ----------------------- */
+#fatal { position: fixed; inset: 0; z-index: var(--z-fatal); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(6, 10, 22, 0.92); }
+#fatal .box { width: min(460px, 100%); padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--r-l); background: #101830; line-height: 1.6; }
+#fatal h2 { margin: 0 0 8px; font-size: var(--fs-xl); color: #ffcfc8; }
+#fatal .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+#fatal summary { color: var(--sub); cursor: pointer; }
+#fatal pre { max-height: 40vh; overflow: auto; color: var(--sub); font-size: var(--fs-s); white-space: pre-wrap; }
 
-/* バージョン（開始画面の題の下） */
-.version { margin: 2px 0 6px; font-size: 11px; opacity: 0.6; letter-spacing: 0.04em; }
+/* 実測表示（?perf / ?debug）。等幅で 2 台の PC を見比べるためのもの */
+#perf { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-toast); padding: 10px 14px; border-radius: var(--r-s); background: var(--card); color: #9fb3d9; font: var(--fs-s)/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; }
+body.xr-presenting #perf { opacity: 0; }
+/* VR の診断（?vrdiag / ?debug）。VR の最中に、PC のモニターへ出す */
+#vrdiag { position: fixed; left: 8px; bottom: 8px; z-index: var(--z-toast); display: none; max-width: 60vw; margin: 0; padding: 8px 10px; border-radius: var(--r-s); background: var(--card); color: #9f9; font: var(--fs-s)/1.35 monospace; white-space: pre-wrap; }
 
-/* 最初の 5 分の案内の札（guide.js。売り物の水準 B2） */
-#guide {
-  position: fixed;
-  left: 50%;
-  bottom: 128px;
-  transform: translateX(-50%);
-  width: min(520px, calc(100vw - 32px));
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px 10px 16px;
-  border-radius: 12px;
-  background: rgba(10, 16, 34, 0.82);
-  border: 1px solid rgba(143, 220, 255, 0.45);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  color: #e8ecf8;
-  font-size: 14px;
-  line-height: 1.6;
-  z-index: 20;
-  pointer-events: auto;
+/* 端末で「動きを減らす」を選んでいるとき */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
-#guide p { margin: 0; flex: 1; }
-#guide b { color: #bfe8ff; }
-#guide button {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  color: inherit;
-  cursor: pointer;
-}
-body.touch #guide { bottom: 170px; font-size: 13px; }
-
-/* 読み込めなかったときの画面（main.js の showFatal。売り物の水準 B5） */
-#fatal {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(6, 10, 22, 0.92);
-}
-#fatal .box {
-  width: min(460px, 100%);
-  padding: 22px 24px;
-  border-radius: 14px;
-  background: #121a33;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  line-height: 1.6;
-}
-#fatal h2 { margin: 0 0 8px; font-size: 20px; color: #ffcfc8; }
-#fatal .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
-#fatal button {
-  padding: 10px 16px;
-  border: none;
-  border-radius: 8px;
-  background: #2f8fe0;
-  color: #fff;
-  font: inherit;
-  font-weight: bold;
-  cursor: pointer;
-}
-#fatal button + button { background: #3a4766; }
-#fatal summary { cursor: pointer; color: #8fa3cc; font-size: 13px; }
-#fatal pre { white-space: pre-wrap; font-size: 12px; color: #a8b6d6; max-height: 40vh; overflow: auto; }
-
-/* --- 丘の地図（map.js）。「🗺 マップ」・N キー -------------------------------------- */
-#map-open {
-  position: fixed;
-  top: 16px;
-  left: 128px;
-  display: none;
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 16px;
-  background: rgba(10, 16, 34, 0.72);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  z-index: 13;
-}
-#map-open.on { background: rgba(47, 143, 224, 0.85); }
-#overlay.closed ~ #map-open { display: block; }
-body.xr-presenting #map-open { display: none !important; }
-#map-screen {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 16px;
-  background: rgba(6, 10, 22, 0.6);
-}
-#map-screen[hidden] { display: none; }
-body.xr-presenting #map-screen { display: none; }
-#map-screen .map-box {
-  max-width: 100%;
-  padding: 10px 12px 12px;
-  border-radius: 14px;
-  background: rgba(10, 16, 34, 0.94);
-  border: 1px solid rgba(143, 220, 255, 0.35);
-  color: #e8ecf8;
-}
-#map-screen .map-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-#map-screen .map-head b { font-size: 17px; color: #bfe8ff; }
-#map-screen .map-note { flex: 1; font-size: 13px; color: #9fb0d2; }
-#map-screen .map-note.warn { color: #ffcf8a; }
-#map-screen .map-close {
-  width: 30px; height: 30px; border: none; border-radius: 15px;
-  background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 18px; cursor: pointer;
-}
-#map-screen canvas { display: block; touch-action: none; border-radius: 6px; }

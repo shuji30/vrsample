@@ -614,10 +614,7 @@ export function createWheelInput({ bridge = null } = {}) {
     const pct = Math.round(Math.abs(value) * 100);
     const left = signed ? (value > 0 ? 50 - pct / 2 : 50) : 0;
     const width = signed ? pct / 2 : pct;
-    return `<div style="display:flex;align-items:center;gap:8px"><span style="width:6em">${label}</span>`
-      + `<span style="position:relative;display:inline-block;width:260px;height:12px;background:#334;border-radius:6px">`
-      + `<span style="position:absolute;left:${left}%;width:${width}%;height:100%;background:#7fd1ff;border-radius:6px"></span>`
-      + `${signed ? '<span style="position:absolute;left:50%;width:1px;height:100%;background:#fff"></span>' : ''}</span>`
+    return `<div class="meter"><span class="name">${label}</span><span class="track"><i style="left:${left}%;width:${width}%"></i>${signed ? '<b></b>' : ''}</span>`
       + `<span>${signed ? (value > 0 ? '左 ' : value < 0 ? '右 ' : '') : ''}${pct}%</span></div>`;
   };
 
@@ -628,24 +625,25 @@ export function createWheelInput({ bridge = null } = {}) {
     const input = read();
     const roles = guess();
     const describe = (role) => (role ? `${short(role.id)} の軸 ${role.axis}` : '未設定');
+    panel.querySelector('[data-devices]').innerHTML = sims.length
+      ? sims.map((p) => `<li>${short(p.id)}${p.hid ? '（HID）' : p.mapping === 'standard' ? '（ゲームパッド）' : ''}</li>`).join('')
+      : '<p>見つかりません。ハンドルを少し回すか、ペダルを踏むか、ボタンを 1 回押してください</p>';
     // 軸の一覧。いま動いている軸（最近 1 秒で 0.05 以上動いた）を黄色で目立たせる
     const nowMs = performance.now();
-    panel.querySelector('[data-devices]').innerHTML = sims.length
-      ? sims.map((p) => `・${short(p.id)}${p.hid ? '（HID）' : p.mapping === 'standard' ? '（ゲームパッド）' : ''}　<small>${p.axes.map((v, i) => {
+    panel.querySelector('[data-axes]').innerHTML = sims.map((p) => `<p>${short(p.id)}　<small>${p.axes.map((v, i) => {
         const key = `${p.id}#${i}`;
         const seen = axisSeen.get(key) ?? { v, at: 0 };
         if (Math.abs(v - seen.v) > 0.05) { seen.v = v; seen.at = nowMs; }
         axisSeen.set(key, seen);
         const moving = nowMs - seen.at < 1000;
-        return `<span style="${moving ? 'color:#ffd84a;font-weight:bold' : ''}">${i}:${v.toFixed(2)}</span>`;
-      }).join(' ')}</small>`).join('<br>')
-      : '（見つかりません。ハンドルを少し回すか、ペダルを踏んでください）';
+        return `<span style="${moving ? 'color:var(--warn);font-weight:bold' : ''}">${i}:${v.toFixed(2)}</span>`;
+      }).join(' ')}</small></p>`).join('');
     panel.querySelector('[data-map]').textContent = `ハンドル：${describe(roles.steer)}　アクセル：${describe(roles.throttle)}　ブレーキ：${describe(roles.brake)}`
       + `　ハンドブレーキ：${describe(roles.handbrake)}`;
     panel.querySelector('[data-bars]').innerHTML = input
       ? bar('ハンドル', input.steer, true) + bar('アクセル', input.throttle) + bar('ブレーキ', input.brake)
         + bar('サイド', input.handbrake ?? 0)
-        + `<small>ハンドルの角度 ${input.angle.toFixed(0)}°</small>`
+        + `<p class="note">ハンドルの角度 ${input.angle.toFixed(0)}°</p>`
       : '';
     // 割り当ての選択肢（機器や軸が増えたときだけ作り直す）
     const optionsKey = sims.map((p) => `${p.id}#${p.axes.length}`).join('|');
@@ -670,19 +668,14 @@ export function createWheelInput({ bridge = null } = {}) {
     for (const el of panel.querySelectorAll('[data-btn]')) {
       const m = config.buttons?.[el.dataset.btn];
       el.textContent = learning === el.dataset.btn ? 'ハンコンのボタンを押してください…' : m ? `${short(m.id)} のボタン ${m.index}` : '未設定';
-      el.style.color = learning === el.dataset.btn ? '#ffd28a' : '';
     }
     // 覚えるのを待っているボタンは、色を変える
     for (const el of panel.querySelectorAll('[data-learn]')) {
-      const on = learning === el.dataset.learn;
-      if (el.dataset.on !== String(on)) {
-        el.dataset.on = String(on);
-        el.style.background = on ? '#ffd28a' : '';
-        el.style.color = on ? '#222' : '';
-      }
+      el.classList.toggle('on', learning === el.dataset.learn);
     }
     const stepEl = panel.querySelector('[data-step]');
     stepEl.textContent = wizard ? STEPS[wizard.step] : '';
+    stepEl.hidden = !wizard;
     panel.querySelector('[data-next]').style.display = wizard?.step === 'center' || wizard?.step === 'steer' ? '' : 'none';
     loop = requestAnimationFrame(render);
   }
@@ -744,39 +737,49 @@ export function createWheelInput({ bridge = null } = {}) {
     if (panel) { closePanel(); return; }
     panel = document.createElement('div');
     panel.id = 'wheel-panel';
-    panel.style.cssText = 'position:fixed;left:16px;bottom:16px;max-width:640px;padding:14px 16px;'
-      + 'background:rgba(16,20,28,0.94);color:#eef;font:14px/1.6 sans-serif;border-radius:10px;z-index:20;'
-      + 'max-height:calc(100vh - 32px);overflow:auto';
+    // 上から、つなぐ → 合わせる → ボタン → 力の順。うまくいかないときだけ見るもの（軸の値・手動の割り当て）は、最後にたたむ
     panel.innerHTML = `
-      <button data-close style="float:right">× 閉じる</button><b>ハンコンの設定</b>（H キーでも開け閉めできます）<br>
-      <span data-devices></span><br>
-      <span data-map></span>
-      <div data-bars style="margin:6px 0"></div>
-      <b data-step style="color:#ffd28a"></b>
-      <button data-next>次へ</button><br>
-      <button data-wizard>キャリブレーションを始める</button>
-      <button data-only="throttle">アクセルだけ覚え直す</button>
-      <button data-only="brake">ブレーキだけ覚え直す</button>
-      <button data-only="handbrake">ハンドブレーキを覚える</button>
-      <button data-reset>設定を消す</button>
-      <div style="margin:6px 0">
-        <b>割り当て</b>（機器と軸を選ぶ。ペダルは離した状態で選ぶ）<br>
-        ${['steer', ...PEDAL_ROLES].map((role) => `<div>${ROLE_NAMES[role]}：<select data-assign="${role}" style="max-width:320px"></select>
-          ${role === 'steer' ? '<button data-flip="steer">左右を反転</button>'
-            : `<button data-record="${role}:rest">離した値を記録</button><button data-record="${role}:full">踏みきった値を記録</button><button data-flip="${role}">反転</button>`}</div>`).join('')}
-        <b>ハンコンのボタン</b>（下の名前のボタンを押してから、ハンコンの使いたいボタンを押す。もう一度押すとやめる）<br>
-        <div style="display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;align-items:center;margin:3px 0 6px">
-          ${BUTTON_ACTIONS.map(([code, , label]) => `<button data-learn="${code}" style="text-align:left">${label}</button><span data-btn="${code}"></span>`).join('')}
-        </div>
-        <small>ペダルが一覧に出ないとき：一度踏んでみる。それでも出なければ</small>
-        <button data-hid>HID で直接つなぐ</button> <small data-hidstatus></small><br>
-        <button data-inputs>入力機器の情報を書き出す</button><br>
-        <small data-saved></small>
-        <button data-export>設定を書き出す</button> <button data-import>貼り付けた設定を読み込む</button>
-        <textarea data-inputdump style="display:none;width:100%;height:9em;font:11px monospace"></textarea>
+      <div class="head"><h2>ハンコンの設定</h2><button type="button" data-close class="close" aria-label="閉じる" title="閉じる（H）">×</button></div>
+      <h3>1. つながっている機器</h3>
+      <ul class="devices" data-devices></ul>
+      <h3>2. 合わせる</h3>
+      <div data-bars></div>
+      <p class="note">ハンドルとペダルを動かして、上の帯が合って動けば、そのまま遊べます。動かない・逆に動くときは、合わせ直してください。</p>
+      <p class="step" data-step hidden></p>
+      <div class="buttons">
+        <button type="button" data-next class="primary">次へ</button>
+        <button type="button" data-wizard>キャリブレーションを始める</button>
+        <button type="button" data-only="throttle">アクセルだけ</button>
+        <button type="button" data-only="brake">ブレーキだけ</button>
+        <button type="button" data-only="handbrake">ハンドブレーキ</button>
       </div>
-      ハンコン全体の回転角：<input data-lock type="number" min="180" max="2520" step="10" style="width:5em">°
-      <div data-ffb></div>`;
+      <p>ハンコン全体の回転角 <input data-lock type="number" min="180" max="2520" step="10" aria-label="ハンコン全体の回転角（度）"> °</p>
+      <h3>3. ボタン</h3>
+      <p class="note">下のボタンを押してから、ハンコンの使いたいボタンを押します（もう一度押すとやめます）。</p>
+      <div class="keys">
+        ${BUTTON_ACTIONS.map(([code, , label]) => `<button type="button" data-learn="${code}">${label}</button><span data-btn="${code}"></span>`).join('')}
+      </div>
+      <h3>4. 力の強さ（FFB）</h3>
+      <div data-ffb></div>
+      <p class="note" data-saved></p>
+      <details>
+        <summary>うまく動かないとき・設定の書き出し</summary>
+        <p data-map></p>
+        <div class="note" data-axes></div>
+        <p class="note">手動の割り当て：機器と軸を選びます。ペダルは、離した状態で選んでください。</p>
+        ${['steer', ...PEDAL_ROLES].map((role) => `<div class="assign"><span class="name">${ROLE_NAMES[role]}</span><select data-assign="${role}" aria-label="${ROLE_NAMES[role]}の軸"></select>
+          ${role === 'steer' ? '<button type="button" data-flip="steer">左右を反転</button>'
+            : `<button type="button" data-record="${role}:rest">離した値を記録</button><button type="button" data-record="${role}:full">踏みきった値を記録</button><button type="button" data-flip="${role}">反転</button>`}</div>`).join('')}
+        <p class="note">ペダルが一覧に出ないとき：一度踏んでみてください。それでも出なければ「HID で直接つなぐ」を押します。 <span data-hidstatus></span></p>
+        <div class="buttons">
+          <button type="button" data-hid>HID で直接つなぐ</button>
+          <button type="button" data-inputs>入力機器の情報を書き出す</button>
+          <button type="button" data-export>設定を書き出す</button>
+          <button type="button" data-import>貼り付けた設定を読み込む</button>
+          <button type="button" data-reset>設定を消す</button>
+        </div>
+        <textarea data-inputdump style="display:none" aria-label="書き出し・貼り付け"></textarea>
+      </details>`;
     document.body.appendChild(panel);
     panel.querySelector('[data-lock]').value = config.lockDegrees;
     panel.addEventListener('click', (event) => {

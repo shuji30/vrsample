@@ -198,6 +198,20 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     material.emissiveIntensity = on ? 0.45 : 0;
   }
 
+  /** コントローラーが指している物を替える（つかめる物は光らせ、板には指し終わったことを知らせる） */
+  function setHovered(controller, object) {
+    const last = controller.userData.hovered;
+    if (object === last) return;
+    setHover(last, false);
+    last?.userData.onHoverEnd?.(controller);
+    setHover(object, true);
+    controller.userData.hovered = object;
+  }
+  /** 板（VR のメニュー・会話の札）で、指した所を選ぶ。選べたら軽く振動させる */
+  function selectOnPanel(hit, controller) {
+    if (hit.object.userData.onSelectHit(hit)) controller.userData.gamepad?.hapticActuators?.[0]?.pulse?.(0.3, 30);
+  }
+
   function pick(controller) {
     tempMatrix.identity().extractRotation(controller.matrixWorld);
     raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
@@ -220,7 +234,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     if (driving) {
       // 座っているあいだも、会話の札（seatedSelect）だけは指して選べる
       const hit = pick(event.target);
-      if (hit?.object.userData.seatedSelect) hit.object.userData.onSelectHit?.(hit);
+      if (hit?.object.userData.seatedSelect && hit.object.userData.onSelectHit) selectOnPanel(hit, event.target);
       return;
     }
     const controller = event.target;
@@ -257,7 +271,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
       controller.userData.held = object;
     } else if (object.userData.interactive && object.userData.onSelectHit) {
       // 板（VR のメニュー・会話の札）：どこを指したかで選ぶ
-      object.userData.onSelectHit(hit);
+      selectOnPanel(hit, controller);
     } else if (object.userData.interactive && object.userData.onSelect) {
       object.userData.press = 1;
       object.userData.onSelect();
@@ -310,6 +324,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     controller.addEventListener('selectend', onSelectEnd);
     controller.addEventListener('connected', (event) => {
       controller.userData.handedness = event.data.handedness;
+      controller.userData.gamepad = event.data.gamepad ?? null;   // 振動に使う
       if (event.data.targetRayMode === 'tracked-pointer' && !controller.getObjectByName('pointer')) {
         controller.add(buildPointer());
       }
@@ -317,6 +332,8 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     });
     controller.addEventListener('disconnected', () => {
       controller.visible = false;
+      controller.userData.gamepad = null;
+      setHovered(controller, null);
       controller.userData.hasPrevPos = false;
       controller.userData.history.length = 0;
     });
@@ -698,10 +715,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
 
       if (controller.userData.held) {
         pointer.visible = false;
-        if (controller.userData.hovered) {
-          setHover(controller.userData.hovered, false);
-          controller.userData.hovered = null;
-        }
+        setHovered(controller, null);
         continue;
       }
 
@@ -709,11 +723,8 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
       const hit = pick(controller);
       const hovered = hit ? hit.object : null;
 
-      if (hovered !== controller.userData.hovered) {
-        setHover(controller.userData.hovered, false);
-        setHover(hovered, true);
-        controller.userData.hovered = hovered;
-      }
+      setHovered(controller, hovered);
+      hovered?.userData.onHover?.(hit, controller);
 
       pointer.userData.setLength(hit ? hit.distance : 5, Boolean(hit), Boolean(hovered?.userData.onTop));
     }
@@ -729,10 +740,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
         controller.userData.held.userData.velocity.set(0, 0, 0);
         controller.userData.held = null;
       }
-      if (controller.userData.hovered) {
-        setHover(controller.userData.hovered, false);
-        controller.userData.hovered = null;
-      }
+      setHovered(controller, null);
       controller.userData.hasPrevPos = false;
     }
     player.position.set(0, 0, 0);

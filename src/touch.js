@@ -9,8 +9,8 @@
  *     画面を左右に傾ける。±30° でいっぱい。画面の左右のふちが水平ならまっすぐ）
  *   - 右のボタン：いまできることを 1 つだけ、大きいボタンで出す（名前もそのときの動き：乗る・降りる・拾う・投げる・
  *     打つ・振る・座る・もぐる…）。2 つ同時に要るとき（潜っているときの上へ・下へ、ブーメランの右へ投げる、
- *     ラケットを置く・サイドブレーキ）だけ、小さいボタンを足す。視点・ジャイロ・AT/MT は上（左上の「？ 説明」の右）に小さく。
- *   - 左上（「？ 説明」の下）：やめる（乗り物を降りる・席を立つ・潜るのをやめる・ビリヤードなどをやめる。PC の Esc と同じ）
+ *     ラケットを置く・サイドブレーキ）だけ、小さいボタンを足す。視点・ジャイロ・AT/MT は左上の「やめる」の右に小さく。
+ *   - 左上（「☰ メニュー」の下）：やめる（乗り物を降りる・席を立つ・潜るのをやめる・ビリヤードなどをやめる。PC の Esc と同じ）
  *     何もできないときは出さない
  *     （以前は 5 つのボタンがいつも出ていて、「スペース」「置く / 右へ」など、何をするのか分かりにくかった）。
  *     出すボタンは main.js の actions() が決める（{ buttons, chips, dpad, quit }。ボタンは { code, key, label, size, hint }。
@@ -165,12 +165,12 @@ export function createTouchControls({ isXR = () => false, actions = () => ({}) }
   pad.append(padTop, padBottom);
   const topEls = Array.from({ length: 3 }, () => makeButton(padTop));
   const bottomEls = Array.from({ length: 3 }, () => makeButton(padBottom));
-  // 上（「？ 説明」の右）：降りる・視点・ジャイロ・AT/MT
+  // 左上の 2 段め（「やめる」の右）：視点・ジャイロ・AT/MT
   const bar = document.createElement('div');
   bar.className = 'touch-chips';
   root.appendChild(bar);
   const chipEls = Array.from({ length: 4 }, () => makeButton(bar, 'chip'));
-  // 左上（「？ 説明」の下）：やめる（降りる・立つ・潜るのをやめる・ビリヤードなどをやめる。PC の Esc と同じ）
+  // 左上の 2 段め（「☰ メニュー」の下）：やめる（降りる・立つ・潜るのをやめる・ビリヤードなどをやめる。PC の Esc と同じ）
   const quitBar = document.createElement('div');
   quitBar.className = 'touch-quit';
   root.appendChild(quitBar);

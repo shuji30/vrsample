@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { girlName } from './girlname.js';
+import { roundRect, UI, uiFont } from './uitheme.js';
 
 /**
  * 女の子との会話（座って並んだとき・向かい合ったとき）。選ぶ形の会話。
@@ -7,7 +8,7 @@ import { girlName } from './girlname.js';
  * - 話題を 3 つ出す（その場所・夜かどうかに合うもの。さっき話したものは出さない）。選ぶとプレイヤーの言葉が出て、
  *   女の子が答える（声と吹き出し。台詞は voice.js の LINES の talk*）
  * - ときどき女の子のほうから聞いてくる（よく聞く子と、ひかえめな子がいる。girlpersonality.js の chat）。答えを 3 つから選ぶと、女の子が返事をする
- * - 4 つめはいつも「そろそろいこうか」（立つ。E と同じ）
+ * - 4 つめはいつも「そろそろいこうか」（立つ。Esc と同じ）
  * - 選ばずにしばらく（子によって 18〜45 秒）たつと、女の子がひとりごとを言う（その場所の台詞）
  *
  * 選び方：PC は 1〜4 キーか、画面の下の札をクリック。パッドは十字キーの左・下・右で 1〜3。
@@ -65,10 +66,8 @@ export function createTalk({ voice = null, body = null, interactables = null, ch
     if (panel || typeof document === 'undefined') return panel;
     panel = document.createElement('div');
     panel.id = 'talk';
-    // 右下に小さく（真ん中に置くと、隣や向かいの女の子が隠れる）
-    panel.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:25;display:none;'
-      + 'width:min(270px,70vw);padding:8px 10px;background:rgba(18,22,34,.78);color:#fff;border-radius:12px;'
-      + 'font:600 13px/1.45 sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.3)';
+    // 右下に小さく（真ん中に置くと、隣や向かいの女の子が隠れる）。見た目は style.css
+    panel.style.display = 'none';
     document.body.appendChild(panel);
     panel.addEventListener('pointerdown', (e) => e.stopPropagation());
     panel.addEventListener('click', (e) => {
@@ -89,12 +88,27 @@ export function createTalk({ voice = null, body = null, interactables = null, ch
   vrPanel.renderOrder = 5;
   vrPanel.userData.interactive = true;
   vrPanel.userData.seatedSelect = true;
+  const ROW0 = 70;
+  const ROW_H = 54;
+  /** 札の上の uv にある行（0 から）。無ければ -1 */
+  function rowAt(uv) {
+    if (!uv || phase !== 'choose') return -1;
+    const i = Math.floor(((1 - uv.y) * canvas.height - ROW0) / ROW_H);
+    return i >= 0 && i <= options.length ? i : -1;
+  }
   vrPanel.userData.onSelectHit = (hit) => {
-    if (!vrPanel.visible || !hit?.uv) return;
-    const row = Math.floor((1 - hit.uv.y) * canvas.height);
-    const i = Math.floor((row - 70) / 54);
-    if (i >= 0 && i < options.length + 1) choose(i);
+    const i = vrPanel.visible ? rowAt(hit?.uv) : -1;
+    return i >= 0 && choose(i);
   };
+  // 指している行を明るくする（コントローラーごとに覚え、変わったときだけ描き直す）
+  const hovers = new Map();
+  vrPanel.userData.onHover = (hit, controller) => {
+    const i = rowAt(hit?.uv);
+    if ((hovers.get(controller) ?? -1) === i) return;
+    hovers.set(controller, i);
+    drawVr();
+  };
+  vrPanel.userData.onHoverEnd = (controller) => { if (hovers.delete(controller)) drawVr(); };
   function setVrPick(on) {
     if (!picks) return;
     const at = picks.indexOf(vrPanel);
@@ -104,40 +118,48 @@ export function createTalk({ voice = null, body = null, interactables = null, ch
 
   function rows() { return [...options.map((o) => o.text), LEAVE]; }
 
+  const headText = () => (said ? `あなた「${said}」` : (phase === 'choose' ? (asking ? `${girlName()}が聞いています` : 'なにを話す？') : '…'));
+
   function draw() {
     const list = phase === 'choose' ? rows() : [];
-    const head = said ? `あなた「${said}」` : (phase === 'choose' ? (asking ? `${girlName()}が聞いています` : 'なにを話す？') : '…');
     const p = pcPanel();
     if (p) {
-      p.innerHTML = `<div style="opacity:.85;margin:0 2px 6px">${head}</div>`
-        + list.map((t, i) => `<button data-i="${i}" style="display:block;width:100%;text-align:left;margin:3px 0;padding:4px 8px;border:0;border-radius:7px;background:${i === list.length - 1 ? '#3a4152' : '#2d6fd8'};color:#fff;font:600 13px/1.4 sans-serif;cursor:pointer">${i + 1}　${t}</button>`).join('')
-        + `<div style="opacity:.6;font-size:11px;margin-top:3px">1〜4 キー・クリック・十字キーで選ぶ／A・D 見まわす／E 立つ</div>`;
+      // スマホには、キーの名前を出さない
+      const touch = document.body.classList.contains('touch');
+      p.hidden = !said && !list.length;   // 座ってすぐは、出すことがまだ無い
+      p.innerHTML = `<div class="head">${headText()}</div>`
+        + list.map((t, i) => `<button type="button" data-i="${i}"${i === list.length - 1 ? ' class="leave"' : ''}>${touch ? '' : `${i + 1}　`}${t}</button>`).join('')
+        + (touch || !list.length ? '' : '<div class="keys">1〜4 キーか十字キーでも選べます</div>');
     }
-    if (canvas) {
-      const c = canvas.getContext('2d');
-      c.clearRect(0, 0, canvas.width, canvas.height);
-      c.fillStyle = 'rgba(18,22,34,0.86)';
-      c.beginPath();
-      c.roundRect?.(0, 0, canvas.width, canvas.height, 24);
-      if (!c.roundRect) c.rect(0, 0, canvas.width, canvas.height);
+    drawVr();
+  }
+
+  function drawVr() {
+    if (!canvas) return;
+    const list = phase === 'choose' ? rows() : [];
+    const head = headText();
+    const on = [...hovers.values()];
+    const c = canvas.getContext('2d');
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    c.fillStyle = UI.panel;
+    roundRect(c, 0, 0, canvas.width, canvas.height, 24);
+    c.fill();
+    c.fillStyle = UI.head;
+    c.font = uiFont(26, true);
+    c.textBaseline = 'middle';
+    c.fillText(head.length > 18 ? `${head.slice(0, 18)}…` : head, 22, 38);
+    list.forEach((t, i) => {
+      const y = ROW0 + i * ROW_H;
+      const last = i === list.length - 1;
+      c.fillStyle = on.includes(i) ? UI.choiceHover : last ? '#3a4766' : UI.choice;
+      roundRect(c, 14, y + 4, canvas.width - 28, 46, 12);
       c.fill();
-      c.fillStyle = '#ffffff';
-      c.font = 'bold 26px sans-serif';
-      c.textBaseline = 'middle';
-      c.fillText(head.length > 18 ? `${head.slice(0, 18)}…` : head, 22, 38);
-      list.forEach((t, i) => {
-        const y = 70 + i * 54;
-        c.fillStyle = i === list.length - 1 ? '#3a4152' : '#2d6fd8';
-        c.beginPath();
-        c.roundRect?.(14, y + 4, canvas.width - 28, 46, 12);
-        if (!c.roundRect) c.rect(14, y + 4, canvas.width - 28, 46);
-        c.fill();
-        c.fillStyle = '#ffffff';
-        c.font = 'bold 25px sans-serif';
-        c.fillText(`${i + 1}  ${t}`, 30, y + 28);
-      });
-      tex.needsUpdate = true;
-    }
+      if (on.includes(i)) { c.strokeStyle = UI.text; c.lineWidth = 3; c.stroke(); }
+      c.fillStyle = UI.text;
+      c.font = uiFont(25, true);
+      c.fillText(`${i + 1}  ${t}`, 30, y + 28);
+    });
+    tex.needsUpdate = true;
   }
 
   function fits(t) {

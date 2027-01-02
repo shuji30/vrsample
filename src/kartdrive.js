@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toast } from './hud.js';
 import { KART } from './kart.js';
 import { KART_TRACK } from './karttrack.js';
 import { BIKE } from './bike.js';
@@ -173,21 +174,11 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     return reconnecting;
   }
   // 画面の上に短く出す知らせ（PC）。VR では見えないので、声の代わりに振動などは付けない
-  let noticeEl = null;
-  let noticeTimer = 0;
   function notice(text) {
     if (typeof document === 'undefined') return;
     // スマホ・タブレットでは、ハンコンの案内は出さない（つながないので、乗るたびに出るとじゃま）
     if (/ハンコン/.test(text) && document.body.classList.contains('touch')) return;
-    if (!noticeEl) {
-      noticeEl = document.createElement('div');
-      noticeEl.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);padding:8px 14px;background:rgba(20,24,36,.85);color:#fff;font:600 14px/1.4 sans-serif;border-radius:8px;z-index:30;pointer-events:none';
-      document.body.appendChild(noticeEl);
-    }
-    noticeEl.textContent = text;
-    noticeEl.style.display = '';
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { noticeEl.style.display = 'none'; }, 6000);
+    toast(text);
   }
 
   /**
@@ -294,36 +285,35 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     /** デバイスブリッジ（ffb-bridge）の欄 */
     const bridgeHtml = () => {
       const st = bridge.status;
-      if (bridge.disabled) return '<b>デバイスブリッジ</b>：使わない（?bridge=off）<br>';
+      if (bridge.disabled) return '<p><b>デバイスブリッジ</b>：使わない（?bridge=off）</p>';
       if (!st.connected) {
-        return '<b>デバイスブリッジ</b>：<span style="color:#ffb0a0">未接続</span>　'
-          + '<small>PC で <a href="' + BRIDGE_ZIP + '" download style="color:#9cf">⬇ ffb-bridge（Windows・ZIP）</a>'
-          + 'をダウンロードし、展開して start.bat を起動すると、どの FFB ハンコンにも力を出せ、Gamepad API に見えない機器も読めます</small> '
-          + '<button data-bridge-retry>つなぎ直す</button><br>'
-          + (st.error ? `<small style="color:#ffb0a0">${esc(st.error)}</small><br>` : '');
+        return '<p><b>デバイスブリッジ</b>：<span class="bad">未接続</span> <button type="button" data-bridge-retry>つなぎ直す</button></p>'
+          + '<p class="note"><a href="' + BRIDGE_ZIP + '" download>⬇ ffb-bridge（Windows・ZIP）</a>'
+          + 'を展開して start.bat を起動すると、どの FFB ハンコンにも力を出せ、ブラウザに見えない機器も読めます。</p>'
+          + (st.error ? `<p class="bad">${esc(st.error)}</p>` : '');
       }
       const haptic = st.devices.filter((d) => d.haptic);
       const options = haptic.map((d) => `<option ${d.name === st.selected ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
-      return '<b>デバイスブリッジ</b>：<span style="color:#9f9">接続中</span>'
-        + `（入力の機器 ${st.devices.length} 台。「SDL: 名前」として割り当ての一覧に出ます）<br>`
+      return '<p><b>デバイスブリッジ</b>：<span class="ok">接続中</span>'
+        + `（入力の機器 ${st.devices.length} 台。「SDL: 名前」として割り当ての一覧に出ます）</p>`
         + (st.selected
-          ? `FFB を出す機器：<select data-bridge-dev>${options}</select> `
-            + '<button data-bridge-test="left">左へ</button><button data-bridge-test="right">右へ</button>'
-            + '<button data-bridge-test="rumble">振動</button><button data-bridge-test="center">センター</button><br>'
-            + (st.max === null ? '' : `最大出力 <input data-bridge-max type="range" min="10" max="100" step="5" value="${Math.round(st.max * 100)}"> <b data-bridge-maxval>${Math.round(st.max * 100)}%</b>（既定 80%）<br>`)
-            + '<small>ブリッジで FFB を出しているあいだは、下の WebHID の FFB は使いません。強さと向きは下の設定も効きます</small><br>'
-          : `<span style="color:#ffb0a0">FFB を出せる機器がありません</span>${st.error ? `（${esc(st.error)}）` : ''}<br>`);
+          ? `<p>FFB を出す機器 <select data-bridge-dev aria-label="FFB を出す機器">${options}</select></p>`
+            + '<div class="buttons"><button type="button" data-bridge-test="left">左へ</button><button type="button" data-bridge-test="right">右へ</button>'
+            + '<button type="button" data-bridge-test="rumble">振動</button><button type="button" data-bridge-test="center">センター</button></div>'
+            + (st.max === null ? '' : `<p><label>最大出力 <input data-bridge-max type="range" min="10" max="100" step="5" value="${Math.round(st.max * 100)}"></label> <b data-bridge-maxval>${Math.round(st.max * 100)}%</b>（既定 80%）</p>`)
+            + '<p class="note">ブリッジで力を出しているあいだは、下の WebHID の FFB は使いません。強さと向きは下の設定も効きます。</p>'
+          : `<p class="bad">FFB を出せる機器がありません${st.error ? `（${esc(st.error)}）` : ''}</p>`);
     };
     const draw = () => {
-      if (!ffb.supported) { slot.innerHTML = `<br>${bridgeHtml()}FFB：このブラウザは WebHID に対応していません（Chrome / Edge で開いてください）`; return; }
-      slot.innerHTML = `<br>${bridgeHtml()}<b>FFB</b>（実機では確かめていません）<br>`
-        + `<button data-connect>${ffb.connected ? '別のハンコンにつなぎ直す' : 'FFB を有効にする（ハンコンを選ぶ）'}</button> `
-        + `${ffb.connected ? '<button data-describe>機器の情報を書き出す</button>' : ''}<br>`
-        + `<span data-status>${ffb.status || (ffb.connected ? '' : 'Logitech（G29 / G27 など）は専用の命令、CAMMUS などの DD や Thrustmaster / Fanatec は HID 標準の命令で試します')}</span><br>`
+      if (!ffb.supported) { slot.innerHTML = `${bridgeHtml()}<p>このブラウザは WebHID に対応していません（Chrome / Edge で開いてください）</p>`; return; }
+      slot.innerHTML = `${bridgeHtml()}<p><b>WebHID の FFB</b>（実機では確かめていません）</p>`
+        + `<div class="buttons"><button type="button" data-connect>${ffb.connected ? '別のハンコンにつなぎ直す' : 'FFB を有効にする（ハンコンを選ぶ）'}</button>`
+        + `${ffb.connected ? '<button type="button" data-describe>機器の情報を書き出す</button>' : ''}</div>`
+        + `<p class="note" data-status>${ffb.status || (ffb.connected ? '' : 'Logitech（G29 / G27 など）は専用の命令、CAMMUS などの DD や Thrustmaster / Fanatec は HID 標準の命令で試します')}</p>`
         + (ffb.connected || ffb.bridgeDevice
-          ? `強さ <input data-str type="range" min="0" max="1.5" step="0.1" value="${ffb.strength}">　<label><input data-inv type="checkbox" ${ffb.invert ? 'checked' : ''}> 向きを逆にする</label>`
+          ? `<p><label>強さ <input data-str type="range" min="0" max="1.5" step="0.1" value="${ffb.strength}"></label>　<label><input data-inv type="checkbox" ${ffb.invert ? 'checked' : ''}> 向きを逆にする</label></p>`
           : '')
-        + '<textarea data-dump readonly style="display:none;width:100%;height:10em;font:11px monospace"></textarea>';
+        + '<textarea data-dump readonly style="display:none" aria-label="機器の情報"></textarea>';
     };
     draw();
     // ブリッジの状態が変わったら描き直す（画面を閉じたら外す）

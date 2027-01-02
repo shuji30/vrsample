@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hudCard } from './hud.js';
 import { SEA_LEVEL } from './hill.js';
 import { REEF } from './reef.js';
 import { createTank } from './divegear.js';
@@ -245,12 +246,7 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
     under.visible = true;
     reef.group.visible = true;
     onUnderwater?.(true);
-    if (!hud) {
-      hud = document.createElement('div');
-      hud.id = 'dive-hud';
-      hud.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:rgba(0,40,60,0.55);color:#e8fbff;font:14px sans-serif;pointer-events:none;z-index:5;text-align:center';
-      document.body.appendChild(hud);
-    }
+    hud ??= hudCard('dive-hud');
     hud.style.display = renderer.xr.isPresenting ? 'none' : '';
   }
   function end() {
@@ -375,10 +371,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
         onBreath?.('in');
       }
       if (hud && !xr) {
-        // スマホは水深だけ（操作は右下のボタンに名前で出ている）
-        hud.textContent = touch() ? `水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m　${rings.text}`
-          : `${rings.text}　水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m　W/S 進む・A/D 向き・スペース 上・Shift 下・R/F 見上げる/見下ろす・E 浜へ`
-            + (input.kind === 'wheel' ? '　ハンコン：アクセル 進む・パドル 上/下' : '');
+        // 操作の説明は、画面の下（PC。main.js の rideHints）と右下のボタン（スマホ）に出る
+        hud.textContent = `水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m　${rings.text}`;
       }
     },
     /** 毎フレーム（乗っていなくても）：泡・マリンスノー・礁 */

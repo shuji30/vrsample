@@ -1,7 +1,10 @@
 import { createVrMenu } from './vrmenu.js';
 import { createSettings } from './settings.js';
+import { createScreens } from './screens.js';
+import { closeDialogs, releaseFocus } from './dialog.js';
+import { createKeyHints, toast } from './hud.js';
 import { createGuide } from './guide.js';
-import { createMapImage, createMapScreen } from './map.js';
+import { createMapImage, createMapScreen, PLACES } from './map.js';
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { createWorld } from './world.js';
@@ -37,6 +40,7 @@ function setOverlay(open) {
   if (!open) played = true;
   labelStart();
   overlayEl?.classList.toggle('closed', !open);
+  if (!open) releaseFocus();
   try { localStorage.setItem(OVERLAY_KEY, open ? '0' : '1'); } catch { /* 覚えられなくても動く */ }
 }
 try { if (localStorage.getItem(OVERLAY_KEY) === '1') { overlayEl?.classList.add('closed'); played = true; } } catch { /* 開いたまま */ }
@@ -164,6 +168,8 @@ const safeMode = params.has('safe');
 // スマホ・タブレット（指で触る端末）：タッチ操作を出し、画質の既定を下げる（URL で指定したら、そちらが優先）
 const touchMode = isTouchDevice(params);
 if (touchMode) document.body.classList.add('touch');
+// 開始画面の「遊べること」「操作のしかた」「おまけ・クレジット」。読み込みが済む前でも読める
+const screens = createScreens({ touch: touchMode });
 
 /** GPU の名前。Chrome が伏せている場合もあるので、取れなければそう言う。 */
 function describeGpu(gl) {
@@ -256,7 +262,15 @@ if (typeof XRWebGLBinding !== 'undefined' && 'createProjectionLayer' in XRWebGLB
 // 「ENTER VR」ボタンは重い初期化より **先** に出す。
 // 後ろに置くと、シーン構築でこけたときにボタンごと出なくなる。
 const vrButton = VRButton.createButton(renderer);
+vrButton.id ||= 'VRButton';
 document.body.appendChild(vrButton);
+// VR を使えない端末では「VR NOT SUPPORTED」のボタンを出さない（style.css の no-vr。わけは設定の画面に書く）
+/** VR に入れるか（調べ終わるまで null） */
+let vrReady = null;
+(navigator.xr?.isSessionSupported?.('immersive-vr') ?? Promise.resolve(false)).catch(() => false).then((ok) => {
+  vrReady = ok;
+  document.body.classList.toggle('no-vr', !ok);
+});
 
 // 二度押しよけ。VRButton は requestSession が返るまで内部の currentSession が
 // null のままなので、返事を待たずにもう一度押すとセッションを 2 本要求してしまい
@@ -401,6 +415,7 @@ const talkEye = new THREE.Vector3();
     requestingSession = false;
     music.unlock();   // ENTER VR を押した操作の続きなので、ここで鳴らし始められる
     document.body.classList.add('xr-presenting');
+    closeDialogs();
     // PC で見ていた場所と向きから VR を始める（以前はリグを部屋の原点へ戻していて、
     // ENTER VR を押した場所と VR の中の場所が合わなかった）。頭の姿勢は数フレーム後に取れる
     // ので、そのときに合わせる。カートに乗っているときは、カートの側で運転席に合わせる
@@ -434,7 +449,6 @@ const talkEye = new THREE.Vector3();
   let sessionStarts = 0;
   const diagEl = document.createElement('pre');
   diagEl.id = 'vrdiag';
-  diagEl.style.cssText = 'position:fixed;left:8px;bottom:8px;margin:0;padding:8px 10px;background:rgba(0,0,0,.75);color:#9f9;font:12px/1.35 monospace;border-radius:6px;z-index:20;display:none;max-width:60vw;white-space:pre-wrap';
   document.body.appendChild(diagEl);
   // 実機の不具合を調べるときだけ（?vrdiag か ?debug）。遊ぶ人の PC のモニターには出さない（売り物の水準 B5）
   const showDiag = params.has('vrdiag') ? params.get('vrdiag') !== 'off' : params.has('debug');
@@ -443,7 +457,7 @@ const talkEye = new THREE.Vector3();
   const vec = (v) => `${f2(v.x)}, ${f2(v.y)}, ${f2(v.z)}`;
   function updateDiag(dt) {
     const session = renderer.xr.getSession?.();
-    diagEl.style.display = showDiag && (session || renderer.xr.isPresenting) ? '' : 'none';
+    diagEl.style.display = showDiag && (session || renderer.xr.isPresenting) ? 'block' : 'none';
     if (diagEl.style.display === 'none') return;
     diagIn -= dt;
     if (diagIn > 0) return;
@@ -475,9 +489,7 @@ const talkEye = new THREE.Vector3();
   timer.connect(document); // タブが非表示の間は時間を進めない
   let loopErrors = 0;
   let loopErrorsInARow = 0;
-  let loopErrorEl = null;
-  let loopErrorHide = 0;
-  /** 描画ループの例外を、画面の上に 8 秒だけ小さく出す */
+  /** 描画ループの例外を、画面の上に 8 秒だけ小さく出す（?debug のときだけ） */
   function showLoopError(error) {
     // 遊ぶ人には出さない（ループは続くので遊べる）。数と最後の内容は「クレジットとライセンス」の技術情報に書く
     const techEl = document.getElementById('tech');
@@ -487,17 +499,8 @@ const talkEye = new THREE.Vector3();
       techEl.textContent = `${base}\nエラー ${loopErrors} 件（最後：${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}）`;
     }
     if (!params.has('debug')) return;
-    if (!loopErrorEl) {
-      loopErrorEl = document.createElement('div');
-      loopErrorEl.id = 'loop-error';
-      loopErrorEl.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:6px 12px;border-radius:8px;background:rgba(120,20,20,.85);color:#fff;font:12px/1.4 sans-serif;z-index:30;pointer-events:none;white-space:pre-wrap';
-      document.body.appendChild(loopErrorEl);
-    }
     const where = String(error?.stack ?? '').split('\n').find((l) => /src\//.test(l))?.trim().replace(/^at /, '') ?? '';
-    loopErrorEl.textContent = `エラーが起きました（続けます）：${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}${where ? `\n${where}` : ''}`;
-    loopErrorEl.style.display = '';
-    clearTimeout(loopErrorHide);
-    loopErrorHide = setTimeout(() => { loopErrorEl.style.display = 'none'; }, 8000);
+    toast(`エラーが起きました（続けます）：${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}${where ? `\n${where}` : ''}`, { ms: 8000, error: true });
   }
   // 検証用
   window.__vrsample.loopErrors = () => loopErrors;
@@ -748,46 +751,78 @@ const talkEye = new THREE.Vector3();
     spaceAs = null;
     window.dispatchEvent(new KeyboardEvent('keyup', { code: a.code, key: a.key, bubbles: true }));
   }, true);
-  // PC：いまスペースでできることを、画面の下に小さく出す（スマホは右下のボタンの名前で分かる）
-  const actionHint = document.createElement('div');
-  actionHint.id = 'action-hint';
-  document.body.appendChild(actionHint);
+  // PC：いまできることを、画面の下に小さく出す（スマホは右下のボタンの名前で分かる）。
+  // 乗った直後は操作を全部見せ、少したつと keep の付いたものだけにする（hud.js）
+  const keyHints = touchMode ? null : createKeyHints();
+  const tip = (keys, label, keep = false) => ({ keys, label, keep });
+  const STEER = tip(['A', 'D'], 'ハンドル');
+  const VIEW = tip(['C'], '視点');
+  const OFF = tip(['Esc'], '降りる', true);
+  /** 乗り物ごとの操作（kind → 札に出すもの）。この乗り物で本当に効くものだけを書く */
+  const RIDE_TIPS = {
+    kart: [tip(['W', 'S'], 'アクセル・ブレーキ'), STEER, tip(['スペース'], 'サイド'), VIEW, OFF],
+    gt3: [tip(['W', 'S'], 'アクセル・ブレーキ'), STEER, tip(['X', 'Z'], 'シフト'), tip(['Q'], 'AT / MT'), tip(['スペース'], 'サイド'), VIEW, OFF],
+    cruiser: [tip(['W', 'S'], '前・後ろ'), tip(['A', 'D'], '舵'), VIEW, OFF],
+    jetski: [tip(['W', 'S'], '前・後ろ'), STEER, VIEW, OFF],
+    cessna: [tip(['W', 'S'], '上昇・降下'), tip(['A', 'D'], '旋回'), VIEW, OFF],
+    cessnaGround: [tip(['W', 'S'], '加速・ブレーキ'), tip(['A', 'D'], '向き'), VIEW, OFF],
+    diver: [tip(['W', 'S'], '進む・下がる'), tip(['A', 'D'], '向き'), tip(['スペース'], '上へ', true), tip(['Shift'], '下へ', true), tip(['Esc'], '浜へ戻る', true)],
+    horse: [tip(['W', 'S'], '速く・遅く'), tip(['A', 'D'], '向き'), VIEW, OFF],
+    seesaw: [tip(['W'], 'ける', true), OFF],
+    buranko: [tip(['W', 'S'], 'こぐ・止める', true), OFF],
+    fishing: [tip(['W'], '投げる・合わせる・巻く', true), tip(['Esc'], 'やめる', true)],
+    seat: [tip(['A', 'D'], '見まわす'), tip(['Esc'], '立つ', true)],
+  };
+  RIDE_TIPS.bike = RIDE_TIPS.kart;
+  const JUST_SIT = [VIEW, OFF];   // 観覧車・メリーゴーランド・コースター
+  /** 縦向きのスマホでは運転しにくい乗り物 */
+  const WIDE_RIDES = new Set(['kart', 'bike', 'gt3', 'cruiser', 'jetski', 'cessna']);
   let hintIn = 0;
-  let hintText = '';
+  let hintRide = null;
   function updateActionHint(dt) {
     if ((hintIn -= dt) > 0) return;
     hintIn = 0.2;
-    let text = '';
-    if (!touchMode && !renderer.xr.isPresenting) {
-      if (kartDrive.driving) {
-        const k = kartDrive.vehicle?.kind;
-        text = k === 'diver' ? 'W 進む・A D 向き・スペース 上へ・Shift 下へ・Esc やめる（浜へ）'
-          : k === 'seat' ? 'Esc 立つ' : SIT.has(k) ? 'Esc 降りる' : k === 'gt3' ? 'W / ↑ アクセル・S / ↓ ブレーキ・A D / ← → ハンドル・＞ ＜ シフト・スペース サイド・Esc 降りる'
-          : 'W / ↑ アクセル・S / ↓ ブレーキ・A D / ← → ハンドル・スペース サイド・Esc 降りる';
-      } else {
-        const a = contextAction();
-        const quit = quitAction() ? 'Esc やめる' : '';
-        if (a) text = `スペース　${a.label}${a.hint ? `（${a.hint}）` : ''}${quit ? `・${quit}` : ''}`;
-        else text = quit;
-      }
+    const ride = kartDrive.driving ? kartDrive.vehicle : null;
+    const kind = ride ? ride.kind ?? 'kart' : null;
+    if (ride !== hintRide) {
+      hintRide = ride;
+      document.body.classList.toggle('riding', Boolean(ride));   // ほかの遊びの札を隠す（style.css）
+      if (ride && touchMode && WIDE_RIDES.has(kind) && window.innerHeight > window.innerWidth) toast('スマホを横向きにすると、運転しやすくなります', { ms: 4000 });
     }
-    if (text !== hintText) { hintText = text; actionHint.textContent = text; actionHint.style.display = text ? 'block' : 'none'; }
+    if (!keyHints) return;
+    // 開始画面を開いているあいだは出さない（閉じてから数え始める）
+    if (renderer.xr.isPresenting || !overlayEl?.classList.contains('closed')) { keyHints.set('', []); return; }
+    if (ride) {
+      const key = kind === 'cessna' && ride.onGround ? 'cessnaGround' : kind;
+      keyHints.set(key, RIDE_TIPS[key] ?? JUST_SIT, 0.2);
+      return;
+    }
+    const a = contextAction();
+    const list = [];
+    const aiming = a?.code === 'Space' && (world.golfGame?.state === 'play' || world.billiardGame?.state === 'play');
+    if (aiming && a.label !== '置く') list.push(tip(['ドラッグ'], '狙う'));
+    if (a) list.push(tip(['スペース'], a.hint ? `${a.label}（${a.hint}）` : a.label, true));
+    if (aiming && a.label === '突く') list.push(tip(['↑', '↓', '←', '→'], '突く所'));
+    if (desktop.swing?.holding) list.push(tip(['G'], 'ラケットを置く'));
+    if (desktop.heldKind === 'boomerang') list.push(tip(['G'], '右へ曲げて投げる'));
+    if (quitAction()) list.push(tip(['Esc'], 'やめる', true));
+    keyHints.set(aiming ? a.label : desktop.heldKind ?? 'walk', list, 0.2);
   }
-  // VR に入れない端末（スマホのブラウザなど）では、「VR NOT SUPPORTED」のボタンを出さない
-  if (touchMode) navigator.xr?.isSessionSupported?.('immersive-vr').then((ok) => { if (!ok) vrButton.style.display = 'none'; }).catch(() => { vrButton.style.display = 'none'; });
-  if (touchMode && !navigator.xr) vrButton.style.display = 'none';
-  // 開始画面の「ハンコンの設定を開く」：説明を閉じて、設定の画面を出す（H キーは気づきにくい）
-  document.getElementById('wheel-settings')?.addEventListener('click', () => {
-    // 閉じたことは覚えない（次に開いたとき、説明はまた出る）
+  /** ハンコンの設定を開く（設定の画面から。H キーは気づきにくい）。開始画面は、閉じたと覚えずに隠す */
+  const openWheelPanel = () => {
+    closeDialogs();
     overlayEl?.classList.add('closed');
+    releaseFocus();
     kartDrive.openWheelPanel();
-  });
+  };
   // 最初の 5 分の案内（売り物の水準 B2）：出迎え → キャッチボール → 座って話す → 次の遊び。1 回だけ（?guide=again でもう一度）
   guide = createGuide({
     voice: world.voice,
     catchGame: world.catchGame,
     talk: world.talk,
     overlayOpen: () => !overlayEl?.classList.contains('closed'),
+    // 何かで遊んでいるあいだは、案内を隠して待つ（座って話すのは、案内の続き）
+    busy: () => (kartDrive.driving ? kartDrive.vehicle?.kind !== 'seat' : [world.billiardGame, world.golfGame, world.tennisGame].some((g) => g?.active)),
     touch: touchMode,
     again: params.get('guide') === 'again',
   });
@@ -807,32 +842,42 @@ const talkEye = new THREE.Vector3();
   const mapPick = (hit) => {
     // 乗り物に乗っている・座っているなら、降りてから移る（途中で降りたときの片づけは world.onKartExit）
     kartDrive.exit();
+    // ビリヤードなどの途中なら、やめてから移る（札や番が、行った先に残らないように）
+    for (const g of [world.billiardGame, world.golfGame, world.tennisGame]) if (g?.active) g.quit?.();
     const ok = hit.place
       ? world.mapTravel(hit.place.x, hit.place.z, hit.place.look ?? null, hit.place.travel)
       : world.mapTravel(hit.x, hit.z, null);
     return ok ? true : 'そこへは行けません';
   };
   mapScreen = createMapScreen({ image: mapImage, marks: mapMarks, onPick: mapPick });
+  // 閉じるのは N・Esc・×（開いているあいだのキーは dialog.js が受ける）
   window.addEventListener('keydown', (e) => {
     if (e.target?.tagName === 'INPUT' || renderer.xr.isPresenting) return;
     if (e.code === 'KeyN' && !e.repeat) mapScreen.toggle();
-    else if (e.code === 'Escape' && mapScreen.open) mapScreen.close();
   });
+  // 「遊べること」の「ここへ行く」：画面を閉じて、その場所へ移る
+  screens.onGo = (key) => {
+    const place = PLACES.find((p) => p.key === key);
+    if (!place) return;
+    closeDialogs();
+    setOverlay(false);
+    const result = mapPick({ place });
+    if (typeof result === 'string') toast(result);
+  };
   vrMenu = createVrMenu({
     renderer, camera, interactables: world.interactables, theme: () => world.theme, cycleTheme: () => world.cycleTheme(), setSeated: (on) => player.setSeated(on),
     map: { image: mapImage, marks: mapMarks, onPick: mapPick },
     carrier: () => (kartDrive.driving ? player.player : null),
   });
   scene.add(vrMenu.panel);
-  // 開始画面の「⚙ 設定」。中身は VR のメニューと同じ設定
-  const settings = createSettings({ levels: vrMenu.levels, setLevel: vrMenu.setLevel, silent: () => vrMenu.silent, setSilent: vrMenu.setSilent, theme: () => world.theme, setTheme: (key) => world.requestTheme(key), resetFriendship: () => world.resetFriendship?.() });
+  // 開始画面の「設定」。中身は VR のメニューと同じ設定
+  const settings = createSettings({ levels: vrMenu.levels, setLevel: vrMenu.setLevel, silent: () => vrMenu.silent, setSilent: vrMenu.setSilent, theme: () => world.theme, setTheme: (key) => world.requestTheme(key), resetFriendship: () => world.resetFriendship?.(), openWheel: openWheelPanel, vrReady: () => vrReady });
   const settingsButton = document.getElementById('settings-open');
   if (settingsButton) {
     settingsButton.disabled = false;
     settingsButton.addEventListener('click', () => settings.open());
   }
-  renderer.xr.addEventListener('sessionstart', () => settings.close());
-  Object.assign(window.__vrsample, { mixer, contextAction, updateActionHint, world, player, desktop, touch, debugPanel, music, kartDrive, resetView, guide, vrMenu, settings, mapScreen, mapImage });
+  Object.assign(window.__vrsample, { mixer, contextAction, updateActionHint, keyHints, toast, screens, world, player, desktop, touch, debugPanel, music, kartDrive, resetView, guide, vrMenu, settings, mapScreen, mapImage });
 
   // 女の子の声の状態を開始画面に出す。日本語の声が無い端末では、入れ方を案内する
   const voiceStatusEl = document.getElementById('voice-status');
@@ -881,7 +926,7 @@ const talkEye = new THREE.Vector3();
         + 'Windows なら［設定］→［時刻と言語］→［言語と地域］→［日本語］の［言語のオプション］で'
         + '「音声合成」を追加するか、Microsoft Edge / Google Chrome で開いてください。';
     }
-    voiceStatusEl.style.color = vrMenu.voiceOn && st.enabled && !st.japanese && !st.searching ? '#a04e00' : '';
+    voiceStatusEl.style.color = vrMenu.voiceOn && st.enabled && !st.japanese && !st.searching ? 'var(--warn)' : '';
   };
   world.voice?.onStatus(showVoice);
   vrMenu.onVoiceChange = () => { if (world.voice) showVoice(world.voice.status); };
@@ -917,15 +962,15 @@ const talkEye = new THREE.Vector3();
   if (navigator.xr?.isSessionSupported) {
     navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
       report((supported
-        ? 'VR に入れます。「はじめる」のあと、画面の下の「ENTER VR」で。'
-        : 'この端末ではそのまま画面で遊べます（VR はヘッドセットのブラウザで）。') + suffix);
+        ? 'VR に入れます（画面の下の「ENTER VR」）。'
+        : '') + suffix);
     }).catch(() => {
-      report('この端末ではそのまま画面で遊べます。' + suffix);
+      report(suffix);
     });
   } else {
-    report('この端末ではそのまま画面で遊べます（VR はヘッドセットのブラウザで）。' + suffix);
+    report(suffix);
   }
-  // 「はじめる」：読み込みが済んだら押せる。押すと開始画面を閉じる（I キー・右上の「？」でまた開ける）
+  // 「はじめる」：読み込みが済んだら押せる。押すと開始画面を閉じる（I キー・左上の「☰ メニュー」でまた開ける）
   const startButton = document.getElementById('start');
   if (startButton) {
     startReady = true;

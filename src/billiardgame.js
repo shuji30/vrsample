@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hudCard } from './hud.js';
 import { textPlane } from './textplane.js';
 import { ROOM, ANNEX, EAST_DOOR } from './room.js';
 import { gardenPath } from './catchball.js';
@@ -123,12 +124,8 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   const board = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), new THREE.MeshBasicMaterial({ map: boardTex, toneMapped: false }));
   board.position.set(ANNEX.maxX - 1.0, 1.65, ANNEX.minZ + 0.02);
   scene.add(board);
-  // PC の表示（画面の上の真ん中）
-  const hud = typeof document !== 'undefined' ? document.createElement('div') : null;
-  if (hud) {
-    hud.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);padding:8px 14px;background:rgba(16,20,28,.8);color:#fff;font:600 14px/1.5 sans-serif;border-radius:8px;z-index:15;pointer-events:none;display:none;text-align:center';
-    document.body.appendChild(hud);
-  }
+  // PC・スマホの表示（hud.js の札）
+  const hud = hudCard('billiard-hud');
   // --- 手球のどこを突くか -------------------------------------------------------
   const aimAt = { side: 0, up: 0 };   // 右・上が +（半径に対する割合）
   const spinKeys = new Set();
@@ -143,23 +140,22 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     const h = at.side > 0.08 ? '右ひねり' : at.side < -0.08 ? '左ひねり' : '';
     return [v, h].filter(Boolean).join('・');
   };
-  const SPIN_R = 34;                  // 小さな手球の半径（px）
   const spinPad = typeof document !== 'undefined' ? document.createElement('div') : null;
   const spinDot = spinPad && document.createElement('div');
   const spinText = spinPad && document.createElement('div');
   if (spinPad) {
     spinPad.id = 'spin-pad';
-    spinPad.style.cssText = `position:fixed;left:max(20px,env(safe-area-inset-left));top:112px;width:${SPIN_R * 2}px;height:${SPIN_R * 2}px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#fff,#e6e0cc 70%,#b9b29c);box-shadow:0 0 0 3px rgba(16,20,28,.7);z-index:16;cursor:pointer;touch-action:none;user-select:none;display:none`;
+    spinPad.style.display = 'none';
     // 突ける範囲の輪
     const ring = document.createElement('div');
-    ring.style.cssText = `position:absolute;left:25%;top:25%;width:50%;height:50%;border-radius:50%;border:1px dashed rgba(0,0,0,.35);box-sizing:border-box;pointer-events:none`;
-    spinDot.style.cssText = 'position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#2f6fc0;pointer-events:none';
-    spinText.style.cssText = `position:absolute;left:${SPIN_R * 2 + 10}px;top:50%;transform:translateY(-50%);white-space:nowrap;padding:3px 8px;border-radius:6px;background:rgba(16,20,28,.8);color:#fff;font:600 12px/1.5 sans-serif;pointer-events:none`;
+    ring.className = 'ring';
+    spinDot.className = 'dot';
+    spinText.className = 'name';
     spinPad.append(ring, spinDot, spinText);
     document.body.appendChild(spinPad);
     const pick = (e) => {
       const r = spinPad.getBoundingClientRect();
-      setSpin((e.clientX - r.left) / SPIN_R - 1, 1 - (e.clientY - r.top) / SPIN_R);
+      setSpin((e.clientX - r.left) / (r.width / 2) - 1, 1 - (e.clientY - r.top) / (r.height / 2));
     };
     spinPad.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); spinPad.setPointerCapture?.(e.pointerId); pick(e); });
     spinPad.addEventListener('pointermove', (e) => { if (e.buttons) pick(e); });
@@ -220,9 +216,9 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   function showHud(extra = '') {
     if (!hud) return;
     const whose = phase === 'over' ? message : phase === 'rolling' ? '球が転がっています' : phase === 'place' ? 'あなたのフリーボール' : turn === 'player' ? (breakShot ? 'あなたのブレイク' : 'あなたの番') : `${girlName()}の番`;
-    hud.innerHTML = `ビリヤード（ナインボール）　${escapeHtml(whose)}　<span style="opacity:.8">あなた ${wins.player} - ${wins.girl} ${escapeHtml(girlName())}</span>`
-      + (message && phase !== 'over' ? `<br><span style="color:#ffb0a0">${escapeHtml(message)}</span>` : '')
-      + `<br><span style="font-weight:400;font-size:12px">のこり：${remaining().join(' ')}　${isXR() || phase === 'place' ? '' : document.body.classList.contains('touch') ? 'ドラッグで狙う・「突く」を長押しして離す・左の手球で突く所' : 'ドラッグで狙う・スペース長押しで力をためて離す・矢印キーか左の手球で突く所を選ぶ'}</span>${extra}`;
+    hud.innerHTML = `<b>ビリヤード（ナインボール）</b><div class="now">${escapeHtml(whose)}</div>`
+      + (message && phase !== 'over' ? `<div class="warn">${escapeHtml(message)}</div>` : '')
+      + `<div>あなた ${wins.player} - ${wins.girl} ${escapeHtml(girlName())}</div><div class="sub">のこり ${remaining().join(' ')}</div>${extra}`;
     hud.style.display = '';
   }
 

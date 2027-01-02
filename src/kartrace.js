@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hudCard } from './hud.js';
 import { KART_TRACK, TRACK_LENGTH, trackPoint, trackTangent } from './karttrack.js';
 import { gridSlot } from './kart.js';
 import { createSignalSound } from './audio.js';
@@ -93,15 +94,8 @@ export function createKartRace({ scene, playerKart, herKart, voice = null, skill
   setLamps(0);
 
   // --- 表示（PC の DOM と、ダッシュボードの画面） ------------------------------
-  const hud = typeof document !== 'undefined' ? document.createElement('div') : null;
-  if (hud) {
-    hud.id = 'race-hud';
-    // 右上（真ん中の上だと、追いかけ視点でゲートの灯りに重なる）
-    hud.style.cssText = 'position:fixed;right:16px;top:14px;padding:6px 18px;border-radius:10px;'
-      + 'background:rgba(16,20,28,0.72);color:#fff;font:bold 20px/1.4 sans-serif;text-align:center;pointer-events:none;'
-      + 'z-index:15;display:none;white-space:pre-line';
-    document.body.appendChild(hud);
-  }
+  // 右上（真ん中の上だと、追いかけ視点でゲートの灯りに重なる）
+  const hud = hudCard('race-hud');
   const dashCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   let dashTexture = null;
   if (dashCanvas) {
@@ -129,7 +123,7 @@ export function createKartRace({ scene, playerKart, herKart, voice = null, skill
     shownKey = key;
     if (hud) {
       hud.style.display = playerDriving && (big || line) ? '' : 'none';
-      hud.innerHTML = `${big ? `<div style="font-size:44px">${big}</div>` : ''}${line}`;
+      hud.innerHTML = `${big ? `<div class="big">${big}</div>` : ''}${line}`;
     }
     if (dashCanvas) {
       const ctx = dashCanvas.getContext('2d');

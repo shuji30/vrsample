@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hudCard } from './hud.js';
 import { ROOM } from './room.js';
 import { gardenPath } from './catchball.js';
 import { BIKE_TRACK } from './biketrack.js';
@@ -80,15 +81,8 @@ export function createBikeGame({ character, bike, voice = null, scene = null }) 
     timer.group.rotation.y = -0.42;
     scene.add(timer.group);
   }
-  const hud = timer ? document.createElement('div') : null;
-  if (hud) {
-    hud.id = 'bike-hud';
-    hud.style.cssText = 'position:fixed;right:16px;top:14px;padding:6px;border-radius:10px;background:#15181d;'
-      + 'box-shadow:0 2px 10px rgba(0,0,0,0.4);pointer-events:none;z-index:15;display:none';
-    timer.canvas.style.cssText = 'display:block;width:min(170px,28vw);height:auto;border-radius:5px';
-    hud.appendChild(timer.canvas);
-    document.body.appendChild(hud);
-  }
+  const hud = timer ? hudCard('bike-hud') : null;
+  hud?.appendChild(timer.canvas);
   const times = () => ({ now: counting ? clock - lapStart : null, last: lastLap, best: bestLap, lap: counting ? laps : 0 });
 
   // --- 女の子 -------------------------------------------------------------------

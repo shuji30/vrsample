@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { bindDialog } from './dialog.js';
+import { roundRect, uiFont } from './uitheme.js';
 
 /**
  * 丘の地図（ROADMAP 10）。北 = 海の側 = -Z が上。PC・スマホは画面の地図（「🗺 マップ」・N キー）、VR はメニュー（左手の Y）の「マップ」。
@@ -198,7 +200,7 @@ export function createMapImage({ renderer, scene }) {
  * 選べる場所の札の当たり（地図の u, v の箱）を返す
  * @param {CanvasRenderingContext2D} ctx
  * @param {HTMLCanvasElement} image createMapImage の canvas
- * @param {{ player?: { x: number, z: number, yaw?: number }, girl?: { x: number, z: number }, places?: object[], scale?: number, hover?: string }} marks
+ * @param {{ player?: { x: number, z: number, yaw?: number }, girl?: { x: number, z: number }, places?: object[], scale?: number, hover?: string, dots?: boolean }} marks dots は、札の代わりに点で出す（狭くて札が重なるとき）
  */
 export function drawMap(ctx, image, x, y, w, h, marks = {}) {
   const fit = Math.min(w / MAP_ASPECT, h);
@@ -221,10 +223,22 @@ export function drawMap(ctx, image, x, y, w, h, marks = {}) {
   const boxes = [];
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `bold ${Math.round(13 * s)}px system-ui, sans-serif`;
+  ctx.font = uiFont(Math.round(13 * s), true);
   for (const place of marks.places ?? PLACES) {
     const p = at(place.lx ?? place.x, place.lz ?? place.z);
     if (!p) continue;
+    if (marks.dots && marks.hover !== place.key) {
+      const r = 5 * s;
+      ctx.fillStyle = '#bfe8ff';
+      ctx.strokeStyle = 'rgba(10, 16, 34, 0.9)';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      boxes.push({ key: place.key, place, u0: (p[0] - 2 * r - ox) / mw, v0: (p[1] - 2 * r - oy) / mh, u1: (p[0] + 2 * r - ox) / mw, v1: (p[1] + 2 * r - oy) / mh });
+      continue;
+    }
     const tw = ctx.measureText(place.label).width + 12 * s;
     const th = 20 * s;
     const bx = Math.min(Math.max(p[0] - tw / 2, ox + 2), ox + mw - tw - 2);
@@ -292,40 +306,33 @@ export function pickMap(layout, u, v) {
   return p ? { x: p.x, z: p.z } : null;
 }
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
 /**
- * PC・スマホの画面の地図。「🗺 マップ」か N キーで開け閉め、Esc・× で閉じる。
- * 札か地面を押すと onPick({ place } | { x, z }) を呼ぶ。onPick が文字列を返したら（移れないわけ）、それを出して閉じない
+ * PC・スマホの画面の地図。「🗺 マップ」か N キーで開け閉め、Esc・× でも閉じる。
+ * 地図の札か地面、または横（スマホの縦では下）の一覧を押すと onPick({ place } | { x, z }) を呼ぶ。
+ * onPick が文字列を返したら（移れないわけ）、それを出して閉じない
  * @param {object} options
  * @param {{ canvas: HTMLCanvasElement }} options.image createMapImage の戻り値
  * @param {() => object} options.marks drawMap に渡す印（player・girl）
  * @param {(pick: object) => (string | true | false)} options.onPick
  */
 export function createMapScreen({ image, marks, onPick }) {
-  const root = document.createElement('div');
+  const root = document.createElement('dialog');
   root.id = 'map-screen';
-  root.hidden = true;
-  root.innerHTML = `<div class="map-box">
-    <div class="map-head"><b>マップ</b><span class="map-note">場所の札か地面を押すと、そこへ移ります</span><button type="button" class="map-close" aria-label="閉じる" title="閉じる（N・Esc）">×</button></div>
-    <canvas></canvas>
-  </div>`;
+  root.setAttribute('aria-labelledby', 'map-title');
+  root.innerHTML = `<div class="head"><h2 id="map-title">マップ</h2><span class="map-note">行きたい所を選ぶと、そこへ移ります</span><button type="button" class="close" aria-label="閉じる" title="閉じる（N・Esc）">×</button></div>
+    <div class="map-body"><canvas></canvas>
+    <div class="map-list">${PLACES.map((p) => `<button type="button" class="ui-btn" data-place="${p.key}">${p.play || p.label}</button>`).join('')}</div></div>`;
   document.body.appendChild(root);
   const canvas = root.querySelector('canvas');
+  const list = root.querySelector('.map-list');
   const note = root.querySelector('.map-note');
   const NOTE = note.textContent;
   const ctx = canvas.getContext('2d');
   let layout = null;
   let hover = null;
   let redrawIn = 0;
+  let scale = 1;
+  let dots = false;
 
   const button = document.createElement('button');
   button.id = 'map-open';
@@ -333,75 +340,82 @@ export function createMapScreen({ image, marks, onPick }) {
   button.title = 'マップ（N キー）';
   button.textContent = '🗺 マップ';
   document.body.appendChild(button);
-  button.addEventListener('click', () => toggle());
-  root.querySelector('.map-close').addEventListener('click', () => close());
-  // 地図の外（暗い所）を押したら閉じる
-  root.addEventListener('pointerdown', (e) => { if (e.target === root) close(); });
 
+  /** 画面に収まる大きさ。見出し・余白・一覧のぶんを引いて決める */
   function size() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const maxW = Math.min(window.innerWidth - 32, 900);
-    const maxH = window.innerHeight - 90;
-    const h = Math.max(200, Math.min(maxH, maxW / MAP_ASPECT));
+    const tall = window.innerWidth <= window.innerHeight;
+    const roomW = window.innerWidth - 24 - 30 - (tall ? 0 : 314);
+    const roomH = window.innerHeight - 24 - 28 - 56;
+    const h = Math.max(160, Math.min(tall ? roomH - 190 : roomH, roomW / MAP_ASPECT));
     const w = h * MAP_ASPECT;
     canvas.style.width = `${Math.round(w)}px`;
     canvas.style.height = `${Math.round(h)}px`;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
+    list.style.maxHeight = `${Math.round(tall ? roomH - h - 14 : h)}px`;
+    // 札の字は画面の 12px より小さくしない。札どうしが重なるほど狭ければ、点にする
+    scale = dpr * Math.max(0.93, Math.min(1.2, w / 420));
+    dots = w < 300;
   }
   function draw() {
-    if (root.hidden) return;
+    if (!root.open) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const s = Math.max(0.9, Math.min(1.6, canvas.width / 520));
-    layout = drawMap(ctx, image.canvas, 0, 0, canvas.width, canvas.height, { ...marks(), hover, scale: s });
+    layout = drawMap(ctx, image.canvas, 0, 0, canvas.width, canvas.height, { ...marks(), hover, scale, dots });
   }
-  function uvOf(e) {
+  function setHover(key) {
+    if (key !== hover) { hover = key; draw(); }
+  }
+  function pickAt(e) {
     if (!layout) return null;
     const r = canvas.getBoundingClientRect();
     const px = (e.clientX - r.left) * (canvas.width / r.width);
     const py = (e.clientY - r.top) * (canvas.height / r.height);
-    return { u: (px - layout.ox) / layout.mw, v: (py - layout.oy) / layout.mh };
+    return pickMap(layout, (px - layout.ox) / layout.mw, (py - layout.oy) / layout.mh);
   }
-  canvas.addEventListener('pointermove', (e) => {
-    const uv = uvOf(e);
-    const hit = uv ? pickMap(layout, uv.u, uv.v) : null;
-    const key = hit?.place?.key ?? null;
-    canvas.style.cursor = hit ? 'pointer' : 'default';
-    if (key !== hover) { hover = key; draw(); }
-  });
-  canvas.addEventListener('click', (e) => {
-    const uv = uvOf(e);
-    const hit = uv ? pickMap(layout, uv.u, uv.v) : null;
+  function choose(hit) {
     if (!hit) return;
     const result = onPick(hit);
     if (typeof result === 'string') { note.textContent = result; note.classList.add('warn'); return; }
-    if (result) close();
+    if (result) dialog.close();
+  }
+  canvas.addEventListener('pointermove', (e) => {
+    const hit = pickAt(e);
+    canvas.style.cursor = hit ? 'pointer' : 'default';
+    setHover(hit?.place?.key ?? null);
+  });
+  canvas.addEventListener('click', (e) => choose(pickAt(e)));
+  // 一覧で指している（選んでいる）所を、地図の上でも目立たせる
+  const keyOf = (e) => e.target.closest?.('[data-place]')?.dataset.place ?? null;
+  list.addEventListener('pointerover', (e) => setHover(keyOf(e)));
+  list.addEventListener('pointerleave', () => setHover(null));
+  list.addEventListener('focusin', (e) => setHover(keyOf(e)));
+  list.addEventListener('click', (e) => {
+    const place = PLACES.find((p) => p.key === keyOf(e));
+    if (place) choose({ place });
   });
 
-  function open() {
-    note.textContent = NOTE;
-    note.classList.remove('warn');
-    root.hidden = false;
-    button.classList.add('on');
-    size();
-    draw();
-  }
-  function close() {
-    root.hidden = true;
-    button.classList.remove('on');
-    hover = null;
-  }
-  function toggle() { if (root.hidden) open(); else close(); }
-  window.addEventListener('resize', () => { if (!root.hidden) { size(); draw(); } });
+  const dialog = bindDialog(root, {
+    closeKey: 'KeyN',
+    onOpen() {
+      note.textContent = NOTE;
+      note.classList.remove('warn');
+      redrawIn = 0;
+      size();
+    },
+    onClose() { hover = null; },
+  });
+  button.addEventListener('click', () => dialog.open());
+  window.addEventListener('resize', () => { if (root.open) { size(); draw(); } });
 
   return {
-    get open() { return !root.hidden; },
-    toggle,
-    close,
-    show: open,
+    get open() { return root.open; },
+    toggle() { if (root.open) dialog.close(); else dialog.open(); },
+    close: dialog.close,
+    show: dialog.open,
     /** 毎フレーム：開いているあいだは、自分と女の子の印を 0.2 秒ごとに描き直す */
     update(dt) {
-      if (root.hidden) return;
+      if (!root.open) return;
       redrawIn -= dt;
       if (redrawIn > 0) return;
       redrawIn = 0.2;

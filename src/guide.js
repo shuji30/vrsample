@@ -36,10 +36,11 @@ const CARDS = {
  * @param {{ stats: { rally: number, best: number } } | null} options.catchGame キャッチボール
  * @param {{ active: boolean } | null} options.talk 座って話す
  * @param {() => boolean} options.overlayOpen 開始画面が開いているか
+ * @param {() => boolean} [options.busy] 乗り物やゲームで遊んでいるか（そのあいだは札を隠して、時間も止める）
  * @param {boolean} [options.touch] スマホ・タブレットか
  * @param {boolean} [options.again] 案内をもう一度出す（?guide=again）
  */
-export function createGuide({ voice, catchGame, talk, overlayOpen, touch = false, again = false }) {
+export function createGuide({ voice, catchGame, talk, overlayOpen, busy = () => false, touch = false, again = false }) {
   let done = false;
   try { done = !again && localStorage.getItem(DONE_KEY) === '1'; } catch { /* 覚えられない端末では毎回出す */ }
 
@@ -59,7 +60,7 @@ export function createGuide({ voice, catchGame, talk, overlayOpen, touch = false
     if (!card) {
       card = document.createElement('div');
       card.id = 'guide';
-      card.innerHTML = '<p></p><button type="button" title="案内を消す（次からは出しません）" aria-label="案内を消す">×</button>';
+      card.innerHTML = '<p></p><button type="button" class="close" title="案内を消す（次からは出しません）" aria-label="案内を消す">×</button>';
       card.querySelector('button').addEventListener('click', finish);
       document.body.appendChild(card);
     }
@@ -75,9 +76,9 @@ export function createGuide({ voice, catchGame, talk, overlayOpen, touch = false
     get step() { return done ? 'done' : step; },
     update(dt) {
       if (done) return;
+      // 開始画面を開きなおしているあいだと、ほかの遊びの最中は、札を隠して待つ
+      if (overlayOpen() || busy() || (talk?.active && step !== 'sit' && step !== 'talking')) { if (card) card.style.display = 'none'; return; }
       timer += dt;
-      // 開始画面を開きなおしているあいだは、札を隠して待つ
-      if (overlayOpen()) { if (card) card.style.display = 'none'; return; }
       if (card) card.style.display = '';
       switch (step) {
         case 'wait':
@@ -102,7 +103,7 @@ export function createGuide({ voice, catchGame, talk, overlayOpen, touch = false
           break;
         }
         case 'sit':
-          if (talk?.active) go('talking');
+          if (talk?.active) { go('talking'); showCard(null); }
           else if (timer > 180) {
             voice?.say('guideNext');
             go('next');

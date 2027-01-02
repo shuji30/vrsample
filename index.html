@@ -18,123 +18,160 @@
 </head>
 <body>
   <div id="overlay">
-    <header class="title">
+    <header>
       <h1>ふたりの休日<span class="subtitle">〜海の見える丘で〜</span></h1>
       <p id="version" class="version"></p>
       <button id="start" type="button" disabled>読み込み中…</button>
-      <button id="settings-open" type="button" disabled>⚙ 設定（音量・時間帯・酔い止めなど）</button>
       <p id="status" class="note"></p>
-      <p id="voice-status" class="note"></p>
     </header>
+    <section class="girl">
+      <div class="row"><h2>いっしょに過ごす女の子</h2><label class="check"><input id="girl-voice" type="checkbox" checked disabled> 声を出す</label></div>
+      <select id="girl-model" aria-label="女の子の見た目"></select>
+      <p id="girl-personality" class="note"></p>
+      <p id="girl-model-note" class="note">選ぶと、読み込み直して入れ替わります</p>
+      <p id="voice-status" class="note"></p>
+    </section>
+    <nav class="menu" aria-label="メニュー">
+      <button type="button" class="ui-btn" data-open="plays-screen">遊べること</button>
+      <button type="button" class="ui-btn" data-open="help-screen">操作のしかた</button>
+      <button id="settings-open" type="button" class="ui-btn" disabled>設定</button>
+      <button type="button" class="ui-btn" data-open="credits-screen">おまけ・クレジット</button>
+    </nav>
+  </div>
+  <button id="overlay-open" type="button" title="メニューを開く（I キー）">☰ メニュー</button>
 
-    <h2>女の子</h2>
-    <p><label class="check"><input id="girl-voice" type="checkbox" checked disabled> 声を出す</label></p>
-    <p><select id="girl-model" aria-label="女の子の見た目"></select></p>
-    <p id="girl-personality" class="note"></p>
-    <p id="girl-model-note" class="note">選ぶと、ページを読み込み直して入れ替わります（このブラウザに覚えます。VR に入る前に選んでください）</p>
+  <!-- 重ねる画面。開け閉めは src/screens.js。「ここへ行く」の行き先は map.js の PLACES のキー -->
+  <dialog id="plays-screen" class="wide fixed-head" aria-labelledby="plays-title">
+    <div class="head"><h2 id="plays-title">遊べること</h2><button type="button" class="close" aria-label="閉じる">×</button></div>
+    <div class="scroll">
+      <h3>家と庭</h3>
+      <div class="plays">
+        <article class="play"><h4>キャッチボール</h4><button type="button" class="ui-btn" data-go="garden" disabled aria-label="キャッチボールへ行く">ここへ行く</button><p>庭で女の子とボールを投げ合う</p>
+          <details><summary>くわしく</summary><p>家の食卓のボールを拾って庭へ出ると、女の子もついてきます。投げると、捕って投げ返してくれます。</p><p>PC は <kbd>F</kbd> で拾う・投げる。VR は、飛んでくる球へ手を出して受けます。</p></details></article>
+        <article class="play"><h4>ブーメラン</h4><button type="button" class="ui-btn" data-go="home" disabled aria-label="ブーメランへ行く">ここへ行く</button><p>食卓の上にある。庭で投げると輪を描いて戻る</p>
+          <details><summary>くわしく</summary><p>落ちたら、こむぎが拾って足もとへ持ってきます。</p><p>PC は <kbd>F</kbd> を長押しして離す。<kbd>Shift</kbd> を押しながら離すか <kbd>G</kbd> で右へ曲がります。</p><p>VR は握って振って離す。右手なら左へ、左手なら右へ曲がります。</p></details></article>
+        <article class="play"><h4>座って話す</h4><button type="button" class="ui-btn" data-go="home" disabled aria-label="座って話すへ行く">ここへ行く</button><p>ソファー・椅子・ベンチで、女の子とおしゃべり</p>
+          <details><summary>くわしく</summary><p>食卓の椅子・庭のベンチ・砂浜のパラソルの下でも話せます。</p><p>PC は <kbd>E</kbd> で座り、話題は <kbd>1</kbd>〜<kbd>4</kbd> かクリック。<kbd>A</kbd> <kbd>D</kbd> で見まわします。</p><p>VR は席へトリガー。話題は目の下の札を、レーザーで選びます。</p></details></article>
+        <article class="play"><h4>ビリヤード</h4><button type="button" class="ui-btn" data-go="billiard" disabled aria-label="ビリヤードへ行く">ここへ行く</button><p>本の部屋の奥。女の子とナインボール</p>
+          <details><summary>くわしく</summary><p>PC はドラッグで狙い、<kbd>スペース</kbd> を長押しして離すと突きます。矢印キーで突く所（上 押し球・下 引き球・左右 ひねり）。</p><p>VR は右手がキュー。左手を前に出すと支えになります。右トリガー長押しで強さをためて離す、左トリガーで取りやめ。キューの先で直接突いても大丈夫です。</p><p>ファウルのあとは、相手が手球を好きな所に置けます。PC は見ている所へ <kbd>スペース</kbd>、VR はキューの先の真下へトリガー。</p></details></article>
+        <article class="play"><h4>テニス</h4><button type="button" class="ui-btn" data-go="tennis" disabled aria-label="テニスへ行く">ここへ行く</button><p>庭の奥のコートで打ち合う</p>
+          <details><summary>くわしく</summary><p>ラケットとボールは、コートの入口にあります。</p><p>PC は <kbd>スペース</kbd> でトスして打つ、<kbd>G</kbd> でラケットを置く。</p><p>VR はトリガーでラケットを握って振ります。サーブは、反対の手のトリガーで上がる球を打ちます。</p></details></article>
+        <article class="play"><h4>カート</h4><button type="button" class="ui-btn" data-go="kart" disabled aria-label="カートへ行く">ここへ行く</button><p>庭の右。女の子と 5 周のレース</p>
+          <details><summary>くわしく</summary><p>VR は両手でハンドル、右トリガーがアクセル、左トリガーがブレーキです。</p></details></article>
+        <article class="play"><h4>こむぎ</h4><button type="button" class="ui-btn" data-go="garden" disabled aria-label="こむぎへ行く">ここへ行く</button><p>走りまわっているコーギー。なでられる</p>
+          <details><summary>くわしく</summary><p>PC・スマホは、こむぎを選ぶ。VR は手を近づけます。</p></details></article>
+      </div>
+      <h3>公園と遊園地</h3>
+      <div class="plays">
+        <article class="play"><h4>シーソー</h4><button type="button" class="ui-btn" data-go="seesaw" disabled aria-label="シーソーへ行く">ここへ行く</button><p>女の子が向かいに乗る</p>
+          <details><summary>くわしく</summary><p>PC は <kbd>W</kbd>、VR は右トリガーでけります。</p></details></article>
+        <article class="play"><h4>ブランコ</h4><button type="button" class="ui-btn" data-go="buranko" disabled aria-label="ブランコへ行く">ここへ行く</button><p>女の子と並んでこぐ</p>
+          <details><summary>くわしく</summary><p>PC は <kbd>W</kbd>、VR は右トリガーでこぎます。</p></details></article>
+        <article class="play"><h4>ポケバイ</h4><button type="button" class="ui-btn" data-go="bike" disabled aria-label="ポケバイへ行く">ここへ行く</button><p>小さなコースでタイムを計る</p>
+          <details><summary>くわしく</summary><p>操作はカートと同じです。女の子が横で応援します。</p></details></article>
+        <article class="play"><h4>釣り</h4><button type="button" class="ui-btn" data-go="fishing" disabled aria-label="釣りへ行く">ここへ行く</button><p>池の桟橋で、女の子と並んで釣る</p>
+          <details><summary>くわしく</summary><p>押して投げる → 浮きが沈んだら押して合わせる → 押したまま巻く。PC は <kbd>W</kbd>、VR は右トリガー。</p></details></article>
+        <article class="play"><h4>乗馬</h4><button type="button" class="ui-btn" data-go="horse" disabled aria-label="乗馬へ行く">ここへ行く</button><p>池の奥の厩から、二人乗りで</p>
+          <details><summary>くわしく</summary><p><kbd>W</kbd> <kbd>S</kbd> で速さ、<kbd>A</kbd> <kbd>D</kbd> で向き。馬場の外（庭・公園・丘の上）へも行けます。</p></details></article>
+        <article class="play"><h4>メリーゴーランド</h4><button type="button" class="ui-btn" data-go="carousel" disabled aria-label="メリーゴーランドへ行く">ここへ行く</button><p>女の子が、すぐ前の木馬に乗る</p>
+          <details><summary>くわしく</summary><p>木馬の前で <kbd>E</kbd> か、木馬へトリガー。</p></details></article>
+        <article class="play"><h4>観覧車</h4><button type="button" class="ui-btn" data-go="ferris" disabled aria-label="観覧車へ行く">ここへ行く</button><p>1 周 3 分。てっぺん 26m から海が見える</p>
+          <details><summary>くわしく</summary><p>女の子が向かいに座ります。</p></details></article>
+        <article class="play"><h4>パットゴルフ</h4><button type="button" class="ui-btn" data-go="golf" disabled aria-label="パットゴルフへ行く">ここへ行く</button><p>女の子と 6 ホール</p>
+          <details><summary>くわしく</summary><p>PC はドラッグで狙い、<kbd>スペース</kbd> を長押しして離すと打ちます。</p><p>VR は右手のパターを振ります。</p></details></article>
+      </div>
+      <h3>遠くへ</h3>
+      <div class="plays">
+        <article class="play"><h4>ジェットコースター</h4><button type="button" class="ui-btn" data-go="coaster" disabled aria-label="ジェットコースターへ行く">ここへ行く</button><p>女の子と並んで、頂上 27m</p>
+          <details><summary>くわしく</summary><p>ふだんはやさしい（宙返りなし）。宙返りありは、設定の「コースター」で選べます。</p></details></article>
+        <article class="play"><h4>セスナ</h4><button type="button" class="ui-btn" data-go="airfield" disabled aria-label="セスナへ行く">ここへ行く</button><p>飛行場から、女の子と空を飛ぶ</p>
+          <details><summary>くわしく</summary><p>PC は <kbd>W</kbd> 加速・上昇、<kbd>S</kbd> 降下、<kbd>A</kbd> <kbd>D</kbd> 旋回。VR はトリガーと操縦かん。</p></details></article>
+        <article class="play"><h4>カブリオレ</h4><button type="button" class="ui-btn" data-go="f40" disabled aria-label="カブリオレへ行く">ここへ行く</button><p>ガレージから高速道路へドライブ</p>
+          <details><summary>くわしく</summary><p>女の子が助手席に乗ります。運転は GTカーと同じ。帰りは、南向きなら左の車線のループ橋で戻れます。</p></details></article>
+        <article class="play"><h4>GTレース</h4><button type="button" class="ui-btn" data-go="gt3" disabled aria-label="GTレースへ行く">ここへ行く</button><p>サーキットで、女の子と 3 周のレース</p>
+          <details><summary>くわしく</summary><p>シフトは <kbd>X</kbd> <kbd>Z</kbd>、パッドの RB / LB、VR の右手 A / B、ハンコンのパドル。</p><p><b>AT / MT</b> は <kbd>Q</kbd>、パッドの十字キー上、VR の右スティック押し込み。</p><p><b>バック</b>は、止まって 1 速からシフトダウンしてアクセル。</p><p>車内の画面と PC の右上に、コースの地図（自分 青・女の子 ピンク）が出ます。VR の目線は <kbd>C</kbd> で合わせ直せます。</p><p>ルームミラーが重いときは、URL に <code>?mirror=off</code> を付けます。</p></details></article>
+      </div>
+      <h3>海辺</h3>
+      <div class="plays">
+        <article class="play"><h4>砂浜</h4><button type="button" class="ui-btn" data-go="beach" disabled aria-label="砂浜へ行く">ここへ行く</button><p>貝がらを拾う、波とカモメをながめる</p>
+          <details><summary>くわしく</summary><p>丘の北の縁の階段か「海辺へ」の看板からも行けます。貝がらは <kbd>F</kbd>・クリック・トリガーで拾います。</p></details></article>
+        <article class="play"><h4>ビーチバレー</h4><button type="button" class="ui-btn" data-go="volley" disabled aria-label="ビーチバレーへ行く">ここへ行く</button><p>女の子と 7 点先取</p>
+          <details><summary>くわしく</summary><p>PC は近くで <kbd>F</kbd>、VR は手ではたきます。</p></details></article>
+        <article class="play"><h4>パラソルの下</h4><button type="button" class="ui-btn" data-go="parasol" disabled aria-label="パラソルの下へ行く">ここへ行く</button><p>女の子と並んで、海をながめる</p>
+          <details><summary>くわしく</summary><p>話もできます。</p></details></article>
+        <article class="play"><h4>ダイビング</h4><button type="button" class="ui-btn" data-go="dive" disabled aria-label="ダイビングへ行く">ここへ行く</button><p>サンゴ礁に潜って、泡の輪をくぐる</p>
+          <details><summary>くわしく</summary><p>輪の真ん中ほど高い点、金の輪は 30 点。続けるとおまけが付きます。</p><p><b>夜</b>はヘッドライトが点き、光るサンゴ・夜光虫・クラゲが見られます。</p><p>浜へは、PC は <kbd>Esc</kbd>、VR は左グリップ 0.5 秒で戻ります。</p></details></article>
+        <article class="play"><h4>クルーザー</h4><button type="button" class="ui-btn" data-go="cruiser" disabled aria-label="クルーザーへ行く">ここへ行く</button><p>桟橋から、自分で操縦して島めぐり</p>
+          <details><summary>くわしく</summary><p>VR は右トリガーで前、左トリガーで後ろ、舵輪は両手で。</p><p>沖ではイルカが並んで泳ぎ、トビウオが跳びます。沖で降りると桟橋へ戻ります。</p></details></article>
+        <article class="play"><h4>ジェットスキー</h4><button type="button" class="ui-btn" data-go="jetski" disabled aria-label="ジェットスキーへ行く">ここへ行く</button><p>女の子を後ろに乗せて走る</p>
+          <details><summary>くわしく</summary><p>VR はトリガーとハンドルバー。</p></details></article>
+      </div>
+    </div>
+  </dialog>
 
-    <h2>ハンコン</h2>
-    <p><button id="wheel-settings" type="button">ハンコンの設定を開く</button></p>
-    <p class="downloads"><a href="https://shuji30.github.io/vrgame2/downloads/ffb-bridge.zip" download>⬇ デバイスブリッジ（ハンコンの FFB 用。Windows・ZIP）</a></p>
-    <p class="note">ZIP を展開して start.bat を起動すると、ハンコンに力が出ます。遊ぶあいだは黒い画面を開いたままにしてください。</p>
-    <p class="note">ボタンの割り当て（乗る / 降りる・視点・シフト・ハンドブレーキなど）、軸、回転角、FFB の強さと向きを決めます。<b>H</b> キーでも開けます。VR に入る前に PC の画面で設定してください（VR でもそのまま使えます）</p>
-
-    <details>
-      <summary>操作のしかた</summary>
-      <p>ヘッドセットのブラウザで開いて「ENTER VR」を押すと VR に入れます。PC・スマホでもそのまま遊べます。</p>
-      <p class="note">PC：W A S D（矢印キーでも）で歩く・運転、スペースで「いまできること」（画面の下に出ます）、ドラッグで見回す。<b>Esc でやめる</b>（乗り物を降りる・席を立つ・ビリヤードなどをやめる）、GTカーは ＞ ＜ でシフト</p>
-      <p class="note">スマホ・タブレット：左下のスティックで歩く（いっぱいに倒すと走る）、画面をドラッグで見回す・2 本指でズーム、物や乗り物はタップ。右下には、そのときできることのボタンが出ます（拾う・投げる・乗る・座る・打つ など）。乗り物では右下にアクセル・ブレーキ、左下の ◀ ▶ でハンドル（ジャイロでも曲がれます）。降りる・立つ・ビリヤードなどをやめるのは、左上の赤い「やめる」</p>
-      <table>
-        <tr><th></th><th>VR</th><th>PC</th></tr>
-        <tr><td>歩く</td><td>左スティック</td><td><b>W A S D</b> / 矢印（Shift で速く）</td></tr>
-        <tr><td>向きを変える</td><td>右スティック</td><td>ドラッグ・ホイールでズーム</td></tr>
-        <tr><td>ハンコンで歩く（乗っていないとき）</td><td colspan="2">ハンドルで左右に向きを変える、アクセルで前へ、ブレーキで後ろへ（VR・PC とも）</td></tr>
-        <tr><td>つかむ・投げる</td><td>トリガー</td><td><b>F</b>（拾う / 投げる）</td></tr>
-        <tr><td>乗る・降りる</td><td>乗り物にトリガー / 左グリップ 0.5 秒</td><td>近くで <b>E</b>（どの乗り物も同じ）。降りるのは <b>Esc</b>（E でも）</td></tr>
-        <tr><td>乗り物の視点</td><td>—</td><td><b>C</b></td></tr>
-        <tr><td>マップ（選んだ所へ移る）</td><td>左手の <b>Y</b> のメニューの「あそびへ行く」か「マップ」</td><td>左上の「🗺 マップ」・<b>N</b>（スマホは「🗺 マップ」）</td></tr>
-        <tr><td>メニュー（音量・時間帯・やめる）</td><td>左手の <b>Y</b></td><td>左上の「☰ メニュー」・<b>I</b> → 「⚙ 設定」</td></tr>
-        <tr><td>視点を戻す（地面にもぐったとき）</td><td>C（キーボード）</td><td><b>C</b>（乗っていないとき）</td></tr>
+  <dialog id="help-screen" class="fixed-head" aria-labelledby="help-title">
+    <div class="head"><h2 id="help-title">操作のしかた</h2><button type="button" class="close" aria-label="閉じる">×</button></div>
+    <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="pc">PC</button><button type="button" role="tab" data-tab="touch">スマホ</button><button type="button" role="tab" data-tab="vr">VR</button></div>
+    <div class="scroll">
+      <section data-panel="pc"><table>
+        <tr><th>歩く</th><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> か矢印（<kbd>Shift</kbd> で速く）</td></tr>
+        <tr><th>見回す・ズーム</th><td>ドラッグ・ホイール</td></tr>
+        <tr><th>いまできること</th><td><kbd>スペース</kbd>（画面の下に出ます）</td></tr>
+        <tr><th>拾う・投げる</th><td><kbd>F</kbd></td></tr>
+        <tr><th>乗る・座る</th><td>近くで <kbd>E</kbd></td></tr>
+        <tr><th>降りる・立つ・やめる</th><td><kbd>Esc</kbd></td></tr>
+        <tr><th>乗り物の視点</th><td><kbd>C</kbd></td></tr>
+        <tr><th>視点を戻す（地面にもぐったとき）</th><td>乗っていないときに <kbd>C</kbd></td></tr>
+        <tr><th>マップ・メニュー</th><td><kbd>N</kbd>・<kbd>I</kbd></td></tr>
+        <tr><th>時間帯（昼・夕方・夜）</th><td><kbd>T</kbd>。夜は花火が上がります</td></tr>
+        <tr><th>BGM の入・切、女の子の声</th><td><kbd>M</kbd>・<kbd>V</kbd></td></tr>
+        <tr><th>ハンコンの設定</th><td><kbd>H</kbd></td></tr>
       </table>
-    </details>
+        <h3>ゲームパッド</h3>
+        <p>左スティック 歩く、右スティック 見回す、A 拾う / 投げる、B ラケットを置く、X 乗り降り、Y 視点、RB 振る、RT / LT アクセル / ブレーキ。VR でも使えます（VR のコントローラーの電源を切ってください）。</p>
+        <h3>ハンコンで歩く（乗っていないとき）</h3>
+        <p>ハンドルで左右に向きを変え、アクセルで前へ、ブレーキで後ろへ。VR も同じです。</p>
+      </section>
+      <section data-panel="touch"><table>
+        <tr><th>歩く</th><td>左下のスティック（いっぱいに倒すと走る）</td></tr>
+        <tr><th>見回す・ズーム</th><td>画面をドラッグ・2 本指でつまむ</td></tr>
+        <tr><th>拾う・乗る・座る など</th><td>右下に、そのときできることのボタンが出ます。物や乗り物をタップしても大丈夫です</td></tr>
+        <tr><th>運転</th><td>右下でアクセル・ブレーキ、左下の ◀ ▶ でハンドル。「ジャイロ」を入れると、傾けて曲がれます</td></tr>
+        <tr><th>降りる・立つ・やめる</th><td>左上の赤い「やめる」</td></tr>
+        <tr><th>別の遊びへ</th><td>左上の「マップ」</td></tr>
+      </table>
+        <p class="note">乗り物は、スマホを横向きにすると運転しやすくなります。</p>
+      </section>
+      <section data-panel="vr">
+        <p>ヘッドセットのブラウザで開いて、画面の下の「ENTER VR」を押します。</p>
+        <table>
+        <tr><th>歩く</th><td>左スティック</td></tr>
+        <tr><th>向きを変える</th><td>右スティック</td></tr>
+        <tr><th>つかむ・投げる・選ぶ</th><td>トリガー</td></tr>
+        <tr><th>乗る・座る</th><td>乗り物や席にトリガー</td></tr>
+        <tr><th>降りる・立つ</th><td>左グリップを 0.5 秒</td></tr>
+        <tr><th>メニュー（遊びへ行く・音・設定・VR をやめる）</th><td>左手の Y</td></tr>
+        <tr><th>乗り物で目線を合わせ直す</th><td>左スティック押し込み、または <kbd>C</kbd></td></tr>
+        <tr><th>ハンコンをつなぎ直す</th><td><kbd>H</kbd></td></tr>
+      </table>
+      </section>
+    </div>
+  </dialog>
 
-    <details>
-      <summary>遊べること</summary>
-      <p>VR の中では、左手の <b>Y</b> のメニューの「あそびへ行く」から、どの遊びへも飛べます（乗り物に乗ったままでも）。家のソファーの上の壁には<b>あそびの地図</b>もかかっています。</p>
-      <h2>家と庭</h2>
-      <ul>
-        <li><b>キャッチボール</b>：掃き出し窓から庭へ出ると女の子もついてきます。投げると捕って投げ返してくれます（VR は飛んでくる球へ手を出して受ける）</li>
-        <li><b>ブーメラン</b>（食卓の上）：庭で投げると大きく輪を描いて戻ってくる。落ちたらこむぎが拾って足もとへ持ってくる。VR は握って振って離す（右手なら左へ、左手なら右へ曲がる）、PC は <b>F</b> で拾って <b>F 長押し</b>で強さをためて離す（<b>Shift</b> を押しながら離すか <b>G</b> で右へ）</li>
-        <li><b>座って話す</b>：ソファー・食卓の椅子・庭のベンチ・砂浜のパラソルの下で <b>E</b>（VR は席へトリガー）。女の子が隣 / 向かいに座り、話題を選んで話せます（PC は <b>1〜4</b> キー・クリック、VR は目の下の札をレーザーで、パッドは十字キー）。A / D で見まわす、Esc（E でも）で立つ</li>
-        <li><b>ビリヤード</b>（本の部屋の東の出入り口の先）：女の子とナインボール。PC はドラッグで狙ってスペース長押しで強さ、矢印キーで突く所（上 = 押し球、下 = 引き球、左右 = ひねり）、VR は右手がキュー、左手を前に出すと支え（狙いの線が出ます）。<b>右トリガー長押し</b>で強さをためて離すと突く、左トリガーで取りやめ（キューの先で直接突いてもよい）。ファウルのあとは相手のフリーボール（手球を好きな所に置ける。PC は見ている所へ、スペースで置く・VR はキューの先の真下へ、トリガーで置く）</li>
-        <li><b>テニス</b>：庭の奥のコートの入口にラケットとボールが置いてあります。VR はトリガーを押しているあいだラケットを握って腕を振る。サーブは反対の手の<b>トリガー</b>で球がゆっくり上がるので、そこを打つ。PC は <b>スペース</b>でトスして打つ・<b>G</b> でラケットを置く</li>
-        <li><b>カート</b>（庭の右）：女の子と 5 周のレース。VR は両手でハンドル・右トリガー アクセル・左トリガー ブレーキ、PC は W / S / A D・スペースでハンドブレーキ</li>
-        <li>コーギーの<b>こむぎ</b>が走りまわっています（クリック / VR は手を近づけてなでる）</li>
-      </ul>
-
-      <h2>公園と遊園地（家の西と北西）</h2>
-      <ul>
-        <li><b>シーソー</b>・<b>ブランコ</b>：女の子が向かい / 隣に乗ります。W / 右トリガーでける・こぐ</li>
-        <li><b>ポケバイ</b>（公園の左）：小さなコース。操作はカートと同じ</li>
-        <li><b>池</b>：桟橋のベンチで釣り（押して投げる → 浮きが沈んだら押して合わせる → 押したまま巻く）</li>
-        <li><b>厩</b>（池の奥）：乗馬。女の子が前に横乗りして二人乗り。W / S で速さ、A D で向き。入口から外（庭・公園・丘の上）へも行けます</li>
-        <li><b>メリーゴーランド</b>（家の左）：木馬に乗ると、女の子がすぐ前の木馬に横乗りして一緒に回ります</li>
-        <li><b>観覧車</b>（家の西）：女の子が向かいに座り、1 周 3 分。てっぺん 26m から海が見えます</li>
-        <li><b>パットゴルフ</b>（観覧車の南）：女の子と 6 ホール。VR は右手のパターを振る、PC はドラッグで狙ってスペース長押しで強さ</li>
-      </ul>
-
-      <h2>家の南と東（遠くへ）</h2>
-      <ul>
-        <li><b>ジェットコースター</b>（家の南）：駅で E / 車両へトリガー。女の子と並んで、頂上 27m。ふだんはやさしい（宙返りなし）。宙返りありは VR のメニュー（左手の Y）の「コースター」か <code>?coaster=full</code></li>
-        <li><b>飛行場とセスナ</b>（家の南の看板から）：女の子と空を飛ぶ。W 上昇 / S 降下 / A・D 旋回（VR はトリガーと操縦かん）</li>
-        <li><b>ガレージのカブリオレ</b>（家の東の芝生の東の端）：E / トリガーで乗り、女の子を助手席に。ガレージから高速道路へ自走（運転は GTカーと同じ）。帰りは南向きなら左の車線のループ橋で戻れる</li>
-      </ul>
-
-      <h2>海辺</h2>
-      <ul>
-        <li>丘の北の縁（厩の東）の階段の門まで歩くか「海辺へ」の看板で、崖の下の砂浜へ（戻りは階段の下まで歩くか「丘の上へ」の看板）</li>
-        <li><b>ビーチバレー</b>：女の子とネットをはさんで打ち合い、7 点先取。VR は手ではたく、PC は近くで <b>F</b></li>
-        <li><b>パラソルの下</b>のビーチチェアに座ると、女の子と並んでぼーっと海を眺められます（話もできます）</li>
-        <li><b>ダイビング</b>（砂浜の西の受付）：E / トリガーで沖のサンゴ礁の水の中へ。女の子もいっしょに潜ります。<b>泡の輪</b>をくぐると点が入ります（真ん中だと高い点、金の輪は 30 点、続けるとおまけ）。もう一度 E（VR は左グリップ 0.5 秒）で浜へ。<b>夜</b>に潜ると、ヘッドライトが点き、光るサンゴ・夜光虫・クラゲが見られます</li>
-        <li><b>クルーザー</b>（砂浜の東の桟橋）：桟橋の先で E / 船へトリガー。女の子を乗せて自分で操縦（W/S/A/D・VR は右トリガー前進／左トリガー後ろ／舵輪を両手で）。沖で降りると桟橋へ戻る。島巡りの沖ではイルカの群れが船の横に並んで泳ぎ、跳ぶ。トビウオも船の前から飛び出して滑空する</li>
-        <li><b>ジェットスキー</b>（桟橋の西の横）：E / トリガーで乗って自分で運転（W/S/A/D、VR はトリガーとハンドルバー）。女の子は後ろに乗る</li>
-        <li><b>カモメ</b>が砂浜・桟橋・崖の縁の上を輪を描いて飛び、船に乗るとついてくる</li>
-        <li><b>貝がら</b>拾い（トリガー / クリック / F）、寄せては返す波</li>
-      </ul>
-
-      <h2>GTレースとサーキット</h2>
-      <ul>
-        <li>家の右に飾ってある <b>GTカー</b> に乗ると、丘の東のふもとのサーキットへ移って女の子と 3 周のレース</li>
-        <li>シフト：<b>X</b> / <b>Z</b>・パッドの RB / LB・VR の右手 A / B（ハンコンのパドルも割り当てられます）</li>
-        <li><b>R（バック）</b>：止まって 1 速からシフトダウン。R ではアクセルで後ろへ</li>
-        <li>VR では <b>C</b>（ハンコンに割り当てたボタン）で目線を運転席に合わせ直せます</li>
-        <li><b>AT / MT の切り替え</b>：<b>Q</b>・パッドの十字キー上・VR の右スティック押し込み（AT のままシフトすると MT に）</li>
-        <li>車内の画面と PC の右上に<b>コースの地図</b>（自分 青・女の子 ピンク）が出ます</li>
-        <li>フロントガラスの上に<b>ルームミラー</b>。後ろの車が映ります（重いときは <code>?mirror=off</code>）</li>
-        <li>ハンコン・ペダル：<b>H</b> キーで設定・キャリブレーション・ボタンの割り当て・FFB。VR の最中の <b>H</b> と、車に乗ったときは、ハンコンをつなぎ直す。PC で vrgame2 のデバイスブリッジ（ffb-bridge）を動かしていれば、どの FFB ハンコンにも力を出し、Gamepad API に見えない機器も読めます（H の画面を開くとつながります）</li>
-      </ul>
-
-      <h2>そのほか</h2>
-      <ul>
-        <li>時間帯：部屋のスイッチか <b>T</b> キーで昼 / 夕 / 夜。夜は海の上に<b>花火</b>が上がります</li>
-        <li>女の子の声：<b>V</b> キーで声を替える（<code>?voice=off</code> で消音）。<b>BGM</b>：<b>M</b> キー（<code>?bgm=off</code>）</li>
-        <li>ゲームパッド（PC と VR）：左スティック 歩く、右スティック 見回す、A 拾う / 投げる、B ラケットを置く、X 乗り降り、Y 視点、RB 振る、RT / LT アクセル / ブレーキ（VR では、VR のコントローラーの電源を切ると、左スティックで歩く・右スティックで向きを変える・X 乗り降り・Y 目線の合わせ直し）</li>
-      </ul>
-    </details>
-
-    <details id="extras">
-      <summary>おまけ（アセットコルサの mod）</summary>
-      <p>このゲームのサーキットと GTカーを、PC 版「アセットコルサ」で走れるようにした mod です。</p>
+  <dialog id="credits-screen" class="fixed-head" aria-labelledby="credits-title">
+    <div class="head"><h2 id="credits-title">おまけ・クレジット</h2><button type="button" class="close" aria-label="閉じる">×</button></div>
+    <div class="scroll">
+      <div class="pc-only">
+        <h3>おまけ（アセットコルサの mod）</h3>
+        <p>このゲームのサーキットと GTカーを、PC 版「アセットコルサ」で走れるようにした mod です。</p>
       <p class="downloads">
-        <a href="./ac/mod/futari-gt-circuit.zip" download>⬇ GTサーキット（コース・14MB）</a>
-        <a href="./ac/mod/futari-gt-car.zip" download>⬇ GTカー（車とドレスコーデの女の子・7MB）</a>
+        <a class="ui-btn" href="./ac/mod/futari-gt-circuit.zip" download>⬇ GTサーキット（コース・14MB）</a>
+        <a class="ui-btn" href="./ac/mod/futari-gt-car.zip" download>⬇ GTカー（車とドレスコーデの女の子・7MB）</a>
       </p>
       <p class="note">入れ方：アセットコルサを閉じて zip を開き、中の <code>content</code> フォルダーを、アセットコルサのフォルダー（<code>assettocorsa</code>）へ重ねてコピーします。遊ぶには、アセットコルサ本体が必要です</p>
       <p class="note">GTカーにエンジン音は入っていません（Content Manager の音の差し替えで、持っている車の音を割り当てられます）</p>
-    </details>
-
-    <details id="credits">
-      <summary>クレジットとライセンス</summary>
+      </div>
+      <h3>クレジットとライセンス</h3>
       <p id="credit"></p>
       <ul>
         <li><b>three.js</b>：Copyright 2010-2026 Three.js Authors（MIT License）</li>
@@ -143,9 +180,9 @@
         <li><b>女の子の声</b>：VOICEVOX:四国めたん、VOICEVOX:雨晴はう、VOICEVOX:九州そら、VOICEVOX:冥鳴ひまり、VOICEVOX:小夜/SAYO、VOICEVOX:波音リツ</li>
       </ul>
       <p id="tech" class="note"></p>
-    </details>
-  </div>
-  <button id="overlay-open" type="button" title="メニューを開く（I キー）">☰ メニュー</button>
+    </div>
+  </dialog>
+
   <!-- ?perf / ?debug のときだけ出る実測表示 -->
   <div id="perf" hidden></div>
   <script type="module" src="./src/main.js"></script>

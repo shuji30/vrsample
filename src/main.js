@@ -11,11 +11,11 @@ import { createDesktopControls } from './desktop.js';
 import { createKartDrive } from './kartdrive.js';
 import { createDebugPanel } from './debug.js';
 import { createMusic } from './music.js';
-import { givenGirlName, givenGirlNameYomi, setGirlName, girlNameSpoken } from './girlname.js';
 import { GIRL_MODELS, girlModelId, girlModelUrl, setGirlModel } from './girlchoice.js';
 import { girlPersonality } from './girlpersonality.js';
 import { createTouchControls, isTouchDevice } from './touch.js';
 import * as mixer from './mixer.js';
+import { createXrMirror } from './xrmirror.js';
 import { VERSION, RELEASED } from './version.js';
 
 const statusEl = document.getElementById('status');
@@ -292,7 +292,6 @@ async function start() {
     characterUrl: params.get('girl') === 'original' ? 'original' : (params.get('vrm') ?? girlModelUrl(VERSION)),
     wander: params.get('walk') !== 'off',
     sit: params.get('sit') !== 'off',
-    voice: params.get('voice') !== 'off',
   });
   const buildMs = Math.round(performance.now() - started);
 
@@ -374,6 +373,7 @@ const talkEye = new THREE.Vector3();
     }
     // 女の子の声を替える（入っている日本語の声を順に。選んだ声は覚えておく）
     if (event.key === 'v' || event.key === 'V') {
+      if (vrMenu && !vrMenu.voiceOn) vrMenu.setVoiceOn(true);   // 声を選ぶなら、聞こえるように
       const name = world.voice?.cycleVoice();
       if (name) console.info(`声: ${name}`);
     }
@@ -457,6 +457,9 @@ const talkEye = new THREE.Vector3();
     diagEl.textContent = lines.join('\n');
   }
 
+  // VR の最中、左目の映像を PC の画面にも映す（?pcview=off で映さない）
+  const xrMirror = params.get('pcview') === 'off' ? null : createXrMirror(renderer);
+
   const timer = new THREE.Timer();
   timer.connect(document); // タブが非表示の間は時間を進めない
   let loopErrors = 0;
@@ -498,6 +501,8 @@ const talkEye = new THREE.Vector3();
   await prepareView((k) => report(`景色を用意しています… ${Math.round(k * 100)}%`));
   /** 乗っているあいだ BGM を下げる物：レース（カート・ポケバイ・GT3）・海（クルーザー・ジェットスキー・ダイビング）・ドライブ（カブリオレ） */
   const quietBgm = new Set([world.karts.player, world.bike, world.gt3, world.cruiser, world.jetski, world.diver, world.f40]);
+  /** 女の子の声が聞こえているか（声を切っているあいだは、ほかの音を下げない） */
+  const voiceHeard = () => Boolean(world.voice?.speaking) && vrMenu?.voiceOn !== false;
   renderer.setAnimationLoop((timestamp) => {
     try {
       timer.update(timestamp);
@@ -524,8 +529,8 @@ const talkEye = new THREE.Vector3();
       vrMenu?.update(dt);
       mapScreen?.update(dt);
       // 女の子がしゃべっているあいだと、レース・海・ドライブのあいだは BGM を下げ、メリーゴーランドの曲が鳴っているあいだは止める
-      music.update(dt, { ducked: Boolean(world.voice?.speaking), paused: Boolean(world.carousel?.musicPlaying), behind: kartDrive.driving && quietBgm.has(kartDrive.vehicle), theme: world.theme });
-      mixer.duckRide(Boolean(world.voice?.speaking));   // せりふが聞き取れるように、エンジンと風も少し下げる
+      music.update(dt, { ducked: voiceHeard(), paused: Boolean(world.carousel?.musicPlaying), behind: kartDrive.driving && quietBgm.has(kartDrive.vehicle), theme: world.theme });
+      mixer.duckRide(voiceHeard());   // せりふが聞き取れるように、エンジンと風も少し下げる
       debugPanel.update(elapsed);
       updatePerf(elapsed);
       updateDiag(elapsed);
@@ -542,6 +547,7 @@ const talkEye = new THREE.Vector3();
         else car.hideMirror();
       }
       renderer.render(scene, camera);
+      xrMirror?.update();
       loopErrorsInARow = 0;
     } catch (error) {
       // 1 フレームで例外が起きても、ループは止めない。以前は setAnimationLoop(null) で止めていたので、
@@ -817,7 +823,6 @@ const talkEye = new THREE.Vector3();
 
   // 女の子の声の状態を開始画面に出す。日本語の声が無い端末では、入れ方を案内する
   const voiceStatusEl = document.getElementById('voice-status');
-  // 女の子の名前（説明画面）。付けると女の子が喜ぶ。入力中のキーは、歩く・拾う・乗るなどへ渡さない
   {
     // 女の子の見た目：選び直したら覚えて、ページを読み込み直す（モデルは起動のときに 1 回だけ読むので）
     const modelEl = document.getElementById('girl-model');
@@ -840,40 +845,17 @@ const talkEye = new THREE.Vector3();
         }
       });
     }
-    const form = document.getElementById('girl-name');
-    const nameEl = document.getElementById('girl-name-input');
-    const yomiEl = document.getElementById('girl-name-yomi');
-    const noteEl = document.getElementById('girl-name-note');
-    const showNote = () => {
-      const n = givenGirlName();
-      if (noteEl && n) noteEl.textContent = `いまの名前：${n}${givenGirlNameYomi() ? `（${givenGirlNameYomi()}）` : ''}。空にして「決める」で「女の子」に戻せます`;
-    };
-    if (nameEl) nameEl.value = givenGirlName();
-    if (yomiEl) yomiEl.value = givenGirlNameYomi();
-    showNote();
-    for (const el of [nameEl, yomiEl]) {
-      for (const type of ['keydown', 'keyup']) el?.addEventListener(type, (e) => { if (e.key !== 'Enter') e.stopPropagation(); });
-    }
-    form?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const before = givenGirlName();
-      const n = setGirlName(nameEl?.value ?? '', yomiEl?.value ?? '');
-      if (nameEl) nameEl.value = n;
-      if (yomiEl) yomiEl.value = givenGirlNameYomi();
-      if (!n && noteEl) noteEl.textContent = '名前を消しました（「女の子」と呼びます）';
-      showNote();
-      if (n && n !== before) world.voice?.say('girlNamed', { n, spoken: girlNameSpoken() });
-      document.activeElement?.blur?.();
-    });
   }
 
-  world.voice?.onStatus((st) => {
+  const voiceCheck = document.getElementById('girl-voice');
+  const showVoice = (st) => {
+    if (voiceCheck) { voiceCheck.disabled = false; voiceCheck.checked = vrMenu.voiceOn; }
     if (!voiceStatusEl) return;
     const short = (name) => name.replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s*-\s*Japanese.*$/i, '');
-    if (!st.enabled) {
-      voiceStatusEl.textContent = params.get('voice') === 'off'
-        ? '女の子の声：オフ（?voice=off）'
-        : '女の子の声：このブラウザは音声合成に対応していません（台詞は吹き出しで出ます）';
+    if (!vrMenu.voiceOn) {
+      voiceStatusEl.textContent = '女の子の声：切（台詞は吹き出しで出ます）';
+    } else if (!st.enabled) {
+      voiceStatusEl.textContent = '女の子の声：このブラウザは音声合成に対応していません（台詞は吹き出しで出ます）';
     } else if (st.engine === 'voicevox') {
       // VOICEVOX の利用規約で、声を使うときは「VOICEVOX:キャラクター名」の表記が要る
       voiceStatusEl.textContent = `女の子の声：${st.credit}　V キーで替えられます`;
@@ -886,8 +868,11 @@ const talkEye = new THREE.Vector3();
         + 'Windows なら［設定］→［時刻と言語］→［言語と地域］→［日本語］の［言語のオプション］で'
         + '「音声合成」を追加するか、Microsoft Edge / Google Chrome で開いてください。';
     }
-    voiceStatusEl.style.color = st.enabled && !st.japanese && !st.searching ? '#a04e00' : '';
-  });
+    voiceStatusEl.style.color = vrMenu.voiceOn && st.enabled && !st.japanese && !st.searching ? '#a04e00' : '';
+  };
+  world.voice?.onStatus(showVoice);
+  vrMenu.onVoiceChange = () => { if (world.voice) showVoice(world.voice.status); };
+  voiceCheck?.addEventListener('change', () => { vrMenu.setVoiceOn(voiceCheck.checked); voiceCheck.blur(); });
 
   // 実測表示（?perf / ?debug）
   const showPerf = params.has('perf') || params.has('debug');

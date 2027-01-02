@@ -10,6 +10,7 @@ import { drawMap, pickMap } from './map.js';
  * 左手の Y ボタンで、目の前に板を出す。右手のレーザーで項目を指してトリガーで選ぶ（会話の札と同じ）。
  *
  *   BGM・声・効果音・環境音の音量 … 板の左の「－」・右の「＋」。このブラウザに覚える（PC でも効く）
+ *   女の子の声       … 声だけを止める・戻す（声の音量はそのまま。吹き出しと口の動きは残る）
  *   すべての音を消す   … 4 つの音量はそのままで、全部を消す・戻す
  *   時間帯           … 昼 → 夕方 → 夜
  *   マップ           … 丘の地図（map.js）。場所の札か地面を指してトリガーで、そこへ移る
@@ -20,8 +21,9 @@ import { drawMap, pickMap } from './map.js';
 
 const LEVELS_KEY = 'vrsample.levels';
 const SILENT_KEY = 'vrsample.silent';
+const VOICE_OFF_KEY = 'vrsample.voiceOff';
 const W = 512;
-const H = 756;
+const H = 802;
 const ROW0 = 70;
 const ROW_H = 46;
 
@@ -56,8 +58,21 @@ export function loadLevels() {
 export function createVrMenu({ renderer, camera, interactables, theme, cycleTheme, setSeated = null, map = null }) {
   const levels = loadLevels();
   const apply = () => {
-    for (const [name, level] of Object.entries(levels)) mixer.setBusLevel(name, level);
+    for (const [name, level] of Object.entries(levels)) mixer.setBusLevel(name, name === 'voice' && !voiceOn ? 0 : level);
   };
+  // 女の子の声を出すか。?voice=off は、覚えた設定より先に使う（覚え直しはしない）
+  let voiceOn = true;
+  try { voiceOn = localStorage.getItem(VOICE_OFF_KEY) !== '1'; } catch { /* 覚えていない */ }
+  if (new URLSearchParams(window.location.search).get('voice') === 'off') voiceOn = false;
+  let onVoiceChange = null;
+  /** 女の子の声を出す・止める。このブラウザに覚える */
+  function setVoiceOn(on) {
+    voiceOn = on;
+    apply();
+    if (!on) { try { window.speechSynthesis?.cancel(); } catch { /* 止まっている */ } }
+    try { localStorage.setItem(VOICE_OFF_KEY, on ? '0' : '1'); } catch { /* 覚えられなくてもよい */ }
+    onVoiceChange?.(on);
+  }
   apply();
   const save = () => { try { localStorage.setItem(LEVELS_KEY, JSON.stringify(levels)); } catch { /* 覚えられなくてもよい */ } };
 
@@ -105,6 +120,7 @@ export function createVrMenu({ renderer, camera, interactables, theme, cycleThem
     { label: '声の音量', value: `${Math.round(levels.voice * 100)}%`, step: 'voice' },
     { label: '効果音の音量', value: `${Math.round(levels.sfx * 100)}%`, step: 'sfx' },
     { label: '環境音の音量', value: `${Math.round(levels.ambience * 100)}%`, step: 'ambience' },
+    { label: '女の子の声', value: voiceOn ? '入' : '切', act: () => setVoiceOn(!voiceOn) },
     { label: 'すべての音を消す', value: mixer.isSilent() ? '入' : '切', act: () => setSilent(!mixer.isSilent()) },
     { label: '時間帯', value: THEME_NAME[theme()] ?? theme(), act: () => cycleTheme() },
     { label: '旋回', value: comfort.turn === 'smooth' ? 'なめらか' : '30° ずつ', act: () => { comfort.turn = comfort.turn === 'smooth' ? 'snap' : 'smooth'; saveComfort(); } },
@@ -268,6 +284,10 @@ export function createVrMenu({ renderer, camera, interactables, theme, cycleThem
     setLevel,
     get silent() { return mixer.isSilent(); },
     setSilent,
+    get voiceOn() { return voiceOn; },
+    setVoiceOn,
+    /** 声の入・切が変わったら呼ぶ（開始画面のチェックを合わせる） */
+    set onVoiceChange(fn) { onVoiceChange = fn; },
     /** 毎フレーム：左手の Y ボタンで開け閉め。VR を出たら閉じる。地図のページは自分と女の子の印を描き直す */
     update(dt = 0) {
       if (panel.visible && page === 'map') {

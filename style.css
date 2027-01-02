@@ -189,23 +189,8 @@ canvas { display: block; }
 }
 #overlay .downloads a:hover { background: rgba(142, 240, 255, 0.28); }
 
-#girl-name {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 4px 0;
-}
-
-#girl-name input {
-  flex: 1 1 120px;
-  min-width: 0;
-  padding: 4px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.08);
-  color: inherit;
-  font: inherit;
-}
+#overlay .check { cursor: pointer; }
+#overlay .check input { width: 16px; height: 16px; margin: 0 4px 0 0; vertical-align: -2px; accent-color: #2f8fe0; }
 
 #girl-model {
   padding: 4px 8px;
@@ -216,7 +201,6 @@ canvas { display: block; }
   font: inherit;
 }
 
-#girl-name button,
 #wheel-settings {
   padding: 4px 12px;
   border-radius: 6px;

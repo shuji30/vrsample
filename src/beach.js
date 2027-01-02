@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { roundedBox, postCap } from './shapes.js';
 import { BEACH, SEA_LEVEL, hillHeight } from './hill.js';
-import { girlName, onGirlNameChange } from './girlname.js';
+import { girlName } from './girlname.js';
 import { audioContext, bus } from './mixer.js';
 
 /**
@@ -421,7 +421,6 @@ export function createBeach(tex) {
   }
   const WIN = 7;
   drawScore();
-  onGirlNameChange(() => drawScore());
   let onPoint = null;
   /** 落ちた所で点を決める：相手のコートの中に入れたら、打った人の点。外・自分の側・ネットにかかったら相手の点 */
   function judge(x, z, by) {

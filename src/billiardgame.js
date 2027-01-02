@@ -3,7 +3,7 @@ import { ROOM, ANNEX, EAST_DOOR } from './room.js';
 import { gardenPath } from './catchball.js';
 import { BALL_R, TABLE, POCKETS, HEAD_SPOT, tableToWorld, detourAnnex, HOUSE_EAST } from './billiards.js';
 import { BALL } from './balldynamics.js';
-import { girlName, escapeHtml, onGirlNameChange } from './girlname.js';
+import { girlName, escapeHtml } from './girlname.js';
 
 /**
  * ビリヤード（ナインボール・かんたんルール）を女の子と交互に。
@@ -236,7 +236,6 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     message = '';
     drawBoard();
   }
-  onGirlNameChange(() => drawBoard());
   function finish() {
     body.reachHands(null);
     body.reach(null);

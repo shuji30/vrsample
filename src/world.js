@@ -683,12 +683,12 @@ export function createWorld(renderer, scene, {
       }
     };
   }
-  // 水の中の見え方：霧を青緑に濃く（18m 先は見えない。夜は 14m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
+  // 水の中の見え方：霧を暗い青に濃く（18m 先は見えない。夜は 14m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
   // 時間帯ごとの、水の色・水面の色・差しこむ光の強さ（夜は、月明かりだけの暗い青）
   const WATER_LOOK = {
-    day: { water: 0x1d6f8c, surface: 0xffffff, light: 1, far: 18 },
-    sunset: { water: 0x2b5a72, surface: 0xf0b9a0, light: 0.6, far: 17 },
-    night: { water: 0x0a2b47, surface: 0x2c4f78, light: 0.2, far: 14 },
+    day: { water: 0x0b3f5a, surface: 0xffffff, light: 1, far: 18 },
+    sunset: { water: 0x173a52, surface: 0xf0b9a0, light: 0.6, far: 17 },
+    night: { water: 0x09283f, surface: 0x2c4f78, light: 0.2, far: 14 },
   };
   let savedBackground = null;
   diver.onUnderwater = (on) => {
@@ -1598,7 +1598,7 @@ export function createWorld(renderer, scene, {
     if (diver.active && camera) {
       camera.getWorldPosition(diveEye);
       diver.tick(dt, diveEye);
-      reefFish.update(dt, diveGame?.active ? [diveEye, diveGame.position] : [diveEye]);
+      reefFish.update(dt, diveGame?.active ? [diveEye, diveGame.position] : [diveEye], diver.rings);
       lighting.setShadowFocus(diveEye.x, diveEye.z, reef.groundAt(diveEye.x, diveEye.z));
     }
     // はじめてクジラを見つけた（女の子が乗った船から 90m 以内）。クジラのいる所から離れたら、また見つけられる

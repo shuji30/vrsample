@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
 import { DIVE_STAND } from './diving.js';
+import { measureTorso, createHairGuard } from './divebody.js';
+import { createDiveGear } from './divegear.js';
+import { createDiveSuit, loadDiveSuit } from './divesuit.js';
 
 /**
  * スキューバダイビングの女の子：プレイヤーが潜ると、いっしょに潜る（画面が暗くなるあいだに、道具をつけて水の中へ）。
  *
- * - 道具：背中のタンク（黄色）と背板、マスク、口のレギュレーター、足のフィン。潜っているあいだだけ付ける
+ * - 道具（divegear.js）：タンクと背中の装備、マスク、レギュレーター、フィン。潜っているあいだだけ付ける。服はウェットスーツに着替える（divesuit.js）。後ろ髪は背中の外へ出す（divebody.js）
  * - 泳ぐ：うつ伏せのばた足（character.setSwim）。プレイヤーの右前（前 1.8m・右 1.4m・少し下）へ寄る。
  *   ときどき（10〜16 秒ごと）近くの根（サンゴの山）へ泳いでいって、しばらく眺めてから戻る
  * - 見る：ふだんはプレイヤー、根へ行ったらサンゴ、近くに魚がいれば魚
@@ -85,82 +88,27 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
       return THREE.MathUtils.lerp(taut[i % N], taut[(i + 1) % N], f - i);
     };
   }
+  loadDiveSuit();
+  let worn = null;      // 測った体の形と髪（モデルが変わったら測り直す）
   function makeGear() {
-    const humanoid = character.vrm?.humanoid;
-    if (!humanoid) return null;
-    const bone = (n) => humanoid.getNormalizedBoneNode(n);
-    const parts = [];
-    const add = (parent, obj) => { if (parent) { parent.add(obj); parts.push(obj); } };
-    const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c012, roughness: 0.35, metalness: 0.3 });
-    const black = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.55 });
-    const blue = new THREE.MeshStandardMaterial({ color: 0x1f7fd0, roughness: 0.5 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.22, depthWrite: false });
-    // タンクと背板（胸の骨の後ろ。正規化ボーンは休止姿勢で +Z が前）
-    const tank = new THREE.Group();
-    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.56, 14), yellow);
-    tank.add(cyl);
-    const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.07, 8), black);
-    valve.position.y = 0.31;
-    tank.add(valve);
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.42, 0.03), black);
-    plate.position.z = 0.1;
-    tank.add(plate);
-    tank.position.set(0, -0.04, -0.2);
-    add(bone('chest') ?? bone('upperChest') ?? bone('spine'), tank);
-    // マスクとレギュレーター。頭の骨から目までの高さ・奥行きはモデルごとに違う（高さ 1.6〜4.9cm、前 8.4〜10.8cm）ので、
-    // 目の骨の真ん中を基準に置く（前は決まった位置で、花柄ワンピースなどではおでこに埋まっていた）
-    const eyes = new THREE.Vector3(0, 0.03, 0.095);
-    const [leftEye, rightEye] = [bone('leftEye'), bone('rightEye')];
-    if (leftEye && rightEye) eyes.addVectors(leftEye.position, rightEye.position).multiplyScalar(0.5);
-    const mask = new THREE.Group();
-    // ふち：目と鼻を囲む筒。前の面は鼻先（目の骨から 4cm ほど前）より前、後ろはこめかみまで
-    const FRONT = 0.049;
-    const DEPTH = 0.059;
-    const oval = (path, w, h, r) => {
-      path.moveTo(-w + r, -h);
-      path.lineTo(w - r, -h); path.quadraticCurveTo(w, -h, w, -h + r);
-      path.lineTo(w, h - r); path.quadraticCurveTo(w, h, w - r, h);
-      path.lineTo(-w + r, h); path.quadraticCurveTo(-w, h, -w, h - r);
-      path.lineTo(-w, -h + r); path.quadraticCurveTo(-w, -h, -w + r, -h);
-      return path;
-    };
-    const rim = oval(new THREE.Shape(), 0.077, 0.045, 0.026);
-    rim.holes.push(oval(new THREE.Path(), 0.069, 0.037, 0.02));
-    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(rim, { depth: DEPTH, bevelEnabled: false, curveSegments: 8 }), black);
-    frame.position.z = FRONT - DEPTH;
-    mask.add(frame);
-    const lens = new THREE.Mesh(new THREE.ShapeGeometry(oval(new THREE.Shape(), 0.07, 0.038, 0.02), 8), glass);
-    lens.position.z = FRONT - 0.003;
-    mask.add(lens);
-    // ベルト：ふちの横から、髪の上を通って頭の後ろへ。頭と髪の大きさはモデルごとに違うので、測った外側に沿わせる
-    const radius = headOutline(eyes.y + 0.008);
-    const belt = [new THREE.Vector3(0.075, 0, 0)];
-    for (let i = 0; i <= 12; i++) {
-      const a = THREE.MathUtils.degToRad(70 + i * 18.33);     // 0° が顔の前、90° が左、180° が後ろ
-      const r = radius(a) + 0.003;
-      belt.push(new THREE.Vector3(Math.sin(a) * r, 0.012 * (1 - Math.cos(a)) / 2, Math.cos(a) * r - eyes.z));
+    const vrm = character.vrm;
+    if (!vrm?.humanoid) return null;
+    if (worn?.vrm !== vrm || !worn.suit.ready) {
+      const suit = createDiveSuit(vrm);
+      suit.on(true);      // 体の形は、スーツで測る
+      const torso = measureTorso(vrm);
+      worn = { vrm, torso, suit, hair: torso && createHairGuard(vrm, torso) };
     }
-    belt.push(new THREE.Vector3(-0.075, 0, 0));
-    const strap = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(belt), 64, 0.005, 6), black);
-    strap.scale.y = 1.6;
-    mask.add(strap);
-    mask.position.set(0, eyes.y - 0.004, eyes.z);
-    add(bone('head'), mask);
-    const reg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.05, 12), black);
-    reg.rotation.x = Math.PI / 2;
-    reg.position.set(0, eyes.y - 0.068, eyes.z + 0.045);
-    add(bone('head'), reg);
-    // フィン（つま先の前へ長く）
-    for (const side of ['left', 'right']) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.014, 0.46), blue);
-      fin.position.set(0, -0.05, 0.25);
-      add(bone(`${side}Foot`), fin);
-    }
-    return parts;
+    if (!worn.torso) return null;
+    worn.suit.on(true);
+    worn.hair.on(true);
+    return createDiveGear({ vrm, torso: worn.torso, headOutline });
   }
   function removeGear() {
-    for (const p of gear ?? []) p.parent?.remove(p);
+    gear?.remove();
     gear = null;
+    worn?.hair?.on(false);
+    worn?.suit.on(false);
   }
 
   /** プレイヤーの右前（水の中の、女の子の腰の行き先） */
@@ -253,11 +201,12 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
     phase += dt * (2.2 + sp * 3.5);
     body.setSwim(true, phase, 0.35 + Math.min(1, sp / 1.2) * 0.65);
     // 見る
-    head.set(swimPos.x + Math.sin(yaw) * 0.6, swimPos.y + 0.1, swimPos.z + Math.cos(yaw) * 0.6);
+    head.set(swimPos.x + Math.sin(yaw) * 0.45, swimPos.y + 0.42, swimPos.z + Math.cos(yaw) * 0.45);
     if (visit) gaze.position.set(visit.x, visit.y - 0.6, visit.z);
     else if (fish && fish.nearest(head, tmp) < 2.5) gaze.position.copy(tmp);
     else if (playerHead) playerHead(gaze.position);
     character.watch(gaze);
+    gear?.update();
     // 泡
     bubbleIn -= dt;
     if (bubbleIn <= 0) { bubbleIn = 3.5 + Math.random(); diving.blow(head, 10); }

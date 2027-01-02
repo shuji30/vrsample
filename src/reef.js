@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SEA_LEVEL, hillHeight } from './hill.js';
+import { mulberry, textured, rockGeometry, brainGeometry, branchGeometry, tableGeometry, tubeGeometry, softGeometry, anemoneGeometry, fanGeometry, fanTexture } from './coral.js';
 
 /**
  * 浜の沖のサンゴ礁（スキューバダイビングで潜って見る）。
@@ -11,22 +12,12 @@ import { SEA_LEVEL, hillHeight } from './hill.js';
  *   - ウミウチワ（扇の形。波でゆれる）・イソギンチャク（触手がゆれる。クマノミの家）・海草（砂地でゆれる）
  *   - 砂地のヒトデ・ウニ・シャコガイ（青い外套膜）
  *   - 砂地にゆれる光の網（コースティクス）と、水面から差しこむ光の筋
- * 形はインスタンス（同じ形を色と大きさを変えて何度も）で描く。潜っているあいだだけ見せる（visible）。
+ * サンゴと岩の形と質感は coral.js。形はインスタンス（同じ形を色と大きさを変えて何度も）で描く。潜っているあいだだけ見せる（visible）。
  * 揺れはシェーダー（onBeforeCompile で頂点を時間でずらす）なので、毎フレームの計算は時間を進めるだけ
  */
 export const REEF = { x: -52, z: -155, r: 26 };
 
 const rand = mulberry(20260929);
-function mulberry(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 const R = (a, b) => a + rand() * (b - a);
 const pick = (list) => list[Math.floor(rand() * list.length)];
 
@@ -84,165 +75,6 @@ function instanced(geo, mat, items) {
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   return mesh;
-}
-
-/** でこぼこの岩（単位の大きさ） */
-function rockGeometry() {
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  const p = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const n = 1 + 0.22 * Math.sin(v.x * 3.1 + v.y * 1.7) * Math.cos(v.z * 2.3) + 0.1 * Math.sin(v.x * 7 + v.z * 5);
-    v.multiplyScalar(n);
-    if (v.y < -0.3) v.y = -0.3 + (v.y + 0.3) * 0.3;     // 底は平ら（砂に埋まる）
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/** 脳サンゴ：丸い塊に、うねった溝 */
-function brainGeometry() {
-  const g = new THREE.SphereGeometry(1, 36, 24, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  const p = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const groove = Math.sin(v.x * 14 + Math.sin(v.z * 9) * 2.2) * Math.sin(v.z * 13 + Math.sin(v.x * 8) * 2);
-    v.multiplyScalar(1 + 0.045 * groove);
-    p.setXYZ(i, v.x, v.y - 0.3, v.z);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/** 枝サンゴ（ミドリイシ）：根元から枝分かれする細い枝（高さ約 1） */
-function branchGeometry(seed) {
-  const parts = [];
-  const rng = mulberry(seed);
-  const up = new THREE.Vector3(0, 1, 0);
-  const grow = (from, dir, len, r, depth) => {
-    const to = from.clone().addScaledVector(dir, len);
-    const cyl = new THREE.CylinderGeometry(r * 0.7, r, len, 6, 1, true);
-    cyl.translate(0, len / 2, 0);
-    cyl.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
-    cyl.translate(from.x, from.y, from.z);
-    parts.push(cyl);
-    if (depth === 0) {
-      const tip = new THREE.SphereGeometry(r * 0.75, 6, 4);
-      tip.translate(to.x, to.y, to.z);
-      parts.push(tip);
-      return;
-    }
-    const n = depth > 1 ? 3 : 2;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + rng() * 1.5;
-      const d = dir.clone().add(new THREE.Vector3(Math.cos(a) * 0.55, 0.25 + rng() * 0.3, Math.sin(a) * 0.55)).normalize();
-      grow(to, d, len * (0.72 + rng() * 0.15), r * 0.72, depth - 1);
-    }
-  };
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + rng();
-    grow(new THREE.Vector3(Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08), new THREE.Vector3(Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35).normalize(), 0.3, 0.05, 3);
-  }
-  const g = mergeGeometries(parts.map((q) => q.toNonIndexed()));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** テーブルサンゴ：短い柄の上の、ふちの波打つ平らな板（直径 1） */
-function tableGeometry() {
-  const top = new THREE.CylinderGeometry(0.5, 0.42, 0.06, 28, 1);
-  const p = top.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const z = p.getZ(i);
-    const a = Math.atan2(z, x);
-    const r = Math.hypot(x, z);
-    p.setY(i, p.getY(i) + 0.35 + Math.sin(a * 5) * 0.03 * r + r * r * 0.12);
-  }
-  const stalk = new THREE.CylinderGeometry(0.06, 0.1, 0.36, 8);
-  stalk.translate(0, 0.18, 0);
-  const g = mergeGeometries([top.toNonIndexed(), stalk.toNonIndexed()]);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** 柱のサンゴ・筒の海綿：根元から立つ何本かの筒（高さ約 1） */
-function tubeGeometry(seed) {
-  const rng = mulberry(seed);
-  const parts = [];
-  const n = 3 + Math.floor(rng() * 3);
-  for (let k = 0; k < n; k++) {
-    const h = 0.5 + rng() * 0.5;
-    const r = 0.07 + rng() * 0.05;
-    const c = new THREE.CylinderGeometry(r * 1.15, r, h, 10, 1, true);
-    c.translate(Math.cos(k * 2.1) * 0.12 * rng(), h / 2, Math.sin(k * 2.1) * 0.12 * rng());
-    parts.push(c.toNonIndexed());
-  }
-  const g = mergeGeometries(parts);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** イソギンチャク：短い太い胴と、上へのびる何十本もの触手（高さ約 0.5） */
-function anemoneGeometry() {
-  const parts = [];
-  const body = new THREE.CylinderGeometry(0.16, 0.18, 0.12, 14);
-  body.translate(0, 0.06, 0);
-  parts.push(body.toNonIndexed());
-  const up = new THREE.Vector3(0, 1, 0);
-  for (let k = 0; k < 46; k++) {
-    const a = k * 2.39996;
-    const r = 0.03 + Math.sqrt(k / 46) * 0.13;
-    const len = 0.22 + (1 - r / 0.16) * 0.16;
-    const t = new THREE.CylinderGeometry(0.006, 0.014, len, 4, 3, true);
-    t.translate(0, len / 2, 0);
-    t.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(Math.cos(a) * r * 2.2, 1, Math.sin(a) * r * 2.2).normalize()));
-    t.translate(Math.cos(a) * r, 0.11, Math.sin(a) * r);
-    parts.push(t.toNonIndexed());
-  }
-  const g = mergeGeometries(parts);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** ウミウチワ：扇の形の網（テクスチャを透かした板。高さ 1） */
-function fanTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const x = c.getContext('2d');
-  x.strokeStyle = '#fff';
-  x.lineCap = 'round';
-  const rng = mulberry(77);
-  const branch = (px, py, a, len, w, d) => {
-    const qx = px + Math.cos(a) * len;
-    const qy = py - Math.sin(a) * len;
-    x.lineWidth = w;
-    x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
-    if (d <= 0) return;
-    branch(qx, qy, a + 0.28 + rng() * 0.2, len * 0.78, w * 0.75, d - 1);
-    branch(qx, qy, a - 0.28 - rng() * 0.2, len * 0.78, w * 0.75, d - 1);
-  };
-  branch(128, 250, Math.PI / 2, 52, 7, 6);
-  // 枝のあいだの細かい網
-  x.globalAlpha = 0.5;
-  x.lineWidth = 1;
-  for (let k = 0; k < 90; k++) {
-    const a = rng() * Math.PI;
-    const r = 30 + rng() * 190;
-    x.beginPath();
-    x.arc(128, 250, r, Math.PI + 0.35, Math.PI * 2 - 0.35);
-    if (k % 3 === 0) x.stroke();
-    x.beginPath();
-    x.moveTo(128, 250);
-    x.lineTo(128 + Math.cos(a + Math.PI) * -r, 250 - Math.sin(a) * r);
-    if (k % 2 === 0) x.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 /** 砂地のゆれる光の網（コースティクス）のテクスチャ */
@@ -326,7 +158,11 @@ export function createReef() {
     const z = C.z + Math.sin(a) * r;
     rocks.push({ x, y: groundAt(x, z) + 0.05, z, s: R(0.15, 0.4), sy: 0.6, yaw: rand() * 6, color: pick(ROCK) });
   }
-  group.add(instanced(rockGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: false }), rocks));
+  const big = rocks.length - 30;
+  const rockMat = textured(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'rock');
+  group.add(instanced(rockGeometry(9), rockMat, rocks.slice(0, big)), instanced(rockGeometry(4), rockMat, rocks.slice(big)));
+  /** 岩の上の面の高さ（岩の外は砂地） */
+  const rockTop = (x, z) => rocks.reduce((y, r) => { const d = ((x - r.x) ** 2 + (z - r.z) ** 2) / (r.s * 0.95) ** 2; return d < 1 ? Math.max(y, r.y + r.s * r.sy * 0.93 * Math.sqrt(1 - d)) : y; }, groundAt(x, z));
 
   // 根の上の置き場所（岩の上面のあたり）
   const onHead = (h, spread = 0.9) => {
@@ -334,8 +170,7 @@ export function createReef() {
     const d = Math.sqrt(rand()) * h.size * spread;
     const x = h.x + Math.cos(a) * d;
     const z = h.z + Math.sin(a) * d;
-    const top = h.size * 0.55 * (1 - (d / (h.size * 1.1)) ** 2);
-    return { x, z, y: groundAt(x, z) + Math.max(0.05, top) };
+    return { x, z, y: rockTop(x, z) - 0.02 };
   };
   const onSand = () => {
     const a = rand() * Math.PI * 2;
@@ -346,47 +181,52 @@ export function createReef() {
   };
 
   // --- 脳サンゴ -----------------------------------------------------------------------
-  const BRAIN = [0xe0c848, 0xa6e05a, 0xf09a58, 0xc89af0, 0x5fe0a8, 0xf0d070];
+  const brainGeo = brainGeometry();
+  const brainMat = textured(new THREE.MeshStandardMaterial({ roughness: 0.8 }), 'maze');
+  const BRAIN = [0xa8965a, 0x86985a, 0xa87c58, 0x8f8298, 0x6a9a7c, 0xb8a06a];
   const brains = [];
   for (const h of heads) for (let k = 0; k < 5; k++) { const p = onHead(h); brains.push({ ...p, s: R(0.25, 0.55), sy: R(0.7, 1), yaw: rand() * 6, color: pick(BRAIN) }); }
-  group.add(instanced(brainGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.8 }), brains));
+  group.add(instanced(brainGeo, brainMat, brains));
 
   // --- 枝サンゴ（3 つの形） -----------------------------------------------------------
-  const BRANCH = [0xff6f91, 0xb366ff, 0x33d6e0, 0xffc233, 0x7dff5c, 0xff7a3d, 0xff9ad0];
+  const polypMat = textured(new THREE.MeshStandardMaterial({ roughness: 0.75 }), 'polyp');
+  const BRANCH = [0xd8698a, 0x9468d0, 0x4fa9c8, 0xd0a044, 0x8cb85a, 0xd87850, 0xb98a5e];
   for (let v = 0; v < 3; v++) {
     const items = [];
     for (const h of heads) for (let k = 0; k < 4; k++) { const p = onHead(h, 0.85); items.push({ ...p, s: R(0.5, 1.1), yaw: rand() * 6, color: pick(BRANCH) }); }
-    group.add(instanced(branchGeometry(100 + v), new THREE.MeshStandardMaterial({ roughness: 0.7 }), items));
+    group.add(instanced(branchGeometry(100 + v, v), polypMat, items));
   }
 
   // 砂地にも小さなサンゴを散らす（根と根のあいだが、ただの砂にならないように）
   {
     const small = [];
     for (let k = 0; k < 70; k++) { const p = onSand(); small.push({ ...p, s: R(0.15, 0.35), sy: R(0.6, 1), yaw: rand() * 6, color: pick(BRAIN) }); }
-    group.add(instanced(brainGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.8 }), small));
+    group.add(instanced(brainGeo, brainMat, small));
     const twigs = [];
     for (let k = 0; k < 50; k++) { const p = onSand(); twigs.push({ ...p, s: R(0.25, 0.5), yaw: rand() * 6, color: pick(BRANCH) }); }
-    group.add(instanced(branchGeometry(300), new THREE.MeshStandardMaterial({ roughness: 0.7 }), twigs));
+    group.add(instanced(branchGeometry(300, 1), polypMat, twigs));
   }
 
   // --- テーブルサンゴ -------------------------------------------------------------------
   const tables = [];
-  for (const h of heads) for (let k = 0; k < 2; k++) if (rand() < 0.75) { const p = onHead(h, 0.7); tables.push({ ...p, s: R(0.9, 1.7), yaw: rand() * 6, tilt: R(-0.12, 0.12), color: pick([0xd8b86a, 0x9fd67a, 0xe0a070, 0x7fc8d8]) }); }
-  group.add(instanced(tableGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.75 }), tables));
+  for (const h of heads) for (let k = 0; k < 2; k++) if (rand() < 0.75) { const p = onHead(h, 0.7); tables.push({ ...p, s: R(0.9, 1.7), yaw: rand() * 6, tilt: R(-0.12, 0.12), color: pick([0xb89a62, 0x8aa868, 0xb88460, 0x7f9fb0]) }); }
+  group.add(instanced(tableGeometry(), polypMat, tables));
 
   // --- 柱のサンゴ・筒の海綿 -----------------------------------------------------------
-  const TUBE = [0xff8a30, 0xb05cf0, 0xf0da40, 0xf05080, 0x40b0ff];
+  const tubeMat = textured(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), 'sponge');
+  const TUBE = [0xd87a38, 0x9a62c8, 0xd0b840, 0xc85078, 0x4a90c0];
   for (let v = 0; v < 2; v++) {
     const items = [];
     for (let k = 0; k < 18; k++) { const p = rand() < 0.75 ? onHead(pick(heads), 1) : onSand(); items.push({ ...p, s: R(0.4, 0.9), yaw: rand() * 6, color: pick(TUBE) }); }
-    group.add(instanced(tubeGeometry(200 + v), new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }), items));
+    group.add(instanced(tubeGeometry(200 + v), tubeMat, items));
   }
 
   // --- ソフトコーラル（ゆれる、ふさふさ） --------------------------------------------
   const soft = [];
-  for (const h of heads) for (let k = 0; k < 4; k++) { const p = onHead(h); soft.push({ ...p, s: R(0.6, 1.1), yaw: rand() * 6, color: pick([0xff9ad0, 0xfff07a, 0xb8ff8a, 0xffb060, 0xc0a0ff]) }); }
+  for (const h of heads) for (let k = 0; k < 4; k++) { const p = onHead(h); soft.push({ ...p, s: R(0.6, 1.1), yaw: rand() * 6, color: pick([0xe8709a, 0xe0b850, 0xc85a70, 0xe08850, 0xa880d8]) }); }
   const softMat = swayMaterial(new THREE.MeshStandardMaterial({ roughness: 0.9, emissive: 0x221018 }), time, { amp: 0.05, freq: 1.1, height: 0.5 });
-  group.add(instanced(anemoneGeometry(), softMat, soft));
+  softMat.vertexColors = true;
+  group.add(instanced(softGeometry(71), softMat, soft));
 
   // --- イソギンチャク（クマノミの家） -------------------------------------------------
   const anemones = [];
@@ -396,14 +236,14 @@ export function createReef() {
     anemones.push({ ...p, s: R(1.3, 1.8), yaw: rand() * 6, color: pick([0xd9e8a0, 0xf0b8d0, 0xb0e0d0]) });
   }
   const anemoneMat = swayMaterial(new THREE.MeshStandardMaterial({ roughness: 0.6, emissive: 0x1a1a10 }), time, { amp: 0.07, freq: 1.6, height: 0.45 });
+  anemoneMat.vertexColors = true;
   group.add(instanced(anemoneGeometry(), anemoneMat, anemones));
 
   // --- ウミウチワ -----------------------------------------------------------------------
   const fans = [];
   for (const h of heads) for (let k = 0; k < 2; k++) if (rand() < 0.8) { const p = onHead(h, 1); fans.push({ ...p, s: R(0.8, 1.5), yaw: rand() * Math.PI, color: pick([0xb04ad0, 0xe0503a, 0xf0a030, 0xd84890]) }); }
-  const fanGeo = new THREE.PlaneGeometry(1, 1, 1, 6);
-  fanGeo.translate(0, 0.5, 0);
-  const fanMat = swayMaterial(new THREE.MeshStandardMaterial({ map: fanTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9 }), time, { amp: 0.12, freq: 0.9, height: 1 });
+  const fanGeo = fanGeometry();
+  const fanMat = swayMaterial(new THREE.MeshStandardMaterial({ map: fanTexture(), alphaTest: 0.35, vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }), time, { amp: 0.12, freq: 0.9, height: 1 });
   group.add(instanced(fanGeo, fanMat, fans));
 
   // --- 海草（砂地） -------------------------------------------------------------------

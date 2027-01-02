@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
 import { REEF } from './reef.js';
+import { createTank } from './divegear.js';
 import { createBubbleRings } from './bubblerings.js';
 import { textPlane } from './textplane.js';
 
@@ -45,15 +46,12 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
     leg.position.set(x, 0.275, z);
     stand.add(leg);
   }
-  const tankMat = new THREE.MeshStandardMaterial({ color: 0xf2c012, roughness: 0.35, metalness: 0.3 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.5 });
   for (const x of [-0.35, 0, 0.35]) {
-    const t = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.62, 16), tankMat));
-    t.position.set(x, 0.59 + 0.31, 0);
+    const t = createTank();
+    t.scale.setScalar(1.25);
+    t.position.set(x, 0.59 + 0.29, 0);
+    t.traverse((o) => { if (o.isMesh) shade(o); });
     stand.add(t);
-    const v = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 8), black);
-    v.position.set(x, 0.59 + 0.66, 0);
-    stand.add(v);
   }
   // 看板
   const sc = document.createElement('canvas');

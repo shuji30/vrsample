@@ -6,8 +6,6 @@ import * as THREE from 'three';
  *
  * 絵の使い方：上の 3/4 が胴（横 = 口 → 尾の付け根、縦 = 腹 → 背）、下の 1/4 の左がひれ（縦 = 付け根 → 先）、右が目。
  */
-const RINGS = 30;
-const SEG = 14;
 const BODY = 0.8;      // 全長のうち胴の割合（残りは尾びれ）
 const FIN_V = 0.24;    // 絵の下から、ひれと目に使う高さ
 const EYE_U = 0.76;    // ひれの絵の右はし
@@ -30,8 +28,8 @@ function outline(sp, u) {
 
 /** 模様・うろこ・ひれ・目の絵 */
 function paint(sp) {
-  const W = 512;
-  const H = 512;
+  const W = sp.paint ?? 512;      // 小さな魚は小さな絵で足りる
+  const H = W;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -107,6 +105,8 @@ function paint(sp) {
  * @returns {{ geometry: THREE.BufferGeometry, map: THREE.Texture }}
  */
 export function createFishBody(sp) {
+  const RINGS = sp.rings ?? 30;  // 胴の輪切りの数と、1 周の分け方（小さな魚は少なく）
+  const SEG = sp.seg ?? 14;
   const L = sp.len;
   const H = (L * sp.height) / 2;
   const W = (L * sp.width) / 2;

@@ -1273,6 +1273,16 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * 目玉は 3° しか動かず、ほとんど目が合わなかった。同じ範囲（8〜10°）の中で、角度のとおりに動かす（目だけで見られるよう、範囲は EYE_RANGE まで広げる）。残りは首が向く。
    * 目の位置（offsetFromHeadBone）も、モデルによって頭の骨より下になっていたので、目の骨から取り直す
    */
+  /** まばたきの形を逆へ少し動かして、目をいつもより開く（マスクの中では目もとだけが見え、半分閉じた目は眠そう・不機嫌に見える）。vrm.update のあとに呼ぶ */
+  function openEyes(k) {
+    const shut = vrm.expressionManager?.getExpression('blink');
+    if (!shut) return;
+    for (const bind of shut.binds ?? []) for (const mesh of bind.primitives ?? []) {
+      const now = mesh.morphTargetInfluences[bind.index];
+      if (now < 0.3) mesh.morphTargetInfluences[bind.index] = now - k * (1 - now / 0.3);
+    }
+  }
+  let eyeUp = null;      // 目玉が上を向く量（three-vrm の範囲。潜っているあいだは減らす）
   function calibrateEyes(model) {
     const lookAt = model.lookAt;
     if (!lookAt?.applier) return;
@@ -1285,6 +1295,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         map.inputMaxValue = map.outputScale = /Horizontal/.test(name) ? range.horizontal : name === 'rangeMapVerticalUp' ? range.down : range.up;
       }
     }
+    eyeUp = lookAt.applier.rangeMapVerticalDown ? { map: lookAt.applier.rangeMapVerticalDown, was: lookAt.applier.rangeMapVerticalDown.outputScale } : null;
     const [head, left, right] = ['head', 'leftEye', 'rightEye'].map((n) => model.humanoid?.getNormalizedBoneNode(n));
     if (!head || !left || !right) return;
     eyeMid.addVectors(left.position, right.position).multiplyScalar(0.5);
@@ -1304,6 +1315,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const eyeDrop = Math.tan(THREE.MathUtils.degToRad(/girl-blouse[.-]/.test(url ?? '') ? 7 : /girl-dress[.-]/.test(url ?? '') ? 3 : 0));
 
   const posture = postureStrength(url);
+  // 潜っているときの目もと。open：いつもより目を開く量（マイナスは閉じる）、down：視線を下げる量、sad：まゆをやわらげる量。
+  // 白ワンピースの子はもともと目が大きく、開くと黒目のまわりに白目が出て見開いた目になるので、陸と同じにする
+  const swimEyes = /girl-onepiece2[.-]/.test(url ?? '') ? { open: 0, down: -0.03, sad: 0.05 } : { open: 0.2, down: 0.07, sad: /girl-blouse[.-]/.test(url ?? '') ? 0.05 : 0.2 };
   const napTogether = /girl-\w+[.-]/.test(url ?? '');
   let neckRaise = 0;      // 首を起こす角度（モデルごと。cacheBones で測る）
   /** 使うボーンを引いておく。正規化ボーンに角度を入れると vrm.update() が実体に流す */
@@ -1588,6 +1602,13 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
    * 開き、ふだんは軽く握っておく。
    */
   function applyFingers(dt) {
+    const splayOf = (f) => {
+      if (f.splay === undefined) {
+        const turn = (name) => { const p = vrm.humanoid.getNormalizedBoneNode(`${f.side}${name}Intermediate`)?.position; return p ? (f.side === 'left' ? Math.atan2(-p.z, p.x) : Math.atan2(p.z, -p.x)) : 0; };
+        f.splay = turn(LAP_FINGER_NAMES[f.finger]) - turn('Middle');      // 休止姿勢での、中指との開き
+      }
+      return f.splay;
+    };
     const held = { left: null, right: null };
     for (const side of ['left', 'right']) held[side] = easeGrip(side, dt);
     handOpen += (handOpenWant - handOpen) * Math.min(1, dt * 8);
@@ -1615,7 +1636,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       // 振る手も開く
       const flat = Math.max(hands[f.side]?.flat && hands.active ? 0.85 * (1 - edgeSoft[f.side]) : 0, f.side === 'right' ? waveAmount * 0.8 : 0);
       f.node.rotation.set(0, 0, 0);
-      f.node.rotation[f.axis] = ((f.angle + (f.grip - f.angle) * g * (1 - lapSoft[f.side])) * (1 - lapSoft[f.side] * (1 - (hands.active && hands[f.side].aside ? EDGE_FINGER_CURL * edgeSoft[f.side] : LAP_FINGER_CURL)))) * k * (1 - flat);
+      f.node.rotation[f.axis] = ((f.angle + (f.grip - f.angle) * g * (1 - lapSoft[f.side])) * (1 - lapSoft[f.side] * (1 - (hands.active && hands[f.side].aside ? EDGE_FINGER_CURL * edgeSoft[f.side] : LAP_FINGER_CURL)))) * k * (1 - flat) * (1 - 0.45 * swimAmount);      // 泳ぐときは指を軽く伸ばす
       if (held[f.side]) {
         const sign = f.side === 'left' ? 1 : -1;
         const { wrap, thumb } = held[f.side];
@@ -1624,6 +1645,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
         else if (f.finger === 4) { turn.x = thumb[2] * g; turn.y += (sign * thumb[3] - turn.y) * g; }
         else turn.y += (sign * thumb[4] - turn.y) * g;
       }
+      // 泳ぐときは、開いた指を中指の向きへそろえる
+      if (swimAmount > 0.01 && f.joint === 0) f.node.rotation.y -= splayOf(f) * swimAmount;
       const lap = lapCurl[f.side];
       if (f.finger === 4) f.node.rotation.x -= lap.now[4] * lap.soft;
       else if (f.finger >= 0 && lap.soft > 0.001) f.node.rotation[f.axis] += (f.angle * lap.now[f.finger] - f.node.rotation[f.axis]) * lap.soft;
@@ -2420,6 +2443,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
 
   const _gazeAt = new THREE.Vector3();
   const _lookLocal = new THREE.Vector3();
+  /** 頭の高さ。泳いでいるときは体が前へ倒れているので、立っているときより低い（同じにすると、目だけが上を向いて白目がちになる） */
+  const headNowY = () => group.position.y + lerp(headRestY, hipsRestY + 0.42, swimAmount);
   function applyGaze(dt) {
     const data = watched?.userData;
     const speed = data?.velocity ? data.velocity.length() : 0;
@@ -2441,7 +2466,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     if (gaze > 0.01 && watched) {
       const dx = watched.position.x - group.position.x;
       const dz = watched.position.z - group.position.z;
-      const dy = watched.position.y - (group.position.y + headRestY);
+      const dy = watched.position.y - headNowY();
       const horizontal = Math.hypot(dx, dz);
       wantYaw = angleDelta(Math.atan2(dx, dz), yaw + twist);
       wantPitch = Math.atan2(dy, Math.max(0.2, horizontal));
@@ -2475,7 +2500,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       camera.getWorldPosition(_gazeAt);
       const flat = Math.hypot(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z);
       toYaw = angleDelta(Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z), yaw + twist);
-      toPitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, flat));
+      toPitch = Math.atan2(_gazeAt.y - headNowY(), Math.max(0.3, flat));
       updateContact(toYaw, flat, toPitch);
       if (approach) {
         baseYaw = toYaw - Math.sign(toYaw - lookYaw) * 0.26;
@@ -2491,7 +2516,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const dx = _gazeAt.x - group.position.x;
       const dz = _gazeAt.z - group.position.z;
       baseYaw = angleDelta(Math.atan2(dx, dz), yaw + twist) + driftYaw * 0.3 + aimYaw;
-      basePitch = Math.atan2(_gazeAt.y - (group.position.y + headRestY), Math.max(0.3, Math.hypot(dx, dz))) + driftPitch * 0.3 + aimPitch;
+      basePitch = Math.atan2(_gazeAt.y - headNowY(), Math.max(0.3, Math.hypot(dx, dz))) + driftPitch * 0.3 + aimPitch;
     }
     wantYaw = lerp(baseYaw, wantYaw, gaze);
     wantPitch = lerp(basePitch, wantPitch, gaze);
@@ -2524,15 +2549,17 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     // 目玉は VRM の lookAt に任せる。見る点を動かすだけ（首より先に目が動く）。
     // 点は体から見た座標で追いかけさせる（乗り物で動いていても遅れない）
     if (vrm.lookAt) {
+      // 泳いでいるときは、目玉だけで上を見ない（黒目の下に白目が出て、にらんで見える）。上は顔ごと向く
+      if (eyeUp) eyeUp.map.outputScale = lerp(eyeUp.was, 0.5, swimAmount);
       if (gaze > 0.45 && watched) watched.getWorldPosition(_lookLocal);
       else if (facing) _lookLocal.copy(_gazeAt);
       else {
         const a = yaw + twist + wantYaw;
-        _lookLocal.set(group.position.x + Math.sin(a) * 3, group.position.y + headRestY + Math.tan(wantPitch) * 3, group.position.z + Math.cos(a) * 3);
+        _lookLocal.set(group.position.x + Math.sin(a) * 3, headNowY() + Math.tan(wantPitch) * 3, group.position.z + Math.cos(a) * 3);
         if (group.parent) group.parent.localToWorld(_lookLocal);
       }
       group.worldToLocal(_lookLocal);
-      _lookLocal.y -= eyeDrop * Math.hypot(_lookLocal.x, _lookLocal.z);
+      _lookLocal.y -= (eyeDrop + swimEyes.down * swimAmount) * Math.hypot(_lookLocal.x, _lookLocal.z);
       lookPoint.position.lerp(_lookLocal, Math.min(1, dt * 16));
       vrm.lookAt.target = lookPoint;
     }
@@ -2609,7 +2636,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const target = want ? weightOf(want, name, hasGrin) * (reaction?.strength ?? 1) : weightOf(mood, name, hasGrin) * calm;
       faceNow[name] += (target - faceNow[name]) * Math.min(1, dt * (target > faceNow[name] ? (want ? 9 : 2) : 2.4));
       const awake = name === 'surprised' || name === 'angry' || name === 'sad' ? 1 - napAmount : 1;
-      expressions.setValue(name, Math.max(faceNow[name] * awake, (mouthNow[name] ?? 0) * jaw, smileOf(name)));
+      // 潜っているあいだは、口はレギュレーターをくわえていて見えない。目が細くなるだけなので、表情は弱くする。まゆは少しやわらげる（sad をうっすら）
+      expressions.setValue(name, Math.max(faceNow[name] * awake, (mouthNow[name] ?? 0) * jaw, smileOf(name)) * (1 - 0.85 * swimAmount) + (name === 'sad' ? swimEyes.sad * swimAmount : 0));
     }
     tiltNow += (tiltWant - tiltNow) * Math.min(1, dt * 5);
     nodNow += (nodWant - nodNow) * Math.min(1, dt * 5);
@@ -2623,9 +2651,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     const open = 1 - Math.min(1, smile * 1.4);
     // 眠っているあいだは目を閉じ、表情を少しゆるめる
     const shut = Math.max((blink <= 1 ? blink : 2 - blink) * open, napAmount);
-    const lid = lidFollow(vrm.lookAt?.pitch ?? 0) * open;
+    const lid = lidFollow(vrm.lookAt?.pitch ?? 0) * open * (1 - swimAmount);
     expressions.setValue('blink', lid + (1 - lid) * shut);
-    expressions.setValue('relaxed', Math.max(faceNow.relaxed, smileOf('relaxed'), napAmount * 0.35));
+    expressions.setValue('relaxed', Math.max(faceNow.relaxed, smileOf('relaxed'), napAmount * 0.35) * (1 - 0.85 * swimAmount));
   }
 
   /**
@@ -2781,31 +2809,37 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   }
 
   /**
-   * 泳ぐ（スキューバ）：腰を前へ 90° 倒してうつ伏せに（頭が前、顔が下）。首と頭を起こして前を見る。
+   * 泳ぐ（スキューバ）：体をほぼまっすぐのまま、前へ 57° 倒す。首と頭を 46° 起こして前を見る
+   * （まっすぐ腹ばいで首だけを起こすと、甲羅から首を伸ばした亀のように、背中を反らせて補うとエビぞりに見えた）。
    * 腕は体に沿わせ、脚は左右交互にばた足（膝を少し曲げ、つま先を伸ばす）。体の根元の位置と向きは呼ぶ側が決める
    * （腰の高さ = 根元 + hipsHeight）。正規化ボーンは休止姿勢（T ポーズ）で回転 0：
-   * 腰の x 回転 +π/2 で頭が +Z（前）へ、下腿の +x で膝が曲がり、足の +x でつま先が下がる
+   * 腰の x 回転 + で頭が +Z（前）へ、下腿の +x で膝が曲がり、足の +x でつま先が下がる
    */
   function applySwim(dt) {
     swimAmount += (swimWant - swimAmount) * Math.min(1, dt * 3);
     if (swimAmount < 0.002 || !bones.hips) return;
     const w = swimAmount;
     const lerpTo = (node, axis, value) => { if (node) node.rotation[axis] += (value - node.rotation[axis]) * w; };
-    bones.hips.rotation.x += (Math.PI / 2) * w;
+    bones.hips.rotation.x += 1.0 * w;
     bones.hips.rotation.z += Math.sin(swimPhase * 0.5) * 0.04 * w;
-    if (bones.spine) bones.spine.rotation.x -= 0.08 * w;
-    if (bones.chest) bones.chest.rotation.x -= 0.08 * w;
-    if (bones.neck) bones.neck.rotation.x -= 0.55 * w;
-    if (bones.head) bones.head.rotation.x -= 0.45 * w;
+    if (bones.spine) bones.spine.rotation.x -= 0.04 * w;
+    if (bones.chest) bones.chest.rotation.x -= 0.05 * w;
+    if (bones.neck) bones.neck.rotation.x -= (0.4 + neckRaise) * w;      // 首の骨が前へ倒れたモデルは、そのぶんも起こす（POSTURE）
+    if (bones.head) bones.head.rotation.x -= (0.4 - neckRaise) * w;
     // 腕：体に沿って足のほうへ（肘を少し曲げる）
     lerpTo(bones.leftUpperArm, 'z', -1.2);
     lerpTo(bones.rightUpperArm, 'z', 1.2);
-    lerpTo(bones.leftUpperArm, 'x', 0.15);
-    lerpTo(bones.rightUpperArm, 'x', 0.15);
+    lerpTo(bones.leftUpperArm, 'x', 0.22);
+    lerpTo(bones.rightUpperArm, 'x', 0.22);
     lerpTo(bones.leftUpperArm, 'y', 0);
     lerpTo(bones.rightUpperArm, 'y', 0);
-    lerpTo(bones.leftLowerArm, 'y', 0.35);
-    lerpTo(bones.rightLowerArm, 'y', -0.35);
+    // 肘は前（おなか側）へ曲がる。左は -y、右は +y（逆にすると、肘が背中側へ折れて見える）
+    lerpTo(bones.leftLowerArm, 'y', -0.3);
+    lerpTo(bones.rightLowerArm, 'y', 0.3);
+    for (const side of ['left', 'right']) {
+      for (const axis of ['x', 'z']) lerpTo(bones[`${side}LowerArm`], axis, 0);
+      for (const axis of ['x', 'y', 'z']) lerpTo(bones[`${side}Hand`], axis, 0);      // 手は前腕の先へまっすぐ
+    }
     // 脚：ばた足
     for (const [side, off] of [['left', 0], ['right', Math.PI]]) {
       const k = Math.sin(swimPhase + off) * swimKick;
@@ -2813,8 +2847,11 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       const lower = bones[`${side}LowerLeg`];
       const foot = bones[`${side}Foot`];
       if (upper) { upper.rotation.set(upper.rotation.x + (0.32 * k - upper.rotation.x) * w, upper.rotation.y * (1 - w), upper.rotation.z * (1 - w)); }
-      lerpTo(lower, 'x', 0.18 + 0.28 * Math.max(0, Math.sin(swimPhase + off + 0.9)) * swimKick);
-      lerpTo(foot, 'x', 1.35);        // つま先を脚の向きへ伸ばす（フィンが脚の先へまっすぐ続くように）
+      lerpTo(lower, 'x', 0.08 + 0.3 * Math.max(0, Math.sin(swimPhase + off + 0.9)) * swimKick);
+      // つま先を脚の向きへ伸ばす。足の骨の休止の向きはモデル（靴のかかとの高さ）で違うので、脛の延長まであと 5° の所に合わせる
+      const toe = bones[`${side}Toes`]?.position;
+      const reach = toe ? Math.atan2(toe.z, -toe.y) : 1;      // 脛の延長までの角度（0.83〜1.16）
+      lerpTo(foot, 'x', reach - 0.08 - 0.1 * k);             // 蹴るときに水に押されて、足首が少ししなる
     }
   }
 
@@ -4301,6 +4338,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     onPosed?.();
     // スプリングボーン（髪・服）、視線、表情をまとめて進める
     vrm.update(dt);
+    if (swimAmount > 0.01) openEyes(swimEyes.open * swimAmount);
     hairWind?.update(dt);
     trimAim(dt);
     // 足が地面に沈まないように（vrm.update で骨が決まったあとで測る）

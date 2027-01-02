@@ -35,6 +35,8 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
   let talkIn = 8;
   let saidClown = false;
   let gear = null;
+  let night = false;          // 夜：マスクにヘッドライト
+  const lamp = { pos: new THREE.Vector3(), dir: new THREE.Vector3() };
 
   // --- 道具 ------------------------------------------------------------------------
   /**
@@ -135,6 +137,7 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
     body.setFootFloor(null);
     removeGear();
     gear = makeGear();
+    gear?.setLamp(night);
     besidePlayer(swimPos);
     vel.set(0, 0, 0);
     phase = 0;
@@ -225,6 +228,10 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
     get wanted() { return playerRiding; },
     get active() { return state !== 'off'; },
     get state() { return state; },
+    /** 夜の海（マスクにヘッドライトを付ける） */
+    set night(v) { night = Boolean(v); gear?.setLamp(night); },
+    /** ヘッドライトの位置と向き（{ pos, dir }。付けていなければ null） */
+    get lamp() { return state !== 'off' && gear?.lampPose(lamp.pos, lamp.dir) ? lamp : null; },
     /** 女の子の腰の位置（魚が逃げる相手） */
     get position() { return swimPos; },
   };

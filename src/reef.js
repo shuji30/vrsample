@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SEA_LEVEL, hillHeight } from './hill.js';
-import { mulberry, textured, rockGeometry, brainGeometry, branchGeometry, tableGeometry, tubeGeometry, softGeometry, anemoneGeometry, fanGeometry, fanTexture } from './coral.js';
+import { mulberry, textured, addGlow, reefGlow, rockGeometry, brainGeometry, branchGeometry, tableGeometry, tubeGeometry, softGeometry, anemoneGeometry, fanGeometry, fanTexture } from './coral.js';
 
 /**
  * 浜の沖のサンゴ礁（スキューバダイビングで潜って見る）。
@@ -22,11 +22,11 @@ const R = (a, b) => a + rand() * (b - a);
 const pick = (list) => list[Math.floor(rand() * list.length)];
 
 /** 揺れる材料：y が高いほど（根元から離れるほど）、時間と場所で左右にゆれる */
-function swayMaterial(mat, time, { amp = 0.08, freq = 1.3, height = 1 } = {}) {
+function swayMaterial(mat, time, { amp = 0.08, freq = 1.3, height = 1, glow = 0 } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vSway;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           vec4 wp = vec4(transformed, 1.0);
@@ -38,11 +38,14 @@ function swayMaterial(mat, time, { amp = 0.08, freq = 1.3, height = 1 } = {}) {
           #endif
           float h = clamp(position.y / ${height.toFixed(3)}, 0.0, 1.5);
           float ph = base.x * 0.7 + base.z * 0.9;
+          vSway = ph;
           transformed.x += sin(uTime * ${freq.toFixed(3)} + ph) * ${amp.toFixed(3)} * h * h;
           transformed.z += cos(uTime * ${(freq * 0.8).toFixed(3)} + ph * 1.3) * ${(amp * 0.6).toFixed(3)} * h * h;
         }`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSway;');
+    if (glow) addGlow(shader, glow, 'vSway');
   };
-  mat.customProgramCacheKey = () => `sway${amp}${freq}${height}`;
+  mat.customProgramCacheKey = () => `sway${amp}${freq}${height}|${glow}`;
   return mat;
 }
 
@@ -224,7 +227,7 @@ export function createReef() {
   // --- ソフトコーラル（ゆれる、ふさふさ） --------------------------------------------
   const soft = [];
   for (const h of heads) for (let k = 0; k < 4; k++) { const p = onHead(h); soft.push({ ...p, s: R(0.6, 1.1), yaw: rand() * 6, color: pick([0xe8709a, 0xe0b850, 0xc85a70, 0xe08850, 0xa880d8]) }); }
-  const softMat = swayMaterial(new THREE.MeshStandardMaterial({ roughness: 0.9, emissive: 0x221018 }), time, { amp: 0.05, freq: 1.1, height: 0.5 });
+  const softMat = swayMaterial(new THREE.MeshStandardMaterial({ roughness: 0.9, emissive: 0x221018 }), time, { amp: 0.05, freq: 1.1, height: 0.5, glow: 0.5 });
   softMat.vertexColors = true;
   group.add(instanced(softGeometry(71), softMat, soft));
 
@@ -235,7 +238,7 @@ export function createReef() {
     const p = onHead(h, 0.7);
     anemones.push({ ...p, s: R(1.3, 1.8), yaw: rand() * 6, color: pick([0xd9e8a0, 0xf0b8d0, 0xb0e0d0]) });
   }
-  const anemoneMat = swayMaterial(new THREE.MeshStandardMaterial({ roughness: 0.6, emissive: 0x1a1a10 }), time, { amp: 0.07, freq: 1.6, height: 0.45 });
+  const anemoneMat = swayMaterial(new THREE.MeshStandardMaterial({ roughness: 0.6, emissive: 0x1a1a10 }), time, { amp: 0.07, freq: 1.6, height: 0.45, glow: 0.8 });
   anemoneMat.vertexColors = true;
   group.add(instanced(anemoneGeometry(), anemoneMat, anemones));
 
@@ -243,7 +246,7 @@ export function createReef() {
   const fans = [];
   for (const h of heads) for (let k = 0; k < 2; k++) if (rand() < 0.8) { const p = onHead(h, 1); fans.push({ ...p, s: R(0.8, 1.5), yaw: rand() * Math.PI, color: pick([0xb04ad0, 0xe0503a, 0xf0a030, 0xd84890]) }); }
   const fanGeo = fanGeometry();
-  const fanMat = swayMaterial(new THREE.MeshStandardMaterial({ map: fanTexture(), alphaTest: 0.35, vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }), time, { amp: 0.12, freq: 0.9, height: 1 });
+  const fanMat = swayMaterial(new THREE.MeshStandardMaterial({ map: fanTexture(), alphaTest: 0.35, vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }), time, { amp: 0.12, freq: 0.9, height: 1, glow: 0.45 });
   group.add(instanced(fanGeo, fanMat, fans));
 
   // --- 海草（砂地） -------------------------------------------------------------------
@@ -258,7 +261,7 @@ export function createReef() {
   }
   const bladeGeo = new THREE.PlaneGeometry(1, 1, 1, 5);
   bladeGeo.translate(0, 0.5, 0);
-  const bladeMat = swayMaterial(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), time, { amp: 0.18, freq: 1.2, height: 1 });
+  const bladeMat = swayMaterial(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), time, { amp: 0.18, freq: 1.2, height: 1, glow: 0.12 });
   group.add(instanced(bladeGeo, bladeMat, blades));
 
   // --- ヒトデ・ウニ・シャコガイ --------------------------------------------------------
@@ -378,6 +381,7 @@ export function createReef() {
 
   function update(dt, eye = null) {
     time.value += dt;
+    reefGlow.time.value = time.value;
     causticMats[0].map.offset.set(time.value * 0.03, time.value * 0.018);
     causticMats[1].map.offset.set(-time.value * 0.022, time.value * 0.027);
     for (const ray of rays) {
@@ -392,6 +396,8 @@ export function createReef() {
     update,
     /** 上から差す光の強さ（昼 1）。光の筋と、砂の上の光の網 */
     setLight(k) { rayMat.opacity = 0.16 * k; for (const m of causticMats) m.opacity = 0.12 * k; },
+    /** 夜、サンゴがほのかに光る強さ（0 で光らない） */
+    setGlow(k) { reefGlow.amount.value = k; },
     heads,
     /** イソギンチャクの場所（クマノミの家）。y は触手の上のあたり */
     anemones: anemones.map((a) => new THREE.Vector3(a.x, a.y + 0.25 * a.s, a.z)),

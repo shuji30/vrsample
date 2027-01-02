@@ -3,6 +3,7 @@ import { SEA_LEVEL } from './hill.js';
 import { REEF } from './reef.js';
 import { createTank } from './divegear.js';
 import { createBubbleRings } from './bubblerings.js';
+import { createNightSea } from './nightsea.js';
 import { textPlane } from './textplane.js';
 
 /**
@@ -24,6 +25,7 @@ import { textPlane } from './textplane.js';
  *
  * 水の中：霧を青緑に濃くし（見通し 18m ほど）、空も同じ色に。水面は下から見ると明るい波の天井。
  * まわりに漂う白い粒（マリンスノー）、息を吐くたびに上がる泡（吸う音・泡の音）。
+ * 夜は、見ているほうをヘッドライトで照らし、光るサンゴ・夜光虫・クラゲが見える（nightsea.js・coral.js の reefGlow）。
  * 水の中らしい見え方は world.js が setUnderwater で入れる（ここでは onUnderwater を呼ぶだけ）
  */
 export const DIVE_STAND = { x: -36, z: -83.2 };
@@ -172,6 +174,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
 
   const rings = createBubbleRings({ parent: under, floorAt: (x, z) => reef.floorAt(x, z), bubbleTexture: bubbleTex, blow });
 
+  const night = createNightSea({ parent: under, floorAt: (x, z) => reef.floorAt(x, z) });
+
   // --- ダイバー（プレイヤー） -------------------------------------------------------------
   const group = new THREE.Group();          // ダイバーの位置（見えない）
   scene.add(group);
@@ -293,6 +297,19 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
     set onUnderwater(fn) { onUnderwater = fn; },
     /** 下から見た水面の色（時間帯で変わる） */
     rings,
+    /** 夜の海の光るもの（夜光虫・クラゲ） */
+    night,
+    /** ヘッドライトの位置と向き（見ているほう。VR は頭の向き、後ろからの視点では体の向き） */
+    headlamp(outPos, outDir, eye) {
+      const xr = renderer.xr.isPresenting;
+      if (xr) camera.getWorldDirection(outDir);
+      else { const cp = Math.cos(state.pitch); outDir.set(Math.sin(state.yaw) * cp, -Math.sin(state.pitch), Math.cos(state.yaw) * cp); }
+      outPos.copy(xr ? eye : pos);
+      outPos.y += 0.12;
+      return outPos;
+    },
+    /** 泳いでいる速さ（上下も） */
+    get swimSpeed() { return vel.length(); },
     setSurface(hex) { ceiling.material.color.setHex(hex); },
     /** 息を吐いたとき（泡の音を鳴らす） */
     set onBreath(fn) { onBreath = fn; },

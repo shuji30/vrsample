@@ -189,7 +189,10 @@ export function createWorld(renderer, scene, {
     updateHeadlights?.();
     nature?.setTheme(key);
     gardenLights?.setNight(key === 'night' ? 1 : key === 'sunset' ? 0.35 : 0);
+    // 潜っているあいだに時間帯が替わったら、水の中の見え方に戻す（lighting.setTheme が陸の霧と空にするため）
+    waterLook?.();
   }
+  let waterLook = null;
   // 時間帯を替える操作（T キー・メニュー・ランプのつまみ）。シェーダーの用意ができていなければ、できてから替える（lighting.js の warm）
   let wantedTheme = null;
   let wantedFor = 0;
@@ -435,7 +438,13 @@ export function createWorld(renderer, scene, {
   // ルームミラーを描くあいだは車を隠す（gt3.js の renderMirror）ので、車の子にはせず、場面に置いて車の位置に合わせる
   const headRig = new THREE.Group();
   headRig.name = 'headRig';
+  let lampsBorrowed = false;      // 夜に潜っているあいだ、この 2 つをプレイヤーと女の子のヘッドライトに使う
   headRig.updateMatrixWorld = () => {
+    if (lampsBorrowed) {
+      headRig.matrixWorld.identity();
+      for (const o of headRig.children) o.updateMatrixWorld(true);
+      return;
+    }
     f40.model.root.updateWorldMatrix(true, false);
     headRig.matrixWorld.copy(f40.model.root.matrixWorld);
     for (const o of headRig.children) o.updateMatrixWorld(true);
@@ -443,13 +452,37 @@ export function createWorld(renderer, scene, {
   scene.add(headRig);
   const headlights = [-1, 1].map((side) => {
     const l = new THREE.SpotLight(0xfff1d6, 0, 80, 0.42, 0.55, 1.1);
-    l.position.set(side * 0.66, 0.62, 2.45);   // 車の鼻先より前（後ろに置くと自分の車を照らす）
-    l.target.position.set(side * 0.9, 0, 24);
     headRig.add(l, l.target);
     lighting?.follow(l);
     return l;
   });
+  /** 明かりを車の所へ（戻す） */
+  const lampsToCar = () => {
+    lampsBorrowed = false;
+    headlights.forEach((l, i) => {
+      const side = i ? 1 : -1;
+      l.position.set(side * 0.66, 0.62, 2.45);   // 車の鼻先より前（後ろに置くと自分の車を照らす）
+      l.target.position.set(side * 0.9, 0, 24);
+      l.color.setHex(0xfff1d6);
+      l.distance = 80;
+      l.angle = 0.42;
+      l.penumbra = 0.55;
+    });
+    updateHeadlights?.();
+  };
+  const lampsToDivers = () => {
+    lampsBorrowed = true;
+    headlights.forEach((l, i) => {
+      l.color.setHex(0xe9f6ff);
+      l.distance = 15;
+      l.angle = i ? 0.38 : 0.55;
+      l.penumbra = 0.9;
+      l.intensity = 0;
+    });
+  };
+  lampsToCar();
   updateHeadlights = () => {
+    if (lampsBorrowed) return;
     const on = f40Ridden && (themeKey === 'night' || themeKey === 'sunset');
     for (const l of headlights) l.intensity = !on ? 0 : themeKey === 'night' ? 90 : 45;
     for (const m of f40.model.headMats) m.emissiveIntensity = on ? 3 : 0.8;
@@ -683,19 +716,50 @@ export function createWorld(renderer, scene, {
       }
     };
   }
-  // 水の中の見え方：霧を暗い青に濃く（18m 先は見えない。夜は 14m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
-  // 時間帯ごとの、水の色・水面の色・差しこむ光の強さ（夜は、月明かりだけの暗い青）
+  // 水の中の見え方：霧を暗い青に濃く（18m 先は見えない）、空も同じ色に。出たら、いまの時間の見え方へ戻す
+  // 時間帯ごとの、水の色・水面の色・差しこむ光の強さ。夜は月明かりだけの深い青で、ヘッドライト（車の明かりを借りる）と、光るサンゴ・夜光虫・クラゲが見える
   const WATER_LOOK = {
     day: { water: 0x0b3f5a, surface: 0xffffff, light: 1, far: 18 },
     sunset: { water: 0x173a52, surface: 0xf0b9a0, light: 0.6, far: 17 },
-    night: { water: 0x09283f, surface: 0x2c4f78, light: 0.2, far: 14 },
+    night: { water: 0x04152a, surface: 0x16304f, light: 0.35, far: 17 },
   };
   let savedBackground = null;
   diver.onUnderwater = (on) => {
     reefFish.group.visible = on;
-    if (!on) { scene.background = savedBackground; lighting?.setTheme(themeKey); return; }
-    // 背景も水の色に（何も描かれない所が黒く見えないように）
+    if (!on) {
+      scene.background = savedBackground;
+      reef.setGlow(0);
+      diver.night.on = false;
+      if (lampsBorrowed) lampsToCar();
+      lighting?.setTheme(themeKey);
+      return;
+    }
     savedBackground = scene.background;
+    waterLook();
+  };
+  const lampAt = new THREE.Vector3();
+  const lampDir = new THREE.Vector3();
+  /** 夜の海：ヘッドライトを、見ているほうへ向ける */
+  function updateNightSea(dt) {
+    if (!lampsBorrowed) return;
+    const [mine, hers] = headlights;
+    diver.headlamp(mine.position, lampDir, diveEye);
+    mine.target.position.copy(mine.position).add(lampDir);
+    mine.intensity = 75;
+    const lamp = diveGame?.lamp ?? null;
+    hers.intensity = lamp ? 45 : 0;
+    if (lamp) { hers.position.copy(lamp.pos); hers.target.position.copy(lampAt.copy(lamp.pos).add(lamp.dir)); }
+    diver.night.update(dt, diveEye, diver.swimSpeed, diveGame?.active ? diveGame.position : null, lamp);
+  }
+  waterLook = () => {
+    if (!diver.active) return;
+    const night = themeKey === 'night';
+    reef.setGlow(night ? 1.9 : 0);
+    if (night && lighting) lighting.sun.intensity *= 0.03;      // 月の光を弱める（砂の照り返しがぎらつかず、光るものが引き立つ。setTheme で戻る）
+    diver.night.on = night;
+    if (diveGame) diveGame.night = night;
+    if (night && !lampsBorrowed) lampsToDivers(); else if (!night && lampsBorrowed) lampsToCar();
+    // 背景も水の色に（何も描かれない所が黒く見えないように）
     const look = WATER_LOOK[themeKey] ?? WATER_LOOK.day;
     const WATER = look.water;
     diver.setSurface(look.surface);
@@ -1600,6 +1664,7 @@ export function createWorld(renderer, scene, {
       diver.tick(dt, diveEye);
       reefFish.update(dt, diveGame?.active ? [diveEye, diveGame.position] : [diveEye], diver.rings);
       lighting.setShadowFocus(diveEye.x, diveEye.z, reef.groundAt(diveEye.x, diveEye.z));
+      updateNightSea(dt);
     }
     // はじめてクジラを見つけた（女の子が乗った船から 90m 以内）。クジラのいる所から離れたら、また見つけられる
     if (boatNow) {

@@ -9,7 +9,9 @@ import * as THREE from 'three';
  *   マスク　　　……ガラス・青い枠・鼻の入る袋・顔に沿う黒いゴム・左右の留め具・平たいベルト
  *   フィン　　　……つま先を包むゴムの靴と、先の広がった板（両側の厚いふち・まん中の溝・先の切れこみ）
  */
-const mats = () => ({
+/** 材質とテクスチャは 1 回だけ作って、受付のタンクとも使い回す（潜るたびに作ると、消えずに残って増えていった） */
+let shared = null;
+const mats = () => (shared ??= {
   paint: new THREE.MeshStandardMaterial({ color: 0xf0b90c, roughness: 0.32, metalness: 0.15 }),
   metal: new THREE.MeshStandardMaterial({ color: 0xc9ced3, roughness: 0.24, metalness: 0.65 }),
   rubber: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.72, side: THREE.DoubleSide }),
@@ -17,6 +19,10 @@ const mats = () => ({
   strap: new THREE.MeshStandardMaterial({ color: 0x101215, roughness: 0.85 }),
   blue: new THREE.MeshStandardMaterial({ color: 0x1470c8, roughness: 0.38, metalness: 0.1, side: THREE.DoubleSide }),
   dark: new THREE.MeshStandardMaterial({ color: 0x23272d, roughness: 0.45, metalness: 0.1 }),
+  label: new THREE.MeshStandardMaterial({ map: labelTexture(), roughness: 0.45 }),
+  lens: new THREE.MeshStandardMaterial({ map: shineTexture(), transparent: true, roughness: 0.04, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }),
+  dial: new THREE.MeshStandardMaterial({ color: 0xe9eee6, roughness: 0.2 }),
+  light: new THREE.MeshBasicMaterial({ color: 0xf2fbff, fog: false }),
 });
 const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); return m; };
 
@@ -72,6 +78,19 @@ function labelTexture() {
   return t;
 }
 
+/** マスクのガラスの、うっすら見える斜めの光の帯 */
+function shineTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgba(150,215,240,0.05)'; x.fillRect(0, 0, 128, 64);
+  x.transform(1, 0, -0.5, 1, 30, 0);
+  x.fillStyle = 'rgba(255,255,255,0.14)'; x.fillRect(2, 0, 6, 64); x.fillRect(12, 0, 2, 64); x.fillRect(118, 0, 5, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** タンク（まん中が原点、上が +Y、長さ 0.46 とバルブ） */
 export function createTank(M = mats()) {
   const g = new THREE.Group();
@@ -81,7 +100,7 @@ export function createTank(M = mats()) {
   g.add(mesh(new THREE.LatheGeometry([V(0.0825, 0.139), V(0.08, 0.158), V(0.072, 0.18), V(0.058, 0.199), V(0.041, 0.212), V(0.028, 0.218), V(0.025, 0.226), V(0.025, 0.24), V(0.001, 0.24)], 32), M.metal));
   // 底のゴム
   g.add(mesh(new THREE.LatheGeometry([V(0.001, -0.232), V(0.07, -0.232), V(0.084, -0.222), V(0.087, -0.205), V(0.087, -0.172), V(0.0835, -0.168)], 32), M.rubber));
-  g.add(mesh(new THREE.CylinderGeometry(0.0836, 0.0836, 0.1, 32, 1, true).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map: labelTexture(), roughness: 0.45 }), 0, 0.06));     // 文字を後ろへ
+  g.add(mesh(new THREE.CylinderGeometry(0.0836, 0.0836, 0.1, 32, 1, true).rotateY(Math.PI / 2), M.label, 0, 0.06));     // 文字を後ろへ
   // バルブ：横向きの本体と、つまみ（溝つき）
   g.add(mesh(new THREE.CylinderGeometry(0.016, 0.019, 0.05, 16), M.metal, 0, 0.262));
   const cross = mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.075, 14), M.metal, 0.022, 0.272);
@@ -118,20 +137,12 @@ function createMask(M, eyes, strapRadius) {
   const nose = mesh(new THREE.SphereGeometry(1, 20, 14), M.rubber, 0, -0.031, 0.03);
   nose.scale.set(0.0165, 0.0175, 0.026);
   g.add(nose);
-  // ガラス：斜めの光の帯が、うっすら見える
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 64;
-  const x = c.getContext('2d');
-  x.fillStyle = 'rgba(150,215,240,0.05)'; x.fillRect(0, 0, 128, 64);
-  x.transform(1, 0, -0.5, 1, 30, 0);
-  x.fillStyle = 'rgba(255,255,255,0.14)'; x.fillRect(2, 0, 6, 64); x.fillRect(12, 0, 2, 64); x.fillRect(118, 0, 5, 64);
-  const shine = new THREE.CanvasTexture(c);
-  shine.colorSpace = THREE.SRGBColorSpace;
+  // ガラス
   const outline = ring(0.0655, 0.0335, 0, 0.017);
   const lensGeo = new THREE.ShapeGeometry(new THREE.Shape(outline.map((p) => new THREE.Vector2(p.x, p.y))));
   const uv = lensGeo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 0.131 + 0.5, uv.getY(i) / 0.067 + 0.5);
-  const lens = mesh(lensGeo, new THREE.MeshStandardMaterial({ map: shine, transparent: true, roughness: 0.04, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }), 0, 0, 0.0425);
+  const lens = mesh(lensGeo, M.lens, 0, 0, 0.0425);
   lens.renderOrder = 2;
   g.add(lens);
   // 左右の留め具と、頭の後ろへ回る平たいベルト
@@ -152,6 +163,20 @@ function createMask(M, eyes, strapRadius) {
   }
   belt.push(new THREE.Vector3(-0.081, 0.002, 0.004));
   g.add(mesh(ribbon(belt, (p) => new THREE.Vector3(p.x, 0, p.z + eyes.z), 0.017, 0.0028), M.rubber));
+  // ヘッドライト（夜だけ）：右の留め具の上に付けた、小さな筒のライト
+  const lamp = new THREE.Group();
+  lamp.name = 'DiveLamp';
+  const V = (r, y) => new THREE.Vector2(r, y);
+  const tube = mesh(new THREE.LatheGeometry([V(0.001, -0.032), V(0.009, -0.032), V(0.0105, -0.029), V(0.0105, 0.012), V(0.0135, 0.018), V(0.0145, 0.024), V(0.0145, 0.032), V(0.0125, 0.032), V(0.0115, 0.027)], 24), M.dark);
+  tube.rotation.x = Math.PI / 2;
+  const band = mesh(new THREE.TorusGeometry(0.0108, 0.0013, 6, 24), M.blue, 0, 0, 0.004);
+  const glow = mesh(new THREE.CircleGeometry(0.0118, 24), M.light, 0, 0, 0.0285);
+  glow.name = 'DiveLampGlass';
+  lamp.add(tube, band, glow, mesh(new THREE.BoxGeometry(0.01, 0.012, 0.022), M.dark, 0.006, -0.011, 0));
+  lamp.position.set(-0.0925, 0.022, 0.012);
+  lamp.visible = false;
+  g.add(lamp);
+  g.userData.lamp = lamp;
   g.position.set(0, eyes.y - 0.002, eyes.z);
   return g;
 }
@@ -440,7 +465,9 @@ export function createDiveGear({ vrm, torso, headOutline }) {
   const eyes = V(0, 0.03, 0.095);
   const [leftEye, rightEye] = [bone('leftEye'), bone('rightEye')];
   if (leftEye && rightEye) eyes.addVectors(leftEye.position, rightEye.position).multiplyScalar(0.5);
-  add(bone('head'), createMask(M, eyes, headOutline(eyes.y + 0.008)));
+  const mask = createMask(M, eyes, headOutline(eyes.y + 0.008));
+  add(bone('head'), mask);
+  const { lamp } = mask.userData;
   const second = createSecondStage(M);
   second.group.position.set(0, eyes.y - 0.068, eyes.z + 0.052);
   add(bone('head'), second.group);
@@ -456,7 +483,7 @@ export function createDiveGear({ vrm, torso, headOutline }) {
   gauge.set([V(0.03, 0.258, tz + 0.012), V(0.13, 0.2, tz + 0.03), V(0.16, 0.02, zb - 0.03), V(gx + 0.01, -0.1, 0), V(gx, -0.2, 0.05)]);
   const dial = new THREE.Group();
   const face = mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.014, 22), M.rubber);
-  const glass = mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.001, 22), new THREE.MeshStandardMaterial({ color: 0xe9eee6, roughness: 0.2 }), 0, 0.0075);
+  const glass = mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.001, 22), M.dial, 0, 0.0075);
   dial.add(face, glass);
   dial.rotation.set(Math.PI / 2 - 0.2, 0, -0.3);
   dial.position.set(gx, -0.215, 0.055);
@@ -477,6 +504,17 @@ export function createDiveGear({ vrm, torso, headOutline }) {
       line[3].set(Math.min(-0.13, end.x - 0.08), (shoulder + 0.05 + end.y) / 2, Math.max(0.05, end.z - 0.03));
       hose.set(line);
     },
+    /** マスクのヘッドライト（夜）を付ける・外す */
+    setLamp(v) { lamp.visible = Boolean(v); },
+    /** ヘッドライトの先の位置と向き（ワールド）。付けていなければ false */
+    lampPose(pos, dir) {
+      if (!lamp.visible) return false;
+      lamp.updateWorldMatrix(true, false);
+      pos.set(0, 0, 0.05).applyMatrix4(lamp.matrixWorld);
+      dir.set(0, 0, 1).transformDirection(lamp.matrixWorld);
+      return true;
+    },
+    /** 外す。材質とテクスチャは使い回すので、形だけ片づける */
     remove() { for (const p of parts) { p.parent?.remove(p); p.traverse((o) => { o.geometry?.dispose(); }); } },
   };
 }

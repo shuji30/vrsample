@@ -119,6 +119,25 @@ const SURFACE = {
     bump = n1.r * 0.022 - pore * 0.005;
     tone *= ( 0.6 + 0.75 * n1.r ) * ( 1.0 - 0.45 * pore );`,
 };
+/** 夜の海で、サンゴがほのかに光る強さ（昼・夕方は 0）と時間 */
+export const reefGlow = { amount: { value: 0 }, time: { value: 0 } };
+const GLOW = { rock: 0.07, maze: 0.42, polyp: 0.5, sponge: 0.4 };
+/** 光る色：その色を鮮やかにして、青緑へ寄せる。ふちほど明るく、場所ごとにゆっくり明るさが変わる。seed は場所（GLSL の式） */
+export function addGlow(shader, strength, seed) {
+  shader.uniforms.uGlow = reefGlow.amount;
+  shader.uniforms.uGlowTime = reefGlow.time;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform float uGlowTime;')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if ( uGlow > 0.0 ) {
+        vec3 c = diffuseColor.rgb;
+        float m = max( c.r, max( c.g, c.b ) ) + 0.001;
+        vec3 hue = mix( pow( c / m, vec3( 2.2 ) ), vec3( 0.03, 0.62, 0.85 ), 0.45 );
+        float rim = pow( 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ), 2.0 );
+        float wave = 0.55 + 0.45 * sin( uGlowTime * 0.6 + ${seed} );
+        totalEmissiveRadiance += hue * smoothstep( 0.02, 0.6, m ) * ( 0.45 + 1.1 * rim ) * wave * uGlow * ${strength.toFixed(3)};
+      }`);
+}
 /** 材質に、立体ノイズの色むらと凹凸を足す（すでにある onBeforeCompile ＝ ゆれ も残す） */
 export function textured(mat, kind) {
   const before = mat.onBeforeCompile;
@@ -155,6 +174,7 @@ export function textured(mat, kind) {
           vec3 grad = sign( det ) * ( dFdx( reefBump ) * r1 + dFdy( reefBump ) * r2 );
           normal = normalize( abs( det ) * normal - grad * 0.55 );
         }`);
+    addGlow(shader, GLOW[kind], 'vReef.x * 0.9 + vReef.z * 1.3');
   };
   mat.customProgramCacheKey = () => `${key}|reef-${kind}`;
   return mat;

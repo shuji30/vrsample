@@ -563,8 +563,11 @@ export function createCatchGame({ character, ball, camera, scene, voice = null, 
   function updateAlong(dt) {
     const inside = inRoom(player);
     if (inside && inRoom(body.position)) { body.drive(null); state = 'off'; return; }
+    // プレイヤーがメニューや地図で庭へ飛んだ：たどる跡が途切れ、まっすぐ向かうと家の壁に当たって進めないので、家を回る道順（goToSpot）で行く
+    const cut = body.position.z > OUTSIDE_Z && !inRoom(body.position)
+      && !trail.some((p) => p.distanceTo(tmp2.set(body.position.x, body.position.z)) < ALONG.jump);
     // 庭へ戻ってきたら、キャッチボールの構えへ
-    if (!inside && !playerAway() && inGarden(body.position)) {
+    if (!inside && !playerAway() && (inGarden(body.position) || cut)) {
       body.setAttend(true, { steady: true });
       spot = null;
       spotRetry = 0;

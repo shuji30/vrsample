@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { textPlane } from './textplane.js';
 import { ROOM, ANNEX, EAST_DOOR } from './room.js';
 import { gardenPath } from './catchball.js';
 import { BALL_R, TABLE, POCKETS, HEAD_SPOT, tableToWorld, detourAnnex, HOUSE_EAST } from './billiards.js';
@@ -22,7 +23,9 @@ import { girlName, escapeHtml } from './girlname.js';
  *     手球のどこを突くか（上 = 押し球、下 = 引き球、左右 = ひねり）は、矢印キーか、左の小さな手球をドラッグして選ぶ
  *     （突くと真ん中に戻る）
  *   - VR：右手にキュー。左手を右手の前（80cm 以内）に出すと、キューは右手 → 左手の向き（左手がブリッジ）。
- *     出さなければコントローラーの前へ。キューの先が手球に前向きに当たると、その速さで突く（0.2〜7m/s）。
+ *     出さなければコントローラーの前へ。狙った向き（床と平行な成分）に線が出る。
+ *     右のトリガーを押しているあいだ力がたまり（向きは押したときで止まる）、離すと手球のまんなかを突く。左のトリガーでやめる。
+ *     トリガーを使わず、本物のように突いてもよい：キューの先が手球に前向きに当たると、その速さで突く（0.2〜7m/s）。
  *     先が当たった所で、押し球・引き球・ひねりになる（手のぶれを拾いすぎないように、真ん中の近くは真ん中とみなす）
  * 女の子
  *   - 狙い：落とせる球とポケットの組を全部見て（手球 → 当てる所、的球 → ポケットの道に、ほかの球が無い）、
@@ -102,8 +105,8 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   const girlCue = makeCue();
   scene.add(playerCue, girlCue);
   // 狙いの線（PC）と、最初に当たる所のうすい輪
-  const aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }));
+  // 狙いの線。幅 8mm の帯（1 ピクセルの線は、VR ではほとんど見えなかった）
+  const aimLine = new THREE.Mesh(new THREE.PlaneGeometry(0.008, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
   aimLine.visible = false;
   aimLine.renderOrder = 3;
   scene.add(aimLine);
@@ -246,6 +249,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     girlCue.visible = false;
     aimLine.visible = false;
     ghost.visible = false;
+    stopVR();
     if (spinPad) spinPad.style.display = 'none';
     spinKeys.clear();
     if (hud) hud.style.display = 'none';
@@ -635,6 +639,54 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
   const prevTip = new THREE.Vector3();
   let hadTip = false;
   let hitCool = 0;
+  // トリガーで突く
+  const vrAim = new THREE.Vector3(0, 0, -1);
+  let vrAimOn = false;
+  let vrCharging = false;
+  let vrShots = 0;
+  const gauge = textPlane(512, 128, 0.11);
+  scene.add(gauge.sprite);
+  const vrTurn = () => isXR() && state === 'play' && turn === 'player' && phase === 'aim' && !B.moving;
+  /** 自分の番の VR：狙いの線・当たる所の輪・力のゲージ */
+  function aimVR(dt) {
+    const level = Math.hypot(axisV.x, axisV.z);
+    if (!vrCharging && playerCue.visible && level > 0.25) {
+      // 手のふるえをならす
+      tmp.set(axisV.x / level, 0, axisV.z / level);
+      if (vrAimOn) vrAim.lerp(tmp, Math.min(1, dt * 9)).normalize(); else vrAim.copy(tmp);
+      vrAimOn = true;
+    }
+    if (!vrAimOn) { aimLine.visible = ghost.visible = gauge.sprite.visible = false; return; }
+    if (vrCharging) charge = Math.min(1, charge + dt * 0.7);
+    const ball = tableToWorld(B.cue.x, B.cue.z, new THREE.Vector3());
+    drawAim(vrAim);
+    if (vrCharging) {
+      // ためているあいだは、キューを手球の後ろに見せる（ためるほど引く）
+      tmp.set(vrAim.x, -0.1, vrAim.z).normalize();
+      playerCue.position.copy(ball).addScaledVector(tmp, -(BALL_R + 0.02 + charge * 0.25));
+      playerCue.quaternion.setFromUnitVectors(up, tmp);
+      playerCue.visible = true;
+    }
+    gauge.sprite.visible = vrCharging || vrShots < 3;
+    gauge.sprite.position.copy(ball).setY(ball.y + 0.2);
+    if (vrCharging) gauge.write([charge >= 1 ? 'いっぱい！' : 'はなすと突く'], { box: true, bar: Math.round(charge * 40) / 40 });
+    else gauge.write(['右トリガー長押し'], { box: true });
+  }
+  function stopVR() { vrCharging = false; charge = 0; vrAimOn = false; gauge.sprite.visible = false; }
+  /** VR のトリガー（controllers.js から）。自分の番で使ったら true（物をつかまない） */
+  function triggerStart(c) {
+    if (!vrTurn() || c.userData.held) return false;
+    if (c === hand('right')) { if (!vrAimOn) return false; vrCharging = true; charge = 0; return true; }
+    if (vrCharging) { vrCharging = false; charge = 0; return true; }
+    return false;
+  }
+  function triggerEnd(c) {
+    if (!vrCharging || c !== hand('right')) return;
+    vrCharging = false;
+    if (charge < 0.07) { charge = 0; return; }      // ちょっと触れただけ（0.1 秒）なら、突かない
+    if (vrTurn()) { vrShots++; shoot('player', vrAim.x, vrAim.z, pcSpeed(charge)); hitCool = 1; }
+    charge = 0;
+  }
   const rightAt = new THREE.Vector3();
   const leftAt = new THREE.Vector3();
   const axisV = new THREE.Vector3();
@@ -659,7 +711,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     playerCue.quaternion.setFromUnitVectors(up, axisV);
     // 自分の番に、先が手球へ前向きに当たったら突く
     hitCool = Math.max(0, hitCool - dt);
-    if (hadTip && turn === 'player' && phase === 'aim' && hitCool === 0 && dt > 0 && !B.moving) {
+    if (hadTip && turn === 'player' && phase === 'aim' && hitCool === 0 && dt > 0 && !B.moving && !vrCharging) {
       const ball = tableToWorld(B.cue.x, B.cue.z, tmp);
       const seg = tmp2.subVectors(tipV, prevTip);
       const L2 = seg.lengthSq();
@@ -670,7 +722,8 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
       const cz = prevTip.z + seg.z * t;
       const near = Math.hypot(cx - ball.x, cy - ball.y, cz - ball.z) < BALL_R + 0.012;
       const forward = seg.dot(axisV) / dt;
-      if (near && forward > 0.15) {
+      // 狙っているあいだに先が触れただけでは突かない
+      if (near && forward > 0.4) {
         const hx = axisV.x;
         const hz = axisV.z;
         const hl = Math.hypot(hx, hz) || 1;
@@ -812,20 +865,27 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     desktop.controls.target.set(c.x, c.y, c.z);
     desktop.controls.update();
   }
+  /** 狙いの線（最初に当たる所まで）と、当たる所の輪 */
+  function drawAim(a) {
+    const hit = firstHit(B.cue.x, B.cue.z, a.x, a.z, 0);
+    const from = tableToWorld(B.cue.x, B.cue.z, new THREE.Vector3());
+    const to = tableToWorld(B.cue.x + a.x * hit.distance, B.cue.z + a.z * hit.distance, new THREE.Vector3());
+    from.y = to.y = TABLE.height + 0.004;
+    aimLine.position.addVectors(from, to).multiplyScalar(0.5);
+    aimLine.scale.z = Math.max(0.001, from.distanceTo(to));
+    aimLine.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
+    aimLine.visible = true;
+    ghost.visible = Boolean(hit.ball);
+    ghost.position.set(to.x, TABLE.height + 0.003, to.z);
+  }
+  /** ためた力（0〜1）→ 手球の速さ（m/s） */
+  const pcSpeed = (k) => 0.35 + k ** 1.5 * 6.2;
   function pcTurn(dt) {
     if (!pcTurnSet) { pcBehindBall(); pcTurnSet = true; charge = 0; charging = false; }
     moveSpin(dt);
     if (charging) charge = Math.min(1, charge + dt * 0.85);
     const a = pcAimDir();
-    // 狙いの線（最初に当たる所まで）と、当たる所の輪
-    const hit = firstHit(B.cue.x, B.cue.z, a.x, a.z, 0);
-    const from = tableToWorld(B.cue.x, B.cue.z, new THREE.Vector3());
-    const to = tableToWorld(B.cue.x + a.x * hit.distance, B.cue.z + a.z * hit.distance, new THREE.Vector3());
-    from.y = to.y = TABLE.height + 0.004;
-    aimLine.geometry.setFromPoints([from, to]);
-    aimLine.visible = true;
-    ghost.visible = Boolean(hit.ball);
-    ghost.position.set(to.x, TABLE.height + 0.003, to.z);
+    drawAim(a);
     // キュー（手球の後ろ。ためるほど引く）
     const ball = tableToWorld(B.cue.x, B.cue.z, new THREE.Vector3());
     const axis = new THREE.Vector3(a.x, -0.1, a.z).normalize();
@@ -842,7 +902,7 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     if (!(turn === 'player' && phase === 'aim' && charging)) { charging = false; return; }
     charging = false;
     const a = pcAimDir();
-    shoot('player', a.x, a.z, 0.35 + charge ** 1.5 * 6.2, { ...aimAt });
+    shoot('player', a.x, a.z, pcSpeed(charge), { ...aimAt });
     setSpin(0, 0);
     charge = 0;
   }
@@ -989,7 +1049,9 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     // PC の自分の番
     if (state === 'play' && turn === 'player' && phase === 'place') placeTurn();
     else if (!isXR() && state === 'play' && turn === 'player' && phase === 'aim') pcTurn(dt);
+    else if (vrTurn()) { aimVR(dt); showHud(); }
     else { aimLine.visible = false; ghost.visible = false; showHud(); }
+    if (!vrTurn() && (vrAimOn || vrCharging)) stopVR();
     switch (state) {
       case 'waitStand':
         if (!body.free && !body.driven) { body.requestStand(); break; }
@@ -1053,8 +1115,11 @@ export function createBilliardGame({ character, billiards, voice = null, scene, 
     bind(o) {
       controllers = o.controllers ?? controllers; desktop = o.desktop ?? desktop; isXR = o.isXR ?? isXR;
       // VR のフリーボール：トリガーで手球を置く
-      for (const c of o.controllers ?? []) if (!c.userData.billiardPlace) { c.userData.billiardPlace = true; c.addEventListener('selectstart', () => { if (isXR()) confirmPlace(); }); }
+      for (const c of o.controllers ?? []) if (!c.userData.billiardPlace) { c.userData.billiardPlace = true; c.addEventListener('selectstart', () => { if (isXR()) confirmPlace(); }); c.addEventListener('selectend', () => triggerEnd(c)); }
     },
+    triggerStart,
+    /** 検証用：VR の狙いと力 */
+    get vr() { return { on: vrAimOn, aim: { x: vrAim.x, z: vrAim.z }, charging: vrCharging, charge }; },
     get ballInHand() { return ballInHand; },
     /** 検証用：フリーボールの手球を置いて、狙う番へ */
     debugPlace(x, z) { if (phase === 'place' && canPlace(x, z)) { B.spotCue(x, z); return confirmPlace(); } return false; },

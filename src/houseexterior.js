@@ -107,17 +107,26 @@ function sidingTextures() {
   return { map: make(color, true), bump: make(bump, false) };
 }
 
-/** 外形が rect で、holes の穴をあけた厚さ depth の板（ローカル XY：x は面の中心が 0、y は地面から） */
+/** 外形が rect で、holes の穴をあけた厚さ depth の板（ローカル XY：x は面の中心が 0、y は地面から）。
+ *  下のふちまで届く穴は、穴ではなく外形の切り欠きにする（ふちに重なる穴は、面の張り方が崩れて、斜めの板が残った） */
 function panel(width, y0, y1, holes, depth) {
   const shape = new THREE.Shape();
+  const open = holes.filter((h) => h.sill <= y0).sort((a, b) => a.x - b.x);
   shape.moveTo(-width / 2, y0);
+  for (const h of open) {
+    shape.lineTo(h.x - h.w / 2, y0);
+    shape.lineTo(h.x - h.w / 2, h.head);
+    shape.lineTo(h.x + h.w / 2, h.head);
+    shape.lineTo(h.x + h.w / 2, y0);
+  }
   shape.lineTo(width / 2, y0);
   shape.lineTo(width / 2, y1);
   shape.lineTo(-width / 2, y1);
   shape.closePath();
   for (const h of holes) {
+    if (open.includes(h)) continue;
     const p = new THREE.Path();
-    const s = Math.max(h.sill, y0);
+    const s = h.sill;
     p.moveTo(h.x - h.w / 2, s);
     p.lineTo(h.x + h.w / 2, s);
     p.lineTo(h.x + h.w / 2, h.head);
@@ -199,11 +208,17 @@ export function createHouseExterior(parent) {
     const holes = f.holes.map((h) => ({ x: localX(f, u, h.at), w: h.w, sill: h.sill, head: h.head }));
     // 板張り（基礎の上から軒まで）
     add(panel(f.width, BASE, f.height, holes, T), siding, f, T);
-    // 基礎：地面に少し埋め、板張りより 1cm 引っ込める。床までの出入り口の前は切る
-    const doorways = holes.filter((h) => h.sill < 0.05).map((h) => ({ ...h, sill: -1, head: BASE + 0.01 }));
-    add(panel(f.width, -0.05, BASE, doorways, T * 0.5), concrete, f, T * 0.5);
-    // 板張りのいちばん下の水切り（細い金物）
-    box(f, 0, BASE + 0.008, T + 0.006, f.width, 0.016, 0.014, metal);
+    // 基礎と、板張りのいちばん下の水切り（細い金物）。床までの出入り口の前は切って、左右に分けて置く
+    // 基礎は地面に少し埋め、板張りより 1cm 引っ込める
+    let from = -f.width / 2;
+    for (const h of [...holes.filter((q) => q.sill < 0.05).sort((a, b) => a.x - b.x), null]) {
+      const to = h ? h.x - h.w / 2 : f.width / 2;
+      if (to - from > 0.01) {
+        box(f, (from + to) / 2, BASE / 2 - 0.025, T * 0.25, to - from, BASE + 0.05, T * 0.5, concrete);
+        box(f, (from + to) / 2, BASE + 0.008, T + 0.006, to - from, 0.016, 0.014, metal);
+      }
+      if (h) from = h.x + h.w / 2;
+    }
     // 窓と出入り口の枠（外へ 2.5cm 出る）。窓には水切り（窓台）
     for (const h of holes) {
       const C = 0.07;
@@ -242,7 +257,7 @@ export function createHouseExterior(parent) {
       floorGlow.rotation.x = -Math.PI / 2;
       floorGlow.rotation.z = Math.atan2(n.x, n.z);
       const cx = h.x + (x - h.x) * 0.4;
-      floorGlow.position.set(f.cx + u.x * cx + n.x * 0.75, 0.13, f.cz + u.z * cx + n.z * 0.75);
+      floorGlow.position.set(f.cx + u.x * cx + n.x * 0.75, f.name === 'front' ? 0.012 : 0.13, f.cz + u.z * cx + n.z * 0.75);
       floorGlow.renderOrder = 3;
       group.add(floorGlow);
     }

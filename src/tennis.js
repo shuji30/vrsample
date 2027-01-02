@@ -413,8 +413,10 @@ export function createRacketPhysics({ rackets, balls, onHit }) {
     const t = z0 > limit ? (z0 - limit) / (z0 - z1) : 0;
     contact.lerpVectors(local0, local1, t);
     // 楕円の内側か（球の半径の半分だけ甘くする。フレームに当たった球も返す）
-    const ex = contact.x / (a + r * 0.5);
-    const ey = contact.y / (b + r * 0.5);
+    // VR のサーブのトスは、面を 1.6 倍に広げて見る（手の届く感じがつかみにくいため）
+    const wide = data.serve ? 1.6 : 1;
+    const ex = contact.x / ((a + r * 0.5) * wide);
+    const ey = contact.y / ((b + r * 0.5) * wide);
     const radial = ex * ex + ey * ey;
     if (radial > 1) return false;
 
@@ -431,7 +433,7 @@ export function createRacketPhysics({ rackets, balls, onHit }) {
 
     // 面に垂直な成分は反発で返し、面に沿った成分は弦の摩擦で減らす。
     // 面の端で打つほど反発が落ちる（スイートスポットを外した感じ）
-    const e = RACKET_RESTITUTION * (1 - 0.45 * radial);
+    const e = RACKET_RESTITUTION * (1 - 0.45 * Math.min(1, radial));
     tangent.copy(relative).addScaledVector(normal, -approach).multiplyScalar(1 - RACKET_GRIP_LOSS);
     relative.copy(tangent).addScaledVector(normal, -e * approach);
     data.velocity.copy(racketVelocity).add(relative);

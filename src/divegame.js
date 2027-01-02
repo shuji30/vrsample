@@ -34,6 +34,57 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
   let gear = null;
 
   // --- 道具 ------------------------------------------------------------------------
+  /**
+   * 頭と髪の外側の形。頭の骨から高さ y の水平な切り口で、向きごとの半径を返す関数を作る（元の姿勢の頂点から測る）。
+   * ポニーテールや広がった髪は、OUTER で切る（ベルトはその内側を通る）
+   */
+  function headOutline(y) {
+    const N = 36;
+    const OUTER = 0.112;
+    const reach = new Array(N).fill(0);
+    const rawHead = character.vrm.humanoid.getRawBoneNode('head');
+    const skins = [];
+    character.vrm.scene.traverse((o) => { if (o.isSkinnedMesh && o.visible) skins.push(o); });
+    const owner = skins.find((m) => m.skeleton.bones.includes(rawHead));
+    if (owner) {
+      const at = new THREE.Vector3().setFromMatrixPosition(owner.skeleton.boneInverses[owner.skeleton.bones.indexOf(rawHead)].clone().invert());
+      const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const cut = [new THREE.Vector3(), new THREE.Vector3()];
+      const p = new THREE.Vector3();
+      for (const mesh of skins) {
+        const pos = mesh.geometry.attributes.position;
+        const index = mesh.geometry.index;
+        const count = index ? index.count : pos.count;
+        for (let i = 0; i + 2 < count; i += 3) {
+          for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, index ? index.getX(i + k) : i + k).applyMatrix4(mesh.bindMatrix).sub(at);
+          let n = 0;
+          for (let k = 0; k < 3 && n < 2; k++) {
+            const a = v[k];
+            const b = v[(k + 1) % 3];
+            if ((a.y < y) !== (b.y < y)) cut[n++].lerpVectors(a, b, (y - a.y) / (b.y - a.y));
+          }
+          if (n < 2) continue;
+          for (let s = 0; s <= 4; s++) {
+            p.lerpVectors(cut[0], cut[1], s / 4);
+            const r = Math.hypot(p.x, p.z);
+            if (r > 0.3) continue;       // 腕など
+            const slot = Math.round(((Math.atan2(p.x, p.z) / (Math.PI * 2) + 1) % 1) * N) % N;
+            reach[slot] = Math.max(reach[slot], Math.min(OUTER, r));
+          }
+        }
+      }
+    }
+    // 測れなかった向きは、となりの値で埋める（後頭部まで 4.5cm しかない子もいるので、小さい値は捨てない）
+    for (let pass = 0; pass < N && reach.includes(0) && reach.some(Boolean); pass++) for (let i = 0; i < N; i++) reach[i] ||= Math.max(reach[(i + N - 1) % N], reach[(i + 1) % N]);
+    for (let i = 0; i < N; i++) reach[i] ||= 0.095;
+    // ベルトは張っているので、細いへこみには沿わない（両どなりの平均より内へは入らない）
+    const taut = reach.map((r, i) => Math.max(r, (reach[(i + N - 1) % N] + reach[(i + 1) % N]) / 2));
+    return (angle) => {
+      const f = ((angle / (Math.PI * 2) + 1) % 1) * N;
+      const i = Math.floor(f);
+      return THREE.MathUtils.lerp(taut[i % N], taut[(i + 1) % N], f - i);
+    };
+  }
   function makeGear() {
     const humanoid = character.vrm?.humanoid;
     if (!humanoid) return null;
@@ -43,7 +94,7 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
     const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c012, roughness: 0.35, metalness: 0.3 });
     const black = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.55 });
     const blue = new THREE.MeshStandardMaterial({ color: 0x1f7fd0, roughness: 0.5 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.45 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.22, depthWrite: false });
     // タンクと背板（胸の骨の後ろ。正規化ボーンは休止姿勢で +Z が前）
     const tank = new THREE.Group();
     const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.56, 14), yellow);
@@ -56,22 +107,48 @@ export function createDiveGame({ character, diving, reef, fish = null, voice = n
     tank.add(plate);
     tank.position.set(0, -0.04, -0.2);
     add(bone('chest') ?? bone('upperChest') ?? bone('spine'), tank);
-    // マスク（目の前のガラスと黒いふち）とレギュレーター
+    // マスクとレギュレーター。頭の骨から目までの高さ・奥行きはモデルごとに違う（高さ 1.6〜4.9cm、前 8.4〜10.8cm）ので、
+    // 目の骨の真ん中を基準に置く（前は決まった位置で、花柄ワンピースなどではおでこに埋まっていた）
+    const eyes = new THREE.Vector3(0, 0.03, 0.095);
+    const [leftEye, rightEye] = [bone('leftEye'), bone('rightEye')];
+    if (leftEye && rightEye) eyes.addVectors(leftEye.position, rightEye.position).multiplyScalar(0.5);
     const mask = new THREE.Group();
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.07, 0.03), black);
+    // ふち：目と鼻を囲む筒。前の面は鼻先（目の骨から 4cm ほど前）より前、後ろはこめかみまで
+    const FRONT = 0.049;
+    const DEPTH = 0.059;
+    const oval = (path, w, h, r) => {
+      path.moveTo(-w + r, -h);
+      path.lineTo(w - r, -h); path.quadraticCurveTo(w, -h, w, -h + r);
+      path.lineTo(w, h - r); path.quadraticCurveTo(w, h, w - r, h);
+      path.lineTo(-w + r, h); path.quadraticCurveTo(-w, h, -w, h - r);
+      path.lineTo(-w, -h + r); path.quadraticCurveTo(-w, -h, -w + r, -h);
+      return path;
+    };
+    const rim = oval(new THREE.Shape(), 0.077, 0.045, 0.026);
+    rim.holes.push(oval(new THREE.Path(), 0.069, 0.037, 0.02));
+    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(rim, { depth: DEPTH, bevelEnabled: false, curveSegments: 8 }), black);
+    frame.position.z = FRONT - DEPTH;
     mask.add(frame);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.055, 0.012), glass);
-    lens.position.z = 0.017;
+    const lens = new THREE.Mesh(new THREE.ShapeGeometry(oval(new THREE.Shape(), 0.07, 0.038, 0.02), 8), glass);
+    lens.position.z = FRONT - 0.003;
     mask.add(lens);
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.008, 6, 20), black);
-    strap.rotation.x = Math.PI / 2;
-    strap.position.z = -0.08;
+    // ベルト：ふちの横から、髪の上を通って頭の後ろへ。頭と髪の大きさはモデルごとに違うので、測った外側に沿わせる
+    const radius = headOutline(eyes.y + 0.008);
+    const belt = [new THREE.Vector3(0.075, 0, 0)];
+    for (let i = 0; i <= 12; i++) {
+      const a = THREE.MathUtils.degToRad(70 + i * 18.33);     // 0° が顔の前、90° が左、180° が後ろ
+      const r = radius(a) + 0.003;
+      belt.push(new THREE.Vector3(Math.sin(a) * r, 0.012 * (1 - Math.cos(a)) / 2, Math.cos(a) * r - eyes.z));
+    }
+    belt.push(new THREE.Vector3(-0.075, 0, 0));
+    const strap = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(belt), 64, 0.005, 6), black);
+    strap.scale.y = 1.6;
     mask.add(strap);
-    mask.position.set(0, 0.075, 0.1);
+    mask.position.set(0, eyes.y - 0.004, eyes.z);
     add(bone('head'), mask);
-    const reg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.05, 8), black);
+    const reg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.05, 12), black);
     reg.rotation.x = Math.PI / 2;
-    reg.position.set(0, 0.015, 0.11);
+    reg.position.set(0, eyes.y - 0.068, eyes.z + 0.045);
     add(bone('head'), reg);
     // フィン（つま先の前へ長く）
     for (const side of ['left', 'right']) {

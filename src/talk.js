@@ -42,7 +42,7 @@ const ASKS = [
 ];
 const LEAVE = 'そろそろいこうか（立つ）';
 
-export function createTalk({ voice = null, body = null, interactables = null, chat = { ask: 0.45, idle: 30 } }) {
+export function createTalk({ voice = null, body = null, interactables = null, chat = { ask: 0.45, idle: 30 }, onAnswer = null }) {
   let picks = interactables;
   let active = false;
   let where = 'house';
@@ -194,6 +194,7 @@ export function createTalk({ voice = null, body = null, interactables = null, ch
       pending.in -= dt;
       if (pending.in <= 0) {
         voice?.say(pending.key);
+        onAnswer?.(pending.key, Boolean(pending.smile));
         if (pending.smile) body?.smile?.(2.5, 1);
         pending = null;
       }

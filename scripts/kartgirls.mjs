@@ -122,6 +122,10 @@ for (const { id } of GIRL_MODELS) {
   for (const [kind, lines] of Object.entries(g.lines)) for (const l of lines) if (!LINES[kind]?.includes(l)) { bad++; console.log(`外れ：${id} のせりふ「${l}」が voice.js の ${kind} にない`); }
   // その子だけのせりふ：場面の名前が正しいか、声が読める仮名だけか
   for (const [kind, lines] of Object.entries(g.own)) for (const l of lines) if (!LINES[kind] || !/^[ぁ-ゖァ-ヶー、。！？… ]+$/.test(l)) { bad++; console.log(`外れ：${id} のせりふ「${l}」（${kind}）は、場面が無いか、仮名でない字がある`); }
+  // 仲良くなると増えるせりふ（bondUp は、その段階に上がったときのひとこと）と、段階を待つせりふ
+  for (const [at, kinds] of Object.entries(g.bond ?? {})) for (const [kind, lines] of Object.entries(kinds)) for (const l of lines) if (!(at >= 1 && at <= 5) || !(LINES[kind] || kind === 'bondUp') || !/^[ぁ-ゖァ-ヶー、。！？… ]+$/.test(l)) { bad++; console.log(`外れ：${id} の段階 ${at} のせりふ「${l}」（${kind}）は、段階か場面が無いか、仮名でない字がある`); }
+  for (const l of Object.keys(g.from ?? {})) if (!Object.values(g.own).flat().includes(l)) { bad++; console.log(`外れ：${id} の from の「${l}」が own にない`); }
+  for (const key of g.agree ?? []) if (!LINES[key]) { bad++; console.log(`外れ：${id} の agree の「${key}」が voice.js にない`); }
   for (const [kind, name] of Object.entries(g.feel ?? {})) if (!LINES[kind] || !FEELINGS[name]) { bad++; console.log(`外れ：${id} の顔「${name}」（${kind}）は、場面か顔の名前が無い`); }
 }
 console.table(table);

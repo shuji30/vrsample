@@ -185,7 +185,11 @@ async function allTexts(girl = null) {
   // 女の子ごとの、その子だけのせりふ
   const { GIRL_PERSONALITIES } = await import(pathToFileURL(join(ROOT, 'src/girlpersonality.js')).href);
   const girls = girl ? [GIRL_PERSONALITIES[girl]] : Object.values(GIRL_PERSONALITIES);
-  for (const g of girls) for (const lines of Object.values(g.own)) for (const line of lines) texts.add(line);
+  for (const g of girls) {
+    for (const lines of Object.values(g.own)) for (const line of lines) texts.add(line);
+    // 仲良くなると増えるせりふ
+    for (const kinds of Object.values(g.bond ?? {})) for (const line of Object.values(kinds).flat()) texts.add(line);
+  }
   return [...texts];
 }
 

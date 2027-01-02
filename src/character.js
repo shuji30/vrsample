@@ -1612,7 +1612,8 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     for (const f of fingerNodes) {
       const g = gripSide[f.side] === null ? grip : gripSideNow[f.side];
       // 開いた平手（open）：指をほとんど伸ばす（台に置くブリッジの手）
-      const flat = hands[f.side]?.flat && hands.active ? 0.85 * (1 - edgeSoft[f.side]) : 0;
+      // 振る手も開く
+      const flat = Math.max(hands[f.side]?.flat && hands.active ? 0.85 * (1 - edgeSoft[f.side]) : 0, f.side === 'right' ? waveAmount * 0.8 : 0);
       f.node.rotation.set(0, 0, 0);
       f.node.rotation[f.axis] = ((f.angle + (f.grip - f.angle) * g * (1 - lapSoft[f.side])) * (1 - lapSoft[f.side] * (1 - (hands.active && hands[f.side].aside ? EDGE_FINGER_CURL * edgeSoft[f.side] : LAP_FINGER_CURL)))) * k * (1 - flat);
       if (held[f.side]) {
@@ -2237,7 +2238,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       if (!awake || elapsed > contactUntil || Math.abs(rel) > CONTACT.lose || distance > CONTACT.far + 1) {
         contact = false;
         contactLast = elapsed;
-        contactNext = elapsed + CONTACT.rest[0] + Math.random() * CONTACT.rest[1];
+        contactNext = elapsed + (CONTACT.rest[0] + Math.random() * CONTACT.rest[1]) * closeness.rest;
         // 目を離したら、すぐ別の所を見る
         idleUntil = 0;
       }
@@ -2254,7 +2255,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
       approach = false;
       contactEyes = near && eyesNext;
       eyesNext = Math.random() < CONTACT.eyesOnly;
-      contactUntil = elapsed + CONTACT.hold[0] + Math.random() * CONTACT.hold[1];
+      contactUntil = elapsed + (CONTACT.hold[0] + Math.random() * CONTACT.hold[1]) * closeness.hold;
       // 笑うのは、顔ごと向き合ったときだけ（横目のまま笑うと、不気味に見える）
       planSmile(!contactEyes && Math.random() < CONTACT.smile);
     }
@@ -2276,6 +2277,49 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
   const _headDir = new THREE.Vector3();
   const _headAt = new THREE.Vector3();
   const _headQuat = new THREE.Quaternion();
+  // 目を合わせる長さと、離しているあいだの長さの倍率（仲の良さで変わる。gestures.js）
+  let closeness = { hold: 1, rest: 1 };
+
+  /**
+   * 手を振る。右腕を上げて、ひじから先を左右に振る。体は相手のほうへ向ける（歩いていたら立ち止まる）。
+   * 手のひらは前、指は上、親指は顔のほう。ねじれは前腕と手首で分ける
+   */
+  let waveUntil = 0;
+  let waveStart = 0;
+  let waveAmount = 0;
+  const _wvF = new THREE.Vector3();
+  const _wvR = new THREE.Vector3();
+  const _wvD = new THREE.Vector3();
+  /** 腕が空いているか（座る・持つ・投げる・泳ぐ・伸ばすのどれもしていない） */
+  const armsFree = () => sitAmount < 0.02 && napAmount < 0.02 && !hands.active && armWant < 0.01 && armAmount < 0.05 && !throwPose && swimAmount < 0.01;
+  function applyWave(dt) {
+    const on = elapsed < waveUntil && armsFree();
+    if (!on) waveUntil = 0;
+    waveAmount += ((on ? 1 : 0) - waveAmount) * Math.min(1, dt * (on ? 6 : 5));
+    if (waveAmount < 0.004) { waveAmount = 0; return; }
+    const upper = bones.rightUpperArm;
+    const lower = bones.rightLowerArm;
+    const hand = bones.rightHand;
+    if (!upper || !lower || !hand) return;
+    const a = waveAmount * waveAmount * (3 - 2 * waveAmount);
+    group.updateMatrixWorld(true);
+    _wvF.set(Math.sin(yaw), 0, Math.cos(yaw));
+    _wvR.set(-Math.cos(yaw), 0, Math.sin(yaw));
+    const swing = Math.sin((elapsed - waveStart) * 11) * smoothstep(0.25, 0.6, elapsed - waveStart);
+    aimBone(upper, lower, _wvD.copy(_wvR).multiplyScalar(0.66).addScaledVector(_wvF, 0.42).setY(-0.5).normalize(), a);
+    aimBone(lower, hand, _wvD.copy(_wvR).multiplyScalar(0.2 + 0.3 * swing).addScaledVector(_wvF, 0.16).setY(1).normalize(), a);
+    // 手の向き：X = 指の逆、Y = 手の甲（後ろ）、Z = 親指（体の内側）
+    hand.getWorldPosition(_gX).sub(lower.getWorldPosition(_gY)).normalize();
+    _gX.addScaledVector(_wvR, 0.12 * swing).normalize().negate();
+    _gY.copy(_wvF).negate().addScaledVector(_gX, _wvF.dot(_gX)).normalize();
+    _gM.makeBasis(_gX, _gY, _gT.crossVectors(_gX, _gY));
+    hand.parent.getWorldQuaternion(_pq);
+    _bq.copy(_pq).invert().multiply(_gQ.setFromRotationMatrix(_gM));
+    hand.quaternion.slerp(_bq, a);
+    hand.updateMatrixWorld(true);
+    shareTwist(upper, lower, hand, 0.3);
+  }
+
   function trimAim(dt) {
     if (!((contact && !contactEyes) || (attend && steady)) || gaze > 0.45 || !bones.head || !camera) {
       const keep = Math.max(0, 1 - dt * 1.5);
@@ -4061,6 +4105,26 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     get hairWind() { return hairWind; },
     /** このあとすぐ、目を合わせる（届く所にいれば） */
     glance() { contactNext = Math.min(contactNext, elapsed); },
+    /** 目を合わせる長さ（hold）と、離しているあいだの長さ（rest）の倍率 */
+    setCloseness(value) { closeness = value ?? { hold: 1, rest: 1 }; },
+    /** 手を振る（seconds 秒）。腕がふさがっているとき・相手が横や後ろにいるときは振らず、false を返す */
+    wave(seconds = 2.4) {
+      if (!vrm || !camera || !armsFree()) return false;
+      if (!driver && state !== 'idle' && state !== 'walk') return false;
+      camera.getWorldPosition(_gazeAt);
+      const to = Math.atan2(_gazeAt.x - group.position.x, _gazeAt.z - group.position.z);
+      if (Math.abs(angleDelta(to, yaw)) > CONTACT.reach) return false;
+      waveStart = elapsed;
+      waveUntil = elapsed + seconds;
+      contact = true;
+      contactEyes = false;
+      contactStart = elapsed;
+      contactUntil = smileStop = elapsed + seconds + 1.2;
+      if (!driver && state === 'idle') { idleFace = to; stateUntil = Math.max(stateUntil, clock + seconds + 1.5); }
+      return true;
+    },
+    /** 検証用：手を振っている度合い */
+    get waving() { return waveAmount; },
     /** にっこり笑う（seconds 秒、strength 0..1） */
     smile(seconds = 2, strength = 1, kind = null) {
       // セリフに合わせた気持ち（emote）を出した直後は、ただの笑顔で上書きしない
@@ -4231,6 +4295,7 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     applyThrow();
     applyFootFloor();
     applyArms(dt);
+    applyWave(dt);
     applySwim(dt);
     applyFingers(dt);
     onPosed?.();

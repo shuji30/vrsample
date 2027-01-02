@@ -54,12 +54,20 @@ const OPENINGS = {
 function wallGeometry(width, height, openings, thickness) {
   const shape = new THREE.Shape();
   shape.moveTo(-width / 2, 0);
+  // 床まである出入り口は、穴ではなく外形の切り欠きにする（ふちに重なる穴は、面の張り方が崩れることがある）
+  for (const o of openings.filter((q) => q.sill <= 0).sort((a, b) => a.x - b.x)) {
+    shape.lineTo(o.x - o.width / 2, 0);
+    shape.lineTo(o.x - o.width / 2, o.head);
+    shape.lineTo(o.x + o.width / 2, o.head);
+    shape.lineTo(o.x + o.width / 2, 0);
+  }
   shape.lineTo(width / 2, 0);
   shape.lineTo(width / 2, height);
   shape.lineTo(-width / 2, height);
   shape.closePath();
 
   for (const o of openings) {
+    if (o.sill <= 0) continue;
     const hole = new THREE.Path();
     const x0 = o.x - o.width / 2;
     const x1 = o.x + o.width / 2;
@@ -183,8 +191,15 @@ function addWindowTrim(group, frameMaterial, sillMaterial, spec) {
   box(T, height + T * 2, D, width / 2 + T / 2, 0, D / 2, frameMaterial);
 
   if (spec.doorway) {
-    // 敷居。掃き出し窓なので窓台ではなく、床と地面をつなぐ框を置く
-    box(width + T * 2, 0.022, 0.14, 0, -height / 2 + 0.011, 0.02, sillMaterial);
+    // 敷居。室内の床の端から、壁の厚みをまたいで、外のデッキの上まで 1 枚で渡す
+    // （前は壁の厚みの途中で終わっていて、デッキとのあいだにすき間が見えた）
+    const inner = 0.11;                     // 内側の戸のレールまで
+    const outer = -ROOM.wall - 0.04;        // 外壁の板張り（2cm）を越えて、デッキに少し載せる
+    const y = -height / 2;
+    box(width, 0.024, inner - outer, 0, y + 0.01, (inner + outer) / 2, sillMaterial);
+    // 戸のレール（戸と同じ奥行きに 2 本）
+    const rail = new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.35, metalness: 0.8 });
+    for (const sash of spec.sashes) box(width, 0.006, 0.008, 0, y + 0.024, sash.z, rail);
   } else {
     // 窓台（室内に少し出す）
     box(width + T * 4, 0.03, sillDepth, 0, -height / 2 - 0.015, sillDepth / 2 - 0.02, sillMaterial);
@@ -374,6 +389,14 @@ export function createRoom(scene, tex) {
   ];
 
   for (const spec of windows) addWindowTrim(group, trimMaterial, trimMaterial, spec);
+
+  // ビリヤードの部屋への出入り口の敷居。両方の部屋の床のあいだ（壁の厚み 14cm）に、下の芝生が見えていた
+  {
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(ROOM.wall + 0.05, 0.02, EAST_DOOR.width), trimMaterial);
+    sill.position.set(ROOM.maxX + ROOM.wall / 2, 0.004, EAST_DOOR.z);
+    sill.receiveShadow = true;
+    group.add(sill);
+  }
 
   // ガラス。本物の transmission は WebXR で高くつくので、
   // ごく薄い加算のツヤだけ置いて「そこに板ガラスがある」ことを示す。

@@ -243,11 +243,12 @@ export function createImpactSound({ muted = false, volume = 0.6 } = {}) {
   }
 
   /**
-   * @param {'racket' | 'bounce' | 'net' | 'ballHit' | 'cushion' | 'pocket' | 'cue' | 'whaleBlow' | 'whaleSplash' | 'regIn' | 'bubbles'} kind
+   * @param {'racket' | 'bounce' | 'net' | 'ballHit' | 'cushion' | 'pocket' | 'cue' | 'whaleBlow' | 'whaleSplash' | 'regIn' | 'bubbles' | 'ring' | 'ringGold' | 'ringDone'} kind
    * @param {number} strength 0〜1
    * @param {{x,y,z}} [position] 鳴った所。あれば、聞く人から見た向きに振り分ける（大きさは strength で決める）
+   * @param {number} [pitch] 音の高さの倍率（ring だけ）
    */
-  function play(kind, strength = 1, position = null) {
+  function play(kind, strength = 1, position = null, pitch = 1) {
     if (muted || strength < 0.02 || !ensureContext()) return;
     if (context.state === 'suspended') context.resume().catch(() => {});
     if (context.state !== 'running') return;
@@ -257,7 +258,7 @@ export function createImpactSound({ muted = false, volume = 0.6 } = {}) {
       out = context.createGain();
       out.gain.value = volume;
       out.connect(sp.node);
-    } else if (kind === 'regIn' || kind === 'bubbles') {
+    } else if (kind === 'regIn' || kind === 'bubbles' || kind.startsWith('ring')) {
       // 自分の息は耳もとの音。水の中でも、外の音のようにはこもらせない
       out = context.createGain();
       out.gain.value = volume;
@@ -333,6 +334,15 @@ export function createImpactSound({ muted = false, volume = 0.6 } = {}) {
         tone(t, (240 + Math.random() * 420) * vary, (0.1 + Math.random() * 0.08) * s, 0.06, 'sine');
       }
       noise(now, 500 * vary, 0.7, 0.12 * s, 0.6);
+    } else if (kind.startsWith('ring')) {
+      // バブルリングをくぐった：泡がはじける「ぽこっ」と、やわらかい鈴。金の輪と、ひと区切りは音を重ねて上がる
+      tone(now, 420 * pitch, 0.16 * s, 0.07);
+      tone(now + 0.05, 640 * pitch, 0.13 * s, 0.07);
+      const notes = kind === 'ring' ? [784] : kind === 'ringGold' ? [784, 988, 1175] : [523, 659, 784, 1047];
+      notes.forEach((f, k) => {
+        tone(now + 0.08 + k * 0.1, f * pitch, 0.16 * s, 0.5);
+        tone(now + 0.08 + k * 0.1, f * 2 * pitch, 0.05 * s, 0.3);
+      });
     } else if (kind === 'whaleSplash') {
       // 大きな体が水に落ちる：「ザバーン」。低いどーんと、長く続く水の音
       const source = context.createBufferSource();

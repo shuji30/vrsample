@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { SEA_LEVEL } from './hill.js';
 import { REEF } from './reef.js';
+import { createBubbleRings } from './bubblerings.js';
+import { textPlane } from './textplane.js';
 
 /**
  * スキューバダイビング：浜の西のダイビングの受付（タンクの台と看板）で E（VR はトリガー）を押すと、
@@ -12,11 +14,14 @@ import { REEF } from './reef.js';
  *                R / F 見上げる・見下ろす。C で後ろからの視点
  *   VR        … 右トリガーで、見ている向き（上下も）へ進む。左トリガーで後ろへ。左スティックで向きを変える、
  *                右スティックの上下で上がる・下がる。体は起こしたまま（酔いにくいように）
+ *   ハンコン   … アクセルで見ている向きへ、ブレーキで後ろへ、ハンドルで向き、パドル（右 / 左）で上へ / 下へ（VR・PC とも）
  *   スマホ     … 右下の「進む」（W）・「上へ」（スペース）・「下へ」（G）、左下の ◀ ▶ で向き、画面をなぞって見まわす（上下も）、「浜へ」（E）
  *   ゲームパッド … 左スティック、RB で上へ、LB で下へ
  * 水面（の 35cm 下）より上・海の底や根より下へは行かない。サンゴ礁のまわり 30m より外へは出られない。
  *
- * 水の中：霧を青緑に濃くし（見通し 30m）、空も同じ色に。水面は下から見ると明るい波の天井。
+ * 泡の輪をくぐって点を稼ぐ（bubblerings.js）。
+ *
+ * 水の中：霧を青緑に濃くし（見通し 18m ほど）、空も同じ色に。水面は下から見ると明るい波の天井。
  * まわりに漂う白い粒（マリンスノー）、息を吐くたびに上がる泡（吸う音・泡の音）。
  * 水の中らしい見え方は world.js が setUnderwater で入れる（ここでは onUnderwater を呼ぶだけ）
  */
@@ -115,6 +120,11 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
   ceiling.rotation.x = Math.PI / 2;               // 表を下へ
   ceiling.position.set(REEF.x, SEA_LEVEL - 0.02, REEF.z);
   under.add(ceiling);
+  // 遠くの水：見通しより先を、霧の色の球でおおう（水平線のすき間から背景が細い線になって見えた。先の物も描かずに済む）
+  const far = new THREE.Mesh(new THREE.SphereGeometry(40, 24, 16), new THREE.MeshBasicMaterial({ color: 0x1d6f8c, side: THREE.BackSide, fog: true }));
+  far.renderOrder = -5;
+  far.frustumCulled = false;
+  under.add(far);
   // マリンスノー：目のまわり 8m に漂う白い粒
   const SNOW = 500;
   const snowPos = new Float32Array(SNOW * 3);
@@ -146,7 +156,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
   bx.beginPath(); bx.arc(16, 16, 12, 0, Math.PI * 2); bx.stroke();
   bx.fillStyle = 'rgba(220,250,255,0.25)'; bx.fill();
   bx.fillStyle = 'rgba(255,255,255,0.9)'; bx.beginPath(); bx.arc(11, 11, 3, 0, Math.PI * 2); bx.fill();
-  const bubbles = new THREE.Points(bubGeo, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(bc), size: 0.05, transparent: true, depthWrite: false }));
+  const bubbleTex = new THREE.CanvasTexture(bc);
+  const bubbles = new THREE.Points(bubGeo, new THREE.PointsMaterial({ map: bubbleTex, size: 0.05, transparent: true, depthWrite: false }));
   bubbles.frustumCulled = false;
   under.add(bubbles);
   let bubNext = 0;
@@ -160,6 +171,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
       bubVel[i] = 0.5 + Math.random() * 0.5;
     }
   }
+
+  const rings = createBubbleRings({ parent: under, floorAt: (x, z) => reef.floorAt(x, z), bubbleTexture: bubbleTex, blow });
 
   // --- ダイバー（プレイヤー） -------------------------------------------------------------
   const group = new THREE.Group();          // ダイバーの位置（見えない）
@@ -177,6 +190,12 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
   let active = false;
   let onUnderwater = null;
   let breath = 0;
+  // VR：潜りはじめに、泳ぎ方を目の前に出す（VR では画面の下の説明が見えない）
+  const HINT_TIME = 16;
+  const hint = textPlane(1024, 400, 0.5);
+  hint.sprite.visible = false;
+  under.add(hint.sprite);
+  let hintFor = 0;
   let onBreath = null;
   const dir = new THREE.Vector3();
   const _v = new THREE.Vector3();
@@ -219,6 +238,8 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
     state.pitch = 0.15;
     state.speed = 0;
     breath = 1.5;
+    hintFor = HINT_TIME;
+    rings.begin(pos, state.yaw);
     under.visible = true;
     reef.group.visible = true;
     onUnderwater?.(true);
@@ -273,6 +294,7 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
     end,
     set onUnderwater(fn) { onUnderwater = fn; },
     /** 下から見た水面の色（時間帯で変わる） */
+    rings,
     setSurface(hex) { ceiling.material.color.setHex(hex); },
     /** 息を吐いたとき（泡の音を鳴らす） */
     set onBreath(fn) { onBreath = fn; },
@@ -308,6 +330,9 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
       }
       const thrust = input.throttle - input.brake * 0.6;
       let rise = (input.handbrake ?? 0) > 0.5 || keys.has('Space') ? 1 : 0;
+      // ハンコンのパドル（シフトアップ / ダウンのキーとして届く）
+      if (keys.has('KeyX')) rise = 1;
+      if (keys.has('KeyZ')) rise -= 1;
       if (keys.has('KeyG') || (!touch() && (keys.has('ShiftLeft') || keys.has('ShiftRight')))) rise -= 1;
       if (xr) rise += xrRise();
       _v.copy(dir).multiplyScalar(thrust * MAX_SPEED);
@@ -336,14 +361,28 @@ export function createDiving({ scene, renderer, camera, reef, groundAt, beachGro
       }
       if (hud && !xr) {
         // スマホは水深だけ（操作は右下のボタンに名前で出ている）
-        hud.textContent = touch() ? `水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m`
-          : `水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m　W/S 進む・A/D 向き・スペース 上・Shift 下・R/F 見上げる/見下ろす・E 浜へ`;
+        hud.textContent = touch() ? `水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m　${rings.text}`
+          : `${rings.text}　水深 ${(SEA_LEVEL - pos.y).toFixed(1)}m　W/S 進む・A/D 向き・スペース 上・Shift 下・R/F 見上げる/見下ろす・E 浜へ`
+            + (input.kind === 'wheel' ? '　ハンコン：アクセル 進む・パドル 上/下' : '');
       }
     },
     /** 毎フレーム（乗っていなくても）：泡・マリンスノー・礁 */
     tick(dt, eye) {
       if (!under.visible) return;
       reef.update(dt, eye);
+      far.position.copy(eye);
+      // VR は頭の位置と向き、ほかは体の位置（後ろからの視点でも、体がくぐれば点になる）
+      const xr = renderer.xr.isPresenting;
+      if (xr) camera.getWorldDirection(dir);
+      rings.update(dt, xr ? eye : pos, xr ? Math.atan2(dir.x, dir.z) : state.yaw, { camera, xr });
+      hintFor = Math.max(0, hintFor - dt);
+      hint.sprite.visible = xr && hintFor > 0;
+      if (hint.sprite.visible) {
+        hint.write(['アクセル / 右トリガー：見ているほうへ進む', '見上げて進む：上へ　見下ろして進む：下へ', '右スティック / パドル：そのまま上・下', '左グリップ 長押し：浜へもどる'], { box: true });
+        hint.sprite.material.opacity = Math.min(1, hintFor);
+        hint.sprite.position.copy(eye).addScaledVector(dir, 2.2);
+        hint.sprite.position.y += 0.45;
+      }
       ripTex.offset.x += dt * 0.012;
       ripTex.offset.y += dt * 0.008;
       // マリンスノー：目のまわりへ回り込ませる

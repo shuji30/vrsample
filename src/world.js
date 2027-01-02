@@ -16,6 +16,8 @@ import { bindShaderPrep, prepare } from './shaderprep.js';
 import { createAmbience } from './ambience.js';
 import { startWantedPlays, currentPlay } from './plays.js';
 import { createMemory } from './memory.js';
+import { createFriendship, MAX_LEVEL } from './friendship.js';
+import { createGestures } from './gestures.js';
 import { createMapBoard } from './mapboard.js';
 import { createHouseExterior } from './houseexterior.js';
 import { PLATEAU } from './hill.js';
@@ -28,10 +30,10 @@ import { createLighting } from './lighting.js';
 import { createCharacter } from './character.js';
 import { createCatchGame } from './catchball.js';
 import { createVoice } from './voice.js';
-import { girlVoice } from './girlchoice.js';
+import { girlVoice, girlModelId } from './girlchoice.js';
 import { girlPersonality } from './girlpersonality.js';
 import { feelingFor, moodFor } from './emotions.js';
-import { createRacketPhysics, createRacket, createTennisBall, createBallBasket, NET, hitsNet, surfaceBounce, addMagnus, spinBounce } from './tennis.js';
+import { createRacketPhysics, createRacket, createTennisBall, createBallBasket, NET, hitsNet, onCourt, surfaceBounce, addMagnus, spinBounce } from './tennis.js';
 import { createTennisGame, HER_RACKET_SPOT } from './tennisgame.js';
 import { createDistantEngine, createImpactSound } from './audio.js';
 import { createPlaySounds } from './playsound.js';
@@ -76,6 +78,7 @@ import { createReef } from './reef.js';
 import { createReefFish } from './reeffish.js';
 import { createDiving } from './diving.js';
 import { createDiveGame } from './divegame.js';
+import { textPlane } from './textplane.js';
 import { createSeagulls } from './seagulls.js';
 import { createFlyingFish } from './flyingfish.js';
 import { createJetskiGame } from './jetskigame.js';
@@ -249,9 +252,17 @@ export function createWorld(renderer, scene, {
   const character = createCharacter(scene, { url: characterUrl, camera, wander, sit });
   // 投げられたボールを目で追わせる
   character.watch(furniture.ball);
+  // 仲の良さ（friendship.js）。?friend=1〜5 で段階を決めて開く（検証用）
+  const friendAsked = Number(new URLSearchParams(window.location.search).get('friend'));
+  let friendStorage = null;
+  try { friendStorage = window.localStorage; } catch { /* 覚えられなくてもよい */ }
+  const friendship = camera ? createFriendship({
+    id: girlModelId(), likes: girlPersonality().likes, storage: friendStorage,
+    fixed: friendAsked >= 1 && friendAsked <= MAX_LEVEL ? Math.floor(friendAsked) : null,
+  }) : null;
   // 女の子の声（音声合成 + 口の動き + 吹き出し）。?voice=off で声だけ切る
   const voice = camera ? createVoice({
-    character, scene, camera, muted: !voiceOn, ...girlVoice(), personality: girlPersonality(),
+    character, scene, camera, muted: !voiceOn, ...girlVoice(), personality: girlPersonality(), bondLevel: () => friendship?.level ?? 1,
     // セリフに合う気持ちを顔に出す（emotions.js）
     onLine: (kind, line) => { const f = feelingFor(kind, line, girlPersonality().feel); if (f) character.body.emote(f.name, f.seconds); },
   }) : null;
@@ -484,9 +495,37 @@ export function createWorld(renderer, scene, {
 
   // 放し飼いのコーギー「こむぎ」。庭と公園を歩きまわり、ときどき全力で走りまわる
   const corgiEye = new THREE.Vector3();
+  // 家の前の柵（真ん中の切れ目は通れる）と、庭の木・ベンチ・滑り台も通り抜けない
+  const corgiFence = (x, z, inset) => Math.abs(z - PARK.fence.z) < 0.06 + inset && Math.abs(x - PARK.fence.gapX) > PARK.fence.gap / 2 - inset && Math.abs(x - PARK.fence.gapX) < PARK.fence.length / 2 + inset;
+  /** 庭の物 o のまん中の線から (x, z) までの向きと距離 */
+  const fromObstacle = (o, x, z) => {
+    const ux = (o.x2 ?? o.x) - o.x;
+    const uz = (o.z2 ?? o.z) - o.z;
+    const k = ux || uz ? THREE.MathUtils.clamp(((x - o.x) * ux + (z - o.z) * uz) / (ux * ux + uz * uz), 0, 1) : 0;
+    const dx = x - o.x - ux * k;
+    const dz = z - o.z - uz * k;
+    return { dx, dz, d: Math.hypot(dx, dz) };
+  };
+  const corgiFree = (x, z, inset) => canStand(x, z, inset) && !corgiFence(x, z, inset) && PARK.obstacles.every((o) => fromObstacle(o, x, z).d >= o.r * 0.7 + inset);
+  const corgiClamp = (x, z, room, from = null) => {
+    let p = clampToBounds(x, z, room, from);
+    const inset = Math.min(room, 0.3);
+    // 丸い物は、まわりを滑るように外へ押し出す
+    for (const o of PARK.obstacles) {
+      const { dx, dz, d } = fromObstacle(o, p.x, p.z);
+      const keep = o.r * 0.7 + inset;
+      if (d < keep) p = d > 1e-4 ? { x: p.x + (dx / d) * (keep - d), z: p.z + (dz / d) * (keep - d) } : { x: p.x + keep, z: p.z };
+    }
+    if (corgiFence(p.x, p.z, inset)) {
+      const side = Math.sign((from ?? p).z - PARK.fence.z) || 1;
+      p = { x: p.x, z: PARK.fence.z + side * (0.061 + inset) };
+    }
+    return p;
+  };
   const corgi = camera ? createCorgi({
     scene,
-    clamp: (x, z, inset, from) => clampToBounds(x, z, inset, from),
+    clamp: corgiClamp,
+    canStand: corgiFree,
     groundHeight: (x, z) => groundHeight(x, z),
     playerPosition: () => camera.getWorldPosition(corgiEye),
     // 女の子がサーキットにいるあいだは、ついていかない
@@ -494,6 +533,7 @@ export function createWorld(renderer, scene, {
     ball: furniture.ball,
     boomerang,
     voice,
+    onPet: () => friendship?.corgi(),
     areas: [
       { minX: -5.5, maxX: 5.5, minZ: -13, maxZ: -4.5 },     // 庭
       { minX: HOUSE_EAST + 0.8, maxX: 21, minZ: -5, maxZ: 4 }, // 家の右（GT3 の所。ビリヤードの部屋より東）
@@ -643,12 +683,12 @@ export function createWorld(renderer, scene, {
       }
     };
   }
-  // 水の中の見え方：霧を青緑に濃く（見通し 30m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
+  // 水の中の見え方：霧を青緑に濃く（18m 先は見えない。夜は 14m）、空も同じ色に。出たら、いまの時間の見え方へ戻す
   // 時間帯ごとの、水の色・水面の色・差しこむ光の強さ（夜は、月明かりだけの暗い青）
   const WATER_LOOK = {
-    day: { water: 0x1d6f8c, surface: 0xffffff, light: 1 },
-    sunset: { water: 0x2b5a72, surface: 0xf0b9a0, light: 0.6 },
-    night: { water: 0x0a2b47, surface: 0x2c4f78, light: 0.2 },
+    day: { water: 0x1d6f8c, surface: 0xffffff, light: 1, far: 18 },
+    sunset: { water: 0x2b5a72, surface: 0xf0b9a0, light: 0.6, far: 17 },
+    night: { water: 0x0a2b47, surface: 0x2c4f78, light: 0.2, far: 14 },
   };
   let savedBackground = null;
   diver.onUnderwater = (on) => {
@@ -660,13 +700,20 @@ export function createWorld(renderer, scene, {
     const WATER = look.water;
     diver.setSurface(look.surface);
     reef.setLight(look.light);
+    diver.rings.setLight(look.light);
     scene.background = new THREE.Color(WATER);
-    if (scene.fog) { scene.fog.color.setHex(WATER); scene.fog.near = 1; scene.fog.far = 32; }
+    if (scene.fog) { scene.fog.color.setHex(WATER); scene.fog.near = 0.5; scene.fog.far = look.far; }
     const u = park.skyUniforms;
     for (const k of ['topColor', 'bottomColor', 'horizonColor']) u[k]?.value.setHex(WATER);
     // 水の中では、太陽・月・星・光の輪・夕方の帯を描かない（水面の上に戻ると setTheme で戻る）
     if (u.discRadius) { u.discRadius.value = 0; u.glowColor.value.setHex(0); u.bandColor.value.setHex(0); u.stars.value = 0; u.cloudAmount.value = 0; }
   };
+  // バブルリングをくぐった音（続けるほど高く）。女の子も喜ぶ
+  diver.rings.onPass = ({ chain, gold }) => {
+    impact.play(gold ? 'ringGold' : 'ring', 0.7, null, 2 ** (Math.min(chain - 1, 7) / 6));
+    if (gold && diveGame?.active) character.body.emote('ooyorokobi', 2.5);
+  };
+  diver.rings.onFinish = () => { impact.play('ringDone', 0.8); if (diveGame?.active) character.body.emote('ooyorokobi', 4); };
   // 息の音：吸う（シューッ）と、吐いた泡（ぶくぶく）
   diver.onBreath = (kind) => impact.play(kind === 'in' ? 'regIn' : 'bubbles', 0.55);
   whales.onBreach = (x, y, z) => whaleWatch(x, y, z, 'whaleJump', 1);
@@ -747,7 +794,10 @@ export function createWorld(renderer, scene, {
   // 座れる所（ソファー・食卓の椅子・庭のベンチ・パラソルの下）。座ると女の子が来て、隣か向かいで話す
   const seats = createSeats();
   scene.add(seats.group);
-  const talk = camera ? createTalk({ voice, body: character.body, chat: girlPersonality().chat }) : null;
+  const talk = camera ? createTalk({ voice, body: character.body, chat: girlPersonality().chat,
+    // 気の合う返事：その子の agree にあるもの。決めていない子は、女の子が笑う返事
+    onAnswer: (key, smile) => { if (girlPersonality().agree?.includes(key) ?? smile) friendship?.talked(key); },
+  }) : null;
   if (talk) scene.add(talk.vrPanel);
   const seatEye = new THREE.Vector3();
   const seatGame = talk ? createSeatGame({ character, talk, voice, playerHead: (out) => camera.getWorldPosition(out), isNight: () => themeKey === 'night' }) : null;
@@ -765,11 +815,34 @@ export function createWorld(renderer, scene, {
   void seatEye;
   /** 看板：砂浜へ / 丘の上へ。暗くしてから、プレイヤー（main.js の onPlayerTravel）と女の子を移す */
   const travelPoint = new THREE.Vector3();
+  /**
+   * 砂浜・飛行場に着いたことを、そこの遊びに知らせる（女の子も来る）。丘の上の遊びを女の子がまだ片づけている
+   * （カートを止める・馬から降りるなど）あいだは待つ。途中で呼ぶと、乗り物に付いたまま砂浜へ移ってしまう
+   */
+  let arriving = null;
+  const HILL_PLAYS = ['kart', 'bike', 'seesaw', 'buranko', 'fishing', 'horse', 'carousel', 'f40', 'ferris', 'coaster', 'golf', 'billiard', 'seat'];
+  function arrive(where) { arriving = where; checkArriving(); }
+  function checkArriving() {
+    if (!arriving || HILL_PLAYS.some((name) => plays[name]?.active)) return;
+    const game = arriving === 'beach' ? beachGame : cessnaGame;
+    if (game) game.playerHere = true;
+    arriving = null;
+  }
+  /** 砂浜から (x, z) へ離れる：海の遊びと砂浜の席をその場で終えて、女の子もそこへ */
+  function leaveBeach(x, z) {
+    const sea = [cruiserGame, jetskiGame, diveGame].filter((g) => g?.active && g.state !== 'waitStand');
+    if (seatGame?.active && seatGame.spot?.where === 'beach') sea.push(seatGame);
+    for (const g of sea) (g.cancel ?? g.finish)();
+    travelPoint.set(x, 0, z);
+    if (beachGame?.wanted) { beachGame.playerHere = false; beachGame.leave(travelPoint); }
+    else if (sea.length) character.body.position.set(x + 1.1, 0, z + 0.6);
+  }
   function travel(dest) {
     blackout();
+    arriving = null;
     if (dest === 'airfield') {
       onPlayerTravel?.(AIRFIELD_ARRIVAL.x, AIRFIELD_ZONE.y, AIRFIELD_ARRIVAL.z, { x: -0.9, z: -0.45 });
-      if (cessnaGame) cessnaGame.playerHere = true;
+      arrive('airfield');
       return;
     }
     if (dest === 'hillFromAirfield') {
@@ -781,7 +854,7 @@ export function createWorld(renderer, scene, {
     if (dest === 'beach') {
       beach.bottomPoint(travelPoint);
       onPlayerTravel?.(travelPoint.x, travelPoint.y, travelPoint.z - 0.4, { x: 0, z: -1 });
-      if (beachGame) beachGame.playerHere = true;
+      arrive('beach');
     } else {
       beach.topPoint(travelPoint);
       onPlayerTravel?.(travelPoint.x, 0, travelPoint.z, { x: 0, z: 1 });
@@ -790,7 +863,7 @@ export function createWorld(renderer, scene, {
   }
   let onPlayerTravel = null;
   /**
-   * 地図（map.js）で選んだ所へ移る。暗くしてから。乗り物に乗っている・座っているあいだは main.js が呼ばない。
+   * 地図（map.js）で選んだ所へ移る。暗くしてから。乗り物に乗っている・座っているときは、main.js が先に降ろす。
    * (x, z) が歩けない所（池の水・遊具の中・矩形の外）なら、いちばん近い歩ける所へ。
    * 砂浜と丘の上・飛行場のあいだを行き来するときは、看板と同じく砂浜・飛行場の遊びに知らせる（女の子も移る）。
    * 女の子はふだんは移さない（キャッチボールは庭へ連れ戻すので）。遊びを始めると、いつものように来る
@@ -799,7 +872,7 @@ export function createWorld(renderer, scene, {
   function mapTravel(x, z, look = null, dest = null) {
     // 看板と同じ行き来（飛行場）。砂浜にいたら、丘の上を通って行く扱いにする
     if (dest) {
-      if (beachGame?.wanted) { beachGame.playerHere = false; travelPoint.set(HILL_RETURN.x, 0, HILL_RETURN.z); beachGame.leave(travelPoint); }
+      leaveBeach(HILL_RETURN.x, HILL_RETURN.z);
       travel(dest);
       return true;
     }
@@ -813,11 +886,10 @@ export function createWorld(renderer, scene, {
     look = len > 1e-4 ? { x: look.x / len, z: look.z / len } : { x: 0, z: -1 };
     const toBeach = inBeach(p.x, p.z) || onPier(p.x, p.z);
     blackout();
+    arriving = null;
     onPlayerTravel?.(p.x, groundHeight(p.x, p.z), p.z, look);
-    if (beachGame) {
-      if (toBeach && !beachGame.wanted) beachGame.playerHere = true;
-      else if (!toBeach && beachGame.wanted) { beachGame.playerHere = false; travelPoint.set(p.x, 0, p.z); beachGame.leave(travelPoint); }
-    }
+    if (!toBeach) leaveBeach(p.x, p.z);
+    else if (!beachGame?.wanted) arrive('beach');
     if (cessnaGame?.wanted) { cessnaGame.playerHere = false; travelPoint.set(p.x, 0, p.z); cessnaGame.leave(travelPoint); }
     return true;
   }
@@ -897,6 +969,57 @@ export function createWorld(renderer, scene, {
       catchGame?.resume();
     };
   }
+
+  // --- VR のサーブ：ラケットを持っていないほうの手のトリガーで、球がかごから出て、打ちやすい所へゆっくり上がる ------------
+  const serveHead = new THREE.Vector3();
+  const serveDir = new THREE.Vector3();
+  const serveHint = textPlane(512, 110, 0.055);
+  scene.add(serveHint.sprite);
+  let serveCount = 0;
+  let serveWait = 0;
+  /** プレイヤーが VR で、ラケットを持って、コートの手前側にいるか */
+  function canServe() {
+    const d = furniture.racket.userData;
+    if (!tennisGame || !renderer.xr.isPresenting || !d.held || d.heldBy !== 'player') return false;
+    camera.getWorldPosition(serveHead);
+    return onCourt(serveHead.x, serveHead.z) && serveHead.z > NET.z + 0.6;
+  }
+  function serveToss() {
+    if (!canServe() || serveWait > 0) return false;
+    // かごから 1 つ。空なら、止まっている球（こちら側を先に。無ければネットの向こうの球も）
+    const still = tennisBalls.filter((b) => !b.userData.held && !b.userData.inBasket && !b.userData.serve && b.userData.velocity.lengthSq() < 0.05);
+    const ball = basket.take() ?? still.find((b) => b.position.z > NET.z) ?? still[0];
+    if (!ball) return false;
+    // ラケットを持つ手の側の、顔の少し前。目の高さから 20cm あまり上がって、ゆっくり下りてくる
+    camera.getWorldDirection(serveDir).setY(0);
+    if (serveDir.lengthSq() < 1e-4) serveDir.set(0, 0, -1);
+    serveDir.normalize();
+    const side = furniture.racket.parent?.userData.handedness === 'left' ? -1 : 1;
+    ball.position.set(serveHead.x + serveDir.x * 0.55 - serveDir.z * 0.25 * side, serveHead.y, serveHead.z + serveDir.z * 0.55 + serveDir.x * 0.25 * side);
+    ball.userData.velocity.set(0, 1.0, 0);
+    ball.userData.spin.set(0, 0, 0);
+    tennisGame.startServe(ball);
+    serveCount++;
+    serveWait = 0.8;
+    return true;
+  }
+  /** 手で上げたトスも、同じようにゆっくりにする（ラケットを持って、上へ離したとき） */
+  function handToss(ball) {
+    if (!canServe() || ball.userData.velocity.y < 0.4) return;
+    const v = ball.userData.velocity;
+    v.set(v.x * 0.3, Math.min(1.3, v.y * 0.5), v.z * 0.3);
+    tennisGame.startServe(ball);
+  }
+  function updateServe(dt) {
+    tennisGame?.tickServe(dt);
+    serveWait = Math.max(0, serveWait - dt);
+    const other = serveCount < 3 && canServe() ? controllersOf?.().find((c) => c.visible && !c.userData.held) : null;
+    serveHint.sprite.visible = Boolean(other) && serveWait === 0;
+    if (!serveHint.sprite.visible) return;
+    other.getWorldPosition(serveHint.sprite.position).y += 0.11;
+    serveHint.write(['トリガーでトス'], { box: true });
+  }
+  let controllersOf = null;
 
   // 歩ける範囲。掃き出し窓から庭へ出られるようになったので、単純な箱ひとつ
   // ではなく「部屋」「窓の通り道」「庭」の 3 つの矩形の和で表す。隣り合う
@@ -1041,18 +1164,28 @@ export function createWorld(renderer, scene, {
     vrm.scene.visible = !inside;
   }
 
+  /** (x, z) が、建物・乗り物・台などの中か（inset ぶんの余白つき） */
+  function solidAt(x, z, inset) {
+    const gt3Blocks = !gt3.state.atCircuit && Math.abs(x - GT3_PARK.x) < 2.5 + inset && Math.abs(z - GT3_PARK.z) < 1.2 + inset;
+    // ガレージの壁と、ガレージに止めてあるカブリオレ（走りに出ているあいだは、その場所を歩ける）
+    const f40Blocks = f40AtHome() && Math.abs(x - F40_PARK.x + 0.04) < 2.45 + inset && Math.abs(z - F40_PARK.z) < 1.0 + inset;
+    // ビリヤードの部屋の外壁と、台
+    return gt3Blocks || f40Blocks || stableBlocks(x, z, inset) || carouselBlocks(x, z, inset) || ferrisBlocks(x, z, inset)
+      || road.garageBlocks(x, z, inset) || annexBlocks(x, z, inset) || tableBlocks(x, z, inset);
+  }
+  /** (x, z) に立てるか（押し戻さずに、立てるかどうかだけ答える。clampToBounds は from が無いと、物の中でもそのまま返す） */
+  function canStand(x, z, inset) {
+    if (solidAt(x, z, inset) || inPond(x, z, inset + 0.2)) return false;
+    const q = clampToRegions(x, z, inset);
+    return q.x === x && q.z === z;
+  }
   function clampToBounds(x, z, inset = 0, from = null) {
     const p = clampToRegions(x, z, inset, from);
     // 池の水の上には入れない（縁の石のぶん 0.2m 広く見る）。直前の点が池の外なら、
     // 縁に沿って滑らせる（桟橋の先から横へ落ちたとき、縁まで大きく飛ばさないように）
     // 厩の建物と馬場の柵、メリーゴーランドの回転台も同じように（馬場の入口は通れる）
     // 飾ってある GT3（丘の上にあるとき）も、歩いて通り抜けない
-    const gt3Blocks = (x, z) => !gt3.state.atCircuit && Math.abs(x - GT3_PARK.x) < 2.5 + inset && Math.abs(z - GT3_PARK.z) < 1.2 + inset;
-    // ガレージの壁と、ガレージに止めてあるカブリオレ（走りに出ているあいだは、その場所を歩ける）
-    const f40Blocks = (x, z) => f40AtHome() && Math.abs(x - F40_PARK.x + 0.04) < 2.45 + inset && Math.abs(z - F40_PARK.z) < 1.0 + inset;
-    // ビリヤードの部屋の外壁と、台
-    const solid = (x, z) => stableBlocks(x, z, inset) || carouselBlocks(x, z, inset) || ferrisBlocks(x, z, inset) || gt3Blocks(x, z) || road.garageBlocks(x, z, inset) || f40Blocks(x, z)
-      || annexBlocks(x, z, inset) || tableBlocks(x, z, inset);
+    const solid = (x, z) => solidAt(x, z, inset);
     if (solid(p.x, p.z)) {
       if (!from) return p;
       // 直前の点がもう壁（の余白）の中なら、いちばん近い空いている点（ふつうは入ってきた側）を直前の点とみなす。
@@ -1375,6 +1508,7 @@ export function createWorld(renderer, scene, {
       ambience.update(dt, { theme: themeKey, ...place, eye: ambienceEye, cliffZ: PLATEAU.minZ });
     }
     checkStairsGate(dt);
+    checkArriving();
     // 暗くした幕を、少し待ってから明ける
     if (fade > 0) {
       fade = Math.max(0, fade - dt / 0.9);
@@ -1383,7 +1517,7 @@ export function createWorld(renderer, scene, {
     }
     character.body.curtain = fade > 0.9;   // 真っ暗なあいだに、女の子を乗り口の近くへ移してよい（character.js の approach）
     // サーキットにいるあいだは、女の子はレースだけ（庭の遊びは止めておく）
-    if (gt3Race?.active) { gt3Race.update(dt); memory?.notePlay('gt3'); }
+    if (gt3Race?.active) { gt3Race.update(dt); memory?.notePlay('gt3'); if (['lights', 'race', 'done'].includes(gt3Race.state)) friendship?.playing('gt3', dt); }
     else {
     // 遊びの始まりと、いま女の子を使っている遊び（plays.js。ROADMAP 7）。
     // ビリヤードの部屋・パットゴルフの芝地にいるかは、決める前に入れておく
@@ -1404,6 +1538,9 @@ export function createWorld(renderer, scene, {
     const play = currentPlay(plays);
     memory?.notePlay(play);
     memory?.noteRally(catchGame?.stats?.rally);
+    // キャッチボールは、待っているだけのときも play が 'catch' なので、ラリーが続いたら数える
+    if (play !== 'catch') friendship?.playing(play, dt);
+    else if (catchGame?.stats?.rally >= 3) friendship?.played('catch');
     mapBoard?.update(dt, { ready: character.body.loaded && (lighting?.prepared ?? true), day: themeKey === 'day' });
     // ポケバイは下で動かす（女の子が見ていないあいだもラップを数える）
     if (play === 'catch') catchGame?.update(dt);
@@ -1493,6 +1630,7 @@ export function createWorld(renderer, scene, {
     }
     character.body.setFloorAt(ferrisDeckY);
     character.body.setMood(moodFor(character.state, { coaster: coaster.section, fireworks: fireworks.active }));
+    gestures?.update(dt, gt3Race?.active ? 'gt3' : currentPlay(plays));
     character.update(dt);
     hideGirlIfInside();
     tennisGame?.afterPose();
@@ -1511,6 +1649,7 @@ export function createWorld(renderer, scene, {
       button.material.emissiveIntensity = 0.1 + data.press * 0.9;
     }
 
+    updateServe(dt);
     // --- 小物の簡易物理 ----------------------------------------------------
     for (const prop of grabbables) {
       const data = prop.userData;
@@ -1532,7 +1671,7 @@ export function createWorld(renderer, scene, {
       // マグヌス効果（回転で曲がる。tennis.js と先読みで同じ式を使う）
       addMagnus(data.velocity, data.spin, data, dt);
 
-      data.velocity.y += GRAVITY * dt;
+      data.velocity.y += GRAVITY * (data.gravity ?? 1) * dt;
       prop.position.addScaledVector(data.velocity, dt);
       netCollision(prop, prevZ);
       backstopCollision(prop, prevZ);
@@ -1657,7 +1796,12 @@ export function createWorld(renderer, scene, {
     tennis: tennisGame, catch: catchGame,
   };
   // 思い出ノートと思い出ボード（memory.js。ROADMAP 8）。ボードは家の奥の壁（本棚と扉のあいだ）
-  const memory = camera ? createMemory(room.group, { x: -0.3, y: 1.45, z: ROOM.maxZ - 0.015, yaw: Math.PI }) : null;
+  const memory = camera ? createMemory(room.group, { x: -0.3, y: 1.45, z: ROOM.maxZ - 0.015, yaw: Math.PI }, { hearts: () => friendship.level }) : null;
+  friendship?.onLevelUp(() => memory.redraw());
+  // 手を振る・目を合わせる長さ（gestures.js）。家の中と外では、壁ごしになるので気づかない
+  const gestures = camera ? createGestures({
+    body: character.body, camera, voice, friendship, bonded: Boolean(girlPersonality().bond), sees: (a, b) => eyeInHouse(a) === eyeInHouse(b),
+  }) : null;
   const interactables = [...grabbables.filter((prop) => prop.userData.grabbable), ...buttons, karts.player.body, bike.body, seesaw.body, buranko.body, fishing.body, horse.body, carousel.body, ferris.body, coaster.body, cruiser.body, jetski.body, cessna.body, ...cessna.interactables, gt3.body, f40.body, ...beach.interactables, ...seats.bodies, ...(corgi ? [corgi.body] : [])];
   // 会話の札（VR）は、出しているあいだだけこの表に入る
   if (talk) talk.interactables = interactables;
@@ -1799,6 +1943,10 @@ export function createWorld(renderer, scene, {
     bounds: regions,
     ambience,
     memory,
+    friendship,
+    gestures,
+    /** いまの女の子との仲を、はじめからにする（設定の画面） */
+    resetFriendship() { friendship?.reset(); gestures?.applyGaze(); memory?.redraw(); },
     mapBoard,
     /** いま女の子を使っている遊びの名前（plays.js。'catch' はキャッチボール・ふだんのとき） */
     get currentPlay() { return currentPlay(plays); },
@@ -2018,6 +2166,10 @@ export function createWorld(renderer, scene, {
     character,
     catchGame,
     tennisGame,
+    serveToss,
+    handToss,
+    /** VR の両手（controllers.js が渡す） */
+    set controllers(list) { controllersOf = () => list; },
     herRacket,
     voice,
     update,

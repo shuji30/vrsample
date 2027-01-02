@@ -689,9 +689,10 @@ function saveVoice(name) {
  * @param {boolean} [options.muted] 声を出さない（吹き出しと口だけ）
  * @param {number} [options.tone] 声の高さと速さの倍率（src/girlchoice.js の girlVoice）
  * @param {object|null} [options.personality] 女の子の性格（せりふの選び方。src/girlpersonality.js）
+ * @param {() => number} [options.bondLevel] 仲の良さの段階（1〜5。friendship.js）。personality の bond と from が効く
  * @param {string|null} [options.clips] VOICEVOX の声の manifest.json（null で使わない。?voice=tts でも使わない）
  */
-export function createVoice({ character, scene, camera, muted = false, onLine = null, personality = null, clips: clipsUrl = CLIPS_URL, tone = 1 }) {
+export function createVoice({ character, scene, camera, muted = false, onLine = null, personality = null, clips: clipsUrl = CLIPS_URL, tone = 1, bondLevel = () => 1 }) {
   const body = character.body;
   const synth = !muted && typeof window !== 'undefined' ? window.speechSynthesis ?? null : null;
   const bubble = createBubble();
@@ -813,10 +814,11 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
         return;
       }
     }
-    speakTts(text, voiceText);
+    // 仲良くなると増えるせりふは、声のファイルができるまで、吹き出しと口の動きだけにする（そこだけ別の声にしない）
+    speakTts(text, voiceText, engineKind === 'voicevox' && bondTexts.has(text));
   }
 
-  function speakTts(text, voiceText = text) {
+  function speakTts(text, voiceText = text, silent = false) {
     clips?.stop();
     clipMorae = null;
     morae = toMorae(voiceText);
@@ -829,7 +831,7 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     bubble.sprite.visible = true;
 
     // 日本語の声が無ければ読み上げない（外国語の声の片言になる）。吹き出しと口だけ
-    if (synth && voice && typeof SpeechSynthesisUtterance !== 'undefined') {
+    if (!silent && synth && voice && typeof SpeechSynthesisUtterance !== 'undefined') {
       try {
         synth.cancel();
         const u = new SpeechSynthesisUtterance(voiceText);
@@ -865,19 +867,29 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
   }
   /** その子の、場面のせりふ：その子だけのもの（声があれば）→ 好みのもの → みんなと同じもの */
   function linesFor(kind) {
+    const level = bondLevel();
+    // とても親しいせりふは、その段階（from）になってから言う
+    const open = (l) => (personality?.from?.[l] ?? 1) <= level;
     // VOICEVOX の声で話しているときに、声のファイルが無いせりふを言うと、そこだけ別の声になる
-    const own = personality?.own?.[kind]?.filter((l) => engineKind !== 'voicevox' || clips?.entry(l));
-    return own?.length ? own : personality?.lines?.[kind] ?? LINES[kind];
+    const own = personality?.own?.[kind]?.filter((l) => open(l) && (engineKind !== 'voicevox' || clips?.entry(l))) ?? [];
+    const bond = Object.entries(personality?.bond ?? {}).flatMap(([at, kinds]) => (at <= level ? kinds[kind] ?? [] : []));
+    if (own.length + bond.length) return [...own, ...bond];
+    return personality?.lines?.[kind] ?? LINES[kind];
   }
+  /** 仲良くなると増えるせりふ → その段階 */
+  const bondTexts = new Map(Object.entries(personality?.bond ?? {}).flatMap(([at, kinds]) => Object.values(kinds).flat().map((l) => [l, Number(at)])));
   /** 元気な子は「！」のせりふを、静かな子は落ちついたせりふを選びやすい */
   function pickBySpirit(choices) {
     const spirit = personality?.spirit ?? 0;
-    const weight = choices.map((l) => Math.exp(spirit * ((/！/.test(l) ? 0.7 : -0.7) - (/…/.test(l) ? 0.5 : 0))));
+    const weight = choices.map((l) => Math.exp(spirit * ((/！/.test(l) ? 0.7 : -0.7) - (/…/.test(l) ? 0.5 : 0)))
+      // いまの段階のせりふを選びやすく（変わったことに気づけるように）
+      * (bondTexts.has(l) && bondTexts.get(l) >= Math.max(2, bondLevel()) ? 3 : 1));
     let r = Math.random() * weight.reduce((a, b) => a + b, 0);
     return choices.find((_, i) => (r -= weight[i]) <= 0) ?? choices[choices.length - 1];
   }
-  function sayLine(kind, { n, spoken, chance = 1, skip = null } = {}) {
-    const lines = linesFor(kind);
+  function sayLine(kind, { n, spoken, chance = 1, skip = null, level = null } = {}) {
+    // level：その段階のせりふだけから選ぶ（段階が上がったときのひとこと）
+    const lines = level ? personality?.bond?.[level]?.[kind] : linesFor(kind);
     if (!lines || Math.random() > chance) return false;
     const wait = COOLDOWN[kind] ?? COOLDOWN.default;
     if (clock - (lastSaid[kind] ?? -Infinity) < wait) return false;
@@ -1053,6 +1065,8 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
     /** 検証用 */
     get voiceName() { return engineKind === 'voicevox' ? clips.credit : voice?.name ?? null; },
     get engine() { return engineKind; },
+    /** 検証用：場面ごとに、最後に言ったせりふ */
+    lastLineOf: (kind) => lastLine[kind] ?? null,
     /** 検証用：VOICEVOX の声の再生 */
     get clips() { return clips; },
     get voiceTuning() { return { ...tuning }; },

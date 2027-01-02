@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { audioContext, bus, spatial } from './mixer.js';
 import { VERSION } from './version.js';
 import { prepare } from './shaderprep.js';
+import { clearLine, findPath, freeAround } from './pathfind.js';
 
 /**
  * ウェルシュ・コーギー（ペンブローク）の「こむぎ」。庭と公園に放し飼いにしてある。
@@ -21,7 +22,8 @@ import { prepare } from './shaderprep.js';
  *   happy   … なでられた（VR は手を頭に近づける、PC はクリック）。お尻を振って「ワン！」
  *   fetch   … 投げたブーメラン（boomerang.js）が地面に落ちたら、吠えて走っていき、くわえる
  *   bring   … くわえたブーメランを、プレイヤーの 1m 前まで持ってきて放し、座ってお尻を振る
- *             （行けない所に落ちて 25 秒たっても届かなければ、あきらめる。ブーメランは食卓へ戻る）
+ *             （どうしても近づけない所に落ちたら、あきらめる。ブーメランは食卓へ戻る）
+ * 取りに行く・持ってくる・寄ってくる・ついて歩くときは、壁や柵をよける道（pathfind.js）を通る。家の中と外も行き来する。
  * 歩ける範囲（world.js の clampToBounds）の中だけを動き、池・柵・建物は避ける（ぶつかったら行き先を替える）。
  */
 
@@ -275,7 +277,8 @@ async function loadRiggedModel(url) {
 /**
  * @param {object} o
  * @param {THREE.Scene} o.scene
- * @param {(x: number, z: number, inset: number, from?: {x,z}) => {x,z}} o.clamp 歩ける範囲へ寄せる
+ * @param {(x: number, z: number, inset: number, from?: {x,z}) => {x,z}} o.clamp 歩ける範囲へ寄せる（前の位置 from から動くとき）
+ * @param {(x: number, z: number, inset: number) => boolean} o.canStand そこに立てるか（道を探すとき）
  * @param {(x: number, z: number) => number} o.groundHeight
  * @param {() => THREE.Vector3} o.playerPosition 目の位置（カメラ）
  * @param {() => THREE.Vector3|null} o.girlPosition
@@ -283,7 +286,7 @@ async function loadRiggedModel(url) {
  * @param {object} [o.boomerang] ブーメラン（boomerang.js）
  * @param {() => THREE.Object3D[]} o.hands VR の手（なでる）
  */
-export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPosition, girlPosition, ball, boomerang = null, voice = null, areas }) {
+export function createCorgi({ scene, clamp, canStand, groundHeight = () => 0, playerPosition, girlPosition, ball, boomerang = null, voice = null, onPet = null, areas }) {
   let hands = () => [];
   let model = createModel();
   const group = new THREE.Group();
@@ -351,8 +354,7 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
         x = pos.x + Math.cos(ang) * r;
         z = pos.z + Math.sin(ang) * r;
       }
-      const c = clamp(x, z, 0.3);
-      if (Math.hypot(c.x - x, c.z - z) < 0.05) { target.set(x, z); return; }
+      if (canStand(x, z, 0.3)) { target.set(x, z); return; }
     }
     target.set(pos.x, pos.z);
   }
@@ -360,6 +362,7 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
   function setMode(next) {
     mode = next;
     modeTime = 0;
+    way = null;
     pose = 'stand';
   }
 
@@ -377,6 +380,7 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
     wag = 1;
     bark(2);
     voice?.say('corgiPet', { chance: 0.8 });
+    onPet?.();
   }
   body.userData.onSelect = pet;
 
@@ -390,6 +394,39 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
       yaw += THREE.MathUtils.clamp(angleDelta(want, yaw), -rate * dt, rate * dt);
     }
     return d;
+  }
+
+  // --- 道 ---------------------------------------------------------------------------
+  const INSET = 0.27;       // 体の半径より少し広く（道の角で引っかからないように）
+  const free = (x, z) => canStand(x, z, INSET);
+  let way = null;           // { points, goal: {x, z}, at: 探した時刻, off: 行き先から道の終わりまでの距離 }
+  /**
+   * (x, z) へ、壁や柵をよけて進む。返すのは { left: 道のりの残り, off: 道の終わりと行き先の距離 }。近づけなければ null
+   */
+  function goTo(x, z, dt, run) {
+    const moved = way ? Math.hypot(x - way.goal.x, z - way.goal.z) : Infinity;
+    if (!way || way.stale || (moved > 0.5 && clock - way.at > 0.4) || clock - way.at > 15) {
+      let end = null;
+      let points = null;
+      // いちばん近い点が袋小路（メリーゴーランドと垣根のあいだなど）なら、ほかの向きの点を試す
+      // せまい所は、粗い升目（0.3m）だと通れないことがあるので、細かい升目でもう一度。時間をかけすぎない（絵が止まるので）
+      const began = performance.now();
+      for (const c of freeAround(free, x, z, 4)) {
+        end = c;
+        points = findPath(free, pos, c) ?? findPath(free, pos, c, { cell: 0.17, limit: 40000 });
+        if (points || performance.now() - began > 40) break;
+      }
+      way = { points, goal: { x, z }, at: clock, off: end ? Math.hypot(end.x - x, end.z - z) : Infinity };
+    }
+    if (!way.points) return null;
+    while (way.points.length > 1 && (Math.hypot(way.points[0].x - pos.x, way.points[0].z - pos.z) < 0.12 || clearLine(free, pos, way.points[1]))) way.points.shift();
+    let left = 0;
+    let p = pos;
+    for (const q of way.points) { left += Math.hypot(q.x - p.x, q.z - p.z); p = q; }
+    if (left >= 0.35) steerTo(way.points[0].x, way.points[0].z, dt, run);   // 着いたら、向きは呼んだ側が決める
+    // 曲がり角では、向きが合うまで緩める（勢いよく壁へ向かわないように）
+    const turn = Math.abs(angleDelta(Math.atan2(way.points[0].x - pos.x, way.points[0].z - pos.z), yaw));
+    return { left, off: way.off, slow: turn > 1 ? 0.25 : turn > 0.5 ? 0.6 : 1 };
   }
 
   function update(dt) {
@@ -472,21 +509,28 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
         const fz = player.z - pos.z;
         const d = Math.hypot(fx, fz);
         if (d > 1.0 && pose === 'stand') {
-          steerTo(player.x - (fx / d) * 0.9, player.z - (fz / d) * 0.9, dt, false);
-          wantSpeed = d > 3 ? 2.6 : 1.4;
+          const g = goTo(player.x - (fx / d) * 0.9, player.z - (fz / d) * 0.9, dt, false);
+          // 壁の向こうで、遠回りになるなら、あいさつはまた今度
+          if (!g || g.left > 12) { setMode('wander'); pickWanderTarget(); break; }
+          wantSpeed = (d > 3 ? 2.6 : 1.4) * g.slow;
+          if (g.left < 0.2) pose = 'sit';
         } else {
           pose = 'sit';
           yaw += THREE.MathUtils.clamp(angleDelta(Math.atan2(fx, fz), yaw), -3 * dt, 3 * dt);
           wag = 1;
           if (modeTime > 1.2 && modeTime < 1.3) bark(1);
         }
-        if (modeTime > 8 || d > 7) { setMode('wander'); pickWanderTarget(); }
+        if (modeTime > 12 || d > 7) { setMode('wander'); pickWanderTarget(); }
         break;
       }
       case 'follow': {
         if (!girl) { setMode('wander'); break; }
         const d = Math.hypot(girl.x - pos.x, girl.z - pos.z);
-        if (d > 1.3) { steerTo(girl.x, girl.z, dt, false); wantSpeed = d > 4 ? 2.4 : 1.2; }
+        if (d > 1.3) {
+          const g = goTo(girl.x, girl.z, dt, false);
+          if (!g) { setMode('wander'); pickWanderTarget(); break; }
+          wantSpeed = g.left < 0.2 ? 0 : (d > 4 ? 2.4 : 1.2) * g.slow;
+        }
         if (modeTime > 25) { setMode('wander'); pickWanderTarget(); }
         break;
       }
@@ -494,17 +538,21 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
         // 落ちたブーメランへ走っていき、口先が届いたらくわえる
         if (!boomerang.landed) { setMode('wander'); pickWanderTarget(); break; }
         const b = boomerang.mesh.position;
-        const d = steerTo(b.x, b.z, dt, true);
+        const d = Math.hypot(b.x - pos.x, b.z - pos.z);
+        const g = goTo(b.x, b.z, dt, true);
+        // 壁ぎわや台の下に落ちて、真上までは行けないときは、いちばん近い所から取る（4m まで。メリーゴーランドのまん中でも届く）
+        const near = g && g.left < 0.35;
+        if (near || d < 0.55) steerTo(b.x, b.z, dt, true);
         const facing = Math.abs(angleDelta(Math.atan2(b.x - pos.x, b.z - pos.z), yaw));
-        wantSpeed = d > 2 ? 3.8 : d > 0.5 ? 1.4 : 0;
-        if (d < 0.55 && facing < 0.6) {
+        wantSpeed = !g || near ? 0 : (g.left > 2 ? 3.8 : 1.4) * g.slow;
+        if ((near || d < 0.55) && (facing < 0.6 || d < 0.2)) {
           boomerang.carry(true);
           fetches++;
           setMode('bring');
           break;
         }
         // 届かない所（柵の向こうなど）：あきらめて、ブーメランは食卓へ戻す
-        if (modeTime > 25) { boomerang.reset(); setMode('wander'); pose = 'sit'; poseFor = 2; }
+        if ((!g && modeTime > 3) || modeTime > 60) { boomerang.reset(); setMode('wander'); pose = 'sit'; poseFor = 2; }
         break;
       }
       case 'bring': {
@@ -512,9 +560,11 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
         const fx = player.x - pos.x;
         const fz = player.z - pos.z;
         const d = Math.hypot(fx, fz);
-        if (d > 1.25 && modeTime < 40) {
-          steerTo(player.x - (fx / d) * 1.0, player.z - (fz / d) * 1.0, dt, true);
-          wantSpeed = d > 3 ? 3.2 : 1.3;
+        // 壁ごしに近いだけなら、まだ着いていない（道のりの残りで見る）
+        const g = goTo(player.x, player.z, dt, true);
+        const there = g ? g.left + (g.off > 1 ? g.off : 0) < 1.25 || g.left < 0.2 : modeTime > 3;
+        if (!there && modeTime < 60) {
+          wantSpeed = g ? (g.left > 3 ? 3.4 : 1.3) * g.slow : 0;
         } else {
           // 放す（口先の真下へ落ちて、ふつうの小物として寝る）
           boomerang.carry(false);
@@ -565,6 +615,7 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
       // 行き止まり：行き先を替える（走りまわっているなら、輪の真ん中を寄せる）
       stuck = 0;
       if (mode === 'zoomies') { const cc = clamp(pos.x, pos.z, 4); zoomCenter.set(cc.x, cc.z); zoomAngle += Math.PI; }
+      else if (way) way.stale = true;      // 道の途中で引っかかった：いまの所から探し直す
       else { yaw += Math.PI * 0.7; pickWanderTarget(4); }
     }
     pos.y = groundHeight(pos.x, pos.z);
@@ -697,6 +748,9 @@ export function createCorgi({ scene, clamp, groundHeight = () => 0, playerPositi
     /** VR の手（なでる）。main.js がコントローラーを渡す */
     setHands(fn) { hands = fn; },
     get mode() { return mode; },
+    /** 検証用：いまの道 */
+    get way() { return way?.points ?? null; },
+    get free() { return free; },
     get pose() { return pose; },
     get speed() { return speed; },
     get position() { return pos; },

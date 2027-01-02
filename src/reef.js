@@ -55,6 +55,15 @@ function swayMaterial(mat, time, { amp = 0.08, freq = 1.3, height = 1 } = {}) {
   return mat;
 }
 
+/** 足し算の光（光の筋・光の網）を、遠くでは霧の色に寄せずに消す（寄せると、遠くほど明るく浮いて見える） */
+function fadeInFog(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif');
+  };
+  mat.customProgramCacheKey = () => 'fadeInFog';
+  return mat;
+}
+
 /** インスタンスを並べる。items は { x, y, z, s, sy?, yaw?, tilt?, color } */
 function instanced(geo, mat, items) {
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
@@ -477,7 +486,7 @@ export function createReef() {
     const t = causticTex.clone();
     t.needsUpdate = true;
     t.repeat.set(size / (k ? 5.5 : 4), size / (k ? 5.5 : 4));
-    return new THREE.MeshBasicMaterial({ map: t, color: k ? 0x7fd6ff : 0xa0f0ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+    return fadeInFog(new THREE.MeshBasicMaterial({ map: t, color: k ? 0x7fd6ff : 0xa0f0ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
   });
   for (const m of causticMats) {
     const mesh = new THREE.Mesh(cg, m);
@@ -505,7 +514,7 @@ export function createReef() {
     return new THREE.CanvasTexture(c);
   })();
   const rays = [];
-  const rayMat = new THREE.MeshBasicMaterial({ map: rayTex, color: 0xcff6ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const rayMat = fadeInFog(new THREE.MeshBasicMaterial({ map: rayTex, color: 0xcff6ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true }));
   for (let k = 0; k < 14; k++) {
     const a = rand() * Math.PI * 2;
     const r = Math.sqrt(rand()) * C.r;

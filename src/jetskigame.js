@@ -277,7 +277,16 @@ export function createJetskiGame({ character, jetski, beach = null, voice = null
     onFinish?.();
   }
 
+  /** プレイヤーが遠くへ飛んだ：桟橋を歩いて戻らずに、その場で終わる（立つ所は呼ぶ側が決める） */
+  function cancel() {
+    if (state === 'off') return;
+    detach();
+    if (state !== 'waitStand') { body.setSeat(0, 'upright'); body.setFootFloor(null); }
+    finish();
+  }
+
   return {
+    cancel,
     update,
     start,
     dropAtPier,

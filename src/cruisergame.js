@@ -359,7 +359,16 @@ export function createCruiserGame({ character, cruiser, beach = null, voice = nu
     onFinish?.();
   }
 
+  /** プレイヤーが遠くへ飛んだ：桟橋を歩いて戻らずに、その場で終わる（立つ所は呼ぶ側が決める） */
+  function cancel() {
+    if (state === 'off') return;
+    detach();
+    if (state !== 'waitStand') { body.setSeat(0, 'upright'); body.setFootFloor(null); }
+    finish();
+  }
+
   return {
+    cancel,
     setDolphins,
     /** しばらく point（ワールド）を見る（クジラの潮吹きなど）。乗っていないときは何もしない */
     look(point, seconds = 3) {

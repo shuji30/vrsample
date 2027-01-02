@@ -225,22 +225,7 @@ canvas { display: block; }
 body.xr-presenting #overlay,
 body.xr-presenting #wheel-panel { display: none !important; }
 
-/* 説明を閉じる × と、開き直す「？ 説明」 */
-#overlay-close {
-  position: absolute;
-  top: 8px;
-  right: 10px;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  font-size: 18px;
-  line-height: 28px;
-  cursor: pointer;
-}
-#overlay-close:hover { background: rgba(255, 255, 255, 0.28); }
+/* 開始画面を開き直す「☰ メニュー」 */
 #overlay.closed { display: none; }
 #overlay-open {
   position: fixed;

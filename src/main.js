@@ -20,15 +20,26 @@ import { VERSION, RELEASED } from './version.js';
 
 const statusEl = document.getElementById('status');
 
-// 説明（オーバーレイ）は × で閉じ、「？ 説明」か I キーで開き直せる。閉じたことは覚えておく
+// 開始画面は「はじめる」（遊んでいる途中は「つづける」）で閉じ、「☰ メニュー」か I キーで開き直せる。閉じたことは覚えておく
 const overlayEl = document.getElementById('overlay');
 const OVERLAY_KEY = 'vrsample.overlayClosed';
+/** 読み込みが済んだら true。「はじめる」を押せる */
+let startReady = false;
+/** いちど開始画面を閉じたら、ボタンの字を「つづける」にする */
+let played = false;
+function labelStart() {
+  const button = document.getElementById('start');
+  if (!button || !startReady) return;
+  button.disabled = false;
+  button.textContent = played ? 'つづける' : 'はじめる';
+}
 function setOverlay(open) {
+  if (!open) played = true;
+  labelStart();
   overlayEl?.classList.toggle('closed', !open);
   try { localStorage.setItem(OVERLAY_KEY, open ? '0' : '1'); } catch { /* 覚えられなくても動く */ }
 }
-try { if (localStorage.getItem(OVERLAY_KEY) === '1') overlayEl?.classList.add('closed'); } catch { /* 開いたまま */ }
-document.getElementById('overlay-close')?.addEventListener('click', () => setOverlay(false));
+try { if (localStorage.getItem(OVERLAY_KEY) === '1') { overlayEl?.classList.add('closed'); played = true; } } catch { /* 開いたまま */ }
 document.getElementById('overlay-open')?.addEventListener('click', () => setOverlay(true));
 window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyI' && event.target?.tagName !== 'INPUT') setOverlay(overlayEl?.classList.contains('closed'));
@@ -317,7 +328,7 @@ async function start() {
   // スマホのボタン：いまできることだけを、そのときの名前で（touch.js）。kartDrive はこのあとで作るので、呼ばれたときに読む
   const touch = touchMode ? createTouchControls({ isXR: () => renderer.xr.isPresenting, actions: () => touchActions() }) : null;
   // カートの運転（乗り降り・操作・ハンコン・FFB）
-  const kartDrive = createKartDrive({ renderer, camera, player, desktop, world, kart: world.karts.player, bike: world.bike, others: [world.seesaw, world.buranko, world.fishing, world.horse, world.carousel, world.ferris, world.coaster, world.cruiser, world.jetski, world.cessna, world.gt3, world.f40, world.diver, ...(world.seats?.list ?? [])].filter(Boolean), analogSteer: () => touch?.steer ?? null });
+  const kartDrive = createKartDrive({ renderer, camera, player, desktop, world, kart: world.karts.player, bike: world.bike, others: [world.seesaw, world.buranko, world.fishing, world.horse, world.carousel, world.ferris, world.coaster, world.cruiser, world.jetski, world.cessna, world.gt3, world.f40, world.diver, ...(world.seats?.list ?? [])].filter(Boolean), analogSteer: () => touch?.steer ?? null, menuOpen: () => Boolean(vrMenu?.open) });
 // パットゴルフ：VR は右手のパター、PC は視点を球の後ろへ
 // セスナ：機内から見ているあいだ（VR・PC の運転席視点）は、機体を水平のまま見せる（酔いにくいように）
 if (world.cessna) world.cessna.firstPerson = () => kartDrive.driving && kartDrive.vehicle === world.cessna && (renderer.xr.isPresenting || kartDrive.view === 'first');
@@ -794,7 +805,8 @@ const talkEye = new THREE.Vector3();
     return { player, girl: g ? { x: g.x, z: g.z } : null };
   };
   const mapPick = (hit) => {
-    if (kartDrive.driving) return '乗り物を降りてから（席を立ってから）選んでください';
+    // 乗り物に乗っている・座っているなら、降りてから移る（途中で降りたときの片づけは world.onKartExit）
+    kartDrive.exit();
     const ok = hit.place
       ? world.mapTravel(hit.place.x, hit.place.z, hit.place.look ?? null, hit.place.travel)
       : world.mapTravel(hit.x, hit.z, null);
@@ -809,10 +821,11 @@ const talkEye = new THREE.Vector3();
   vrMenu = createVrMenu({
     renderer, camera, interactables: world.interactables, theme: () => world.theme, cycleTheme: () => world.cycleTheme(), setSeated: (on) => player.setSeated(on),
     map: { image: mapImage, marks: mapMarks, onPick: mapPick },
+    carrier: () => (kartDrive.driving ? player.player : null),
   });
   scene.add(vrMenu.panel);
   // 開始画面の「⚙ 設定」。中身は VR のメニューと同じ設定
-  const settings = createSettings({ levels: vrMenu.levels, setLevel: vrMenu.setLevel, silent: () => vrMenu.silent, setSilent: vrMenu.setSilent, theme: () => world.theme, setTheme: (key) => world.requestTheme(key) });
+  const settings = createSettings({ levels: vrMenu.levels, setLevel: vrMenu.setLevel, silent: () => vrMenu.silent, setSilent: vrMenu.setSilent, theme: () => world.theme, setTheme: (key) => world.requestTheme(key), resetFriendship: () => world.resetFriendship?.() });
   const settingsButton = document.getElementById('settings-open');
   if (settingsButton) {
     settingsButton.disabled = false;
@@ -915,8 +928,8 @@ const talkEye = new THREE.Vector3();
   // 「はじめる」：読み込みが済んだら押せる。押すと開始画面を閉じる（I キー・右上の「？」でまた開ける）
   const startButton = document.getElementById('start');
   if (startButton) {
-    startButton.disabled = false;
-    startButton.textContent = 'はじめる';
+    startReady = true;
+    labelStart();
     startButton.addEventListener('click', () => setOverlay(false));
   }
   appStarted = true;

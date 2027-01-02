@@ -28,7 +28,7 @@ import { ROOM, ANNEX } from './room.js';
  * VR では、乗った瞬間の頭の位置を覚えておき、それが運転席の目の位置に来るように
  * プレイヤーのリグを置く。そのあとの頭の動き（のぞき込むなど）はそのまま効く。
  */
-export function createKartDrive({ renderer, camera, player, desktop, world, kart, bike = null, others = [], analogSteer = () => null }) {
+export function createKartDrive({ renderer, camera, player, desktop, world, kart, bike = null, others = [], analogSteer = () => null, menuOpen = () => false }) {
   const vehicles = [kart, bike, ...others].filter(Boolean);
   /** いま乗っている（最後に乗った）乗り物 */
   let vehicle = kart;
@@ -124,6 +124,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // Gamepad API のハンコンはボタンを 1 回押すまで見えないので、そう知らせる
     // 降りるときに押していたキーの「離した」が届いていないと、ハンドルがキーの値のままになるので、忘れる
     for (const code of ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight']) keys.delete(code);
+    // 潜るとき：いまのハンドルの角度を、まっすぐとする（歩いて曲がっていたまま潜ると、回り続けた）
+    if (vehicle.kind === 'diver') walkArmed.zero = null;
     steerBy.by = 'wheel';
     steerBy.wheelAt = performance.now();
     steerBy.angle = null;
@@ -411,6 +413,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
         stickClick = click;
       }
     });
+    // VR のメニューを開いているあいだ、トリガーは板を選ぶのに使う（走り出さないように）
+    if (menuOpen()) out.throttle = out.brake = 0;
     grip = gripped ? grip + dt : 0;
     if (grip > 0.5) { grip = 0; exit(); return null; }
 
@@ -467,7 +471,11 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   function readInput(dt) {
     // VR のコントローラーは毎回読む（ハンコンで運転していても、グリップで降りられるように）
     const xr = xrInput(dt);
-    const w = wheel.read();
+    // 泳ぐときは、ペダルはそのまま、ハンドルは歩くときと同じく「いまの角度から回した分」だけ使う
+    // （角度のまま使うと、切ったまま止まっているハンドルで、潜ったとたんに体がぐるぐる回った）
+    const wheelIn = wheel.read();
+    const w = vehicle.kind === 'diver' && wheelIn?.kind === 'wheel'
+      ? { ...wheelIn, ...freeWheel(wheelIn), angle: 0, noForce: true } : wheelIn;
     if (w?.kind === 'wheel') {
       // キー・パッド・VR のコントローラーを入れているあいだは、そちらのアクセル・ブレーキを使う
       // （ペダルの読み違いでブレーキが踏まれたままに見えても、キーで走れるように）
@@ -521,17 +529,21 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       if (now - walkArmed.retryAt > 2000) { walkArmed.retryAt = now; if (!reconnecting) wheel.refresh(); }
       return null;
     }
+    const out = freeWheel(w);
+    return out.steer || out.throttle || out.brake ? out : null;
+  }
+  /** ハンドルの力（FFB）が無いとき（歩く・泳ぐ）のハンコンの読み方。離すまで効かせない決まり（walkArmed）は上のとおり */
+  function freeWheel(w) {
     walkArmed.zero ??= w.angle;
     walkArmed.zero = walkArmed.zero > 0 ? THREE.MathUtils.clamp(w.angle, 0, walkArmed.zero) : THREE.MathUtils.clamp(w.angle, walkArmed.zero, 0);
     const steer = THREE.MathUtils.clamp((w.angle - walkArmed.zero) / FULL_DEGREES, -1, 1);
     if (w.throttle < 0.05) walkArmed.throttle = true;
     if (w.brake < 0.05) walkArmed.brake = true;
-    const out = {
+    return {
       steer: Math.abs(steer) > 0.04 ? steer : 0,
       throttle: walkArmed.throttle && w.throttle > 0.05 ? w.throttle : 0,
       brake: walkArmed.brake && w.brake > 0.05 ? w.brake : 0,
     };
-    return out.steer || out.throttle || out.brake ? out : null;
   }
 
   // --- 毎フレーム ---------------------------------------------------------------

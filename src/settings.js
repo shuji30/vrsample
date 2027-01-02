@@ -30,8 +30,9 @@ if (typeof window !== 'undefined') {
  * @param {(on: boolean) => void} o.setSilent 全部の音を消す・戻す（覚える）
  * @param {() => string} o.theme いまの時間帯
  * @param {(key: string) => void} o.setTheme 時間帯を変える
+ * @param {() => void} [o.resetFriendship] いまの女の子との仲（思い出ボードのハート）を、はじめからにする
  */
-export function createSettings({ levels, setLevel, silent, setSilent, theme, setTheme }) {
+export function createSettings({ levels, setLevel, silent, setSilent, theme, setTheme, resetFriendship = null }) {
   const el = document.createElement('dialog');
   el.id = 'settings-screen';
   el.setAttribute('aria-labelledby', 'settings-title');
@@ -49,6 +50,8 @@ export function createSettings({ levels, setLevel, silent, setSilent, theme, set
     <p class="note" data-reload hidden>コースターは、ページを読み込み直すと変わります。<button type="button" class="reload">読み込み直す</button></p>
     ${group('turn', 'VR の旋回', [['snap', '30° ずつ'], ['smooth', 'なめらか']])}
     ${group('vignette', 'VR の視野しぼり（酔い止め）', [['on', '入'], ['off', '切']])}
+    <h3>女の子</h3>
+    <div class="row"><span class="name">思い出ボードのハート</span><button type="button" class="reload" data-friend>はじめからにする</button></div>
     <p class="note">「座って遊ぶ」は頭の高さを測って決めるので、VR の中のメニュー（左手の Y）で変えられます。時間帯のほかは、このブラウザに覚えます。</p>`;
   document.body.appendChild(el);
 
@@ -57,6 +60,9 @@ export function createSettings({ levels, setLevel, silent, setSilent, theme, set
   const showLevel = (input) => { input.nextElementSibling.textContent = `${input.value}%`; };
   const showReload = () => { el.querySelector('[data-reload]').hidden = comfort.coaster === builtCoaster; };
   function refresh() {
+    friend.disabled = false;
+    delete friend.dataset.sure;
+    friend.textContent = 'はじめからにする';
     for (const input of el.querySelectorAll('[data-level]')) { input.value = Math.round(levels[input.dataset.level] * 100); showLevel(input); }
     check('silent', silent() ? 'on' : 'off');
     check('theme', theme());
@@ -77,7 +83,14 @@ export function createSettings({ levels, setLevel, silent, setSilent, theme, set
     saveComfort();
     showReload();
   });
-  el.querySelector('.reload').addEventListener('click', () => location.reload());
+  el.querySelector('[data-reload] .reload').addEventListener('click', () => location.reload());
+  const friend = el.querySelector('[data-friend]');
+  friend.addEventListener('click', () => {
+    // 取り消せないので、もう一度押して確かめる
+    if (friend.dataset.sure) { resetFriendship?.(); friend.textContent = 'はじめからにしました'; friend.disabled = true; delete friend.dataset.sure; return; }
+    friend.dataset.sure = '1';
+    friend.textContent = '戻せません。もう一度押すと消します';
+  });
   el.querySelector('.close').addEventListener('click', () => el.close());
   // 画面の外側（暗い所）を押しても閉じる
   el.addEventListener('click', (e) => { if (e.target === el) { const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) el.close(); } });

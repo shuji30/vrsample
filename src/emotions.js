@@ -56,7 +56,7 @@ const BY_TEXT = [
 const BY_KIND = {
   // 喜ぶ・ほめる
   playerCatch: ['ureshii', 'nikoniko', 'wink'], herCatch: ['tokui', 'ureshii'], rally: ['ooyorokobi', 'ureshii'], invite: ['nikoniko', 'ureshii'], goIn: ['nikoniko'],
-  greet: ['nikoniko'], guideHello: ['ooyorokobi'], guideCatch: ['nikoniko'], guideSit: ['nikoniko'], guideNext: ['ureshii'],
+  greet: ['nikoniko'], bondUp: ['ureshii'], guideHello: ['ooyorokobi'], guideCatch: ['nikoniko'], guideSit: ['nikoniko'], guideNext: ['ureshii'],
   tennisInvite: ['kiai', 'ureshii'], kartInvite: ['kiai', 'ureshii'], tennisNice: ['ureshii', 'odoroki', 'wink'], tennisRally: ['ooyorokobi'], tennisPlayerMiss: ['nikoniko'],
   corgiPet: ['uttori', 'nikoniko'], corgiZoom: ['odoroki', 'ureshii'], corgiFetch: ['ureshii'], corgiBring: ['ureshii', 'nikoniko'],
   // 花火・景色

@@ -248,6 +248,8 @@ export function createSeatGame({ character, talk, voice = null, playerHead, isNi
   return {
     update,
     start,
+    /** プレイヤーが遠くへ飛んだ：立つ動きをせずに、その場で終わる（立つ所は呼ぶ側が決める） */
+    cancel() { if (state !== 'off') finish(); },
     set onFinish(fn) { onFinish = fn; },
     /** プレイヤーの座っている席（null で立った） */
     set playerSeat(v) { want = v ?? null; },

@@ -50,8 +50,9 @@ function load() {
 /**
  * @param {THREE.Object3D} parent ボードをかける所（部屋の group）
  * @param {{ x: number, y: number, z: number, yaw: number }} at ボードの位置と向き
+ * @param {{ hearts?: (() => number) | null }} [options] hearts：塗るハートの数（1〜5。friendship.js の段階）
  */
-export function createMemory(parent, at) {
+export function createMemory(parent, at, { hearts = null } = {}) {
   const data = load();
   const save = () => {
     // 古い日を捨てる
@@ -86,6 +87,18 @@ export function createMemory(parent, at) {
     board.position.set(at.x, at.y, at.z);
     board.rotation.y = at.yaw;
     parent.add(board);
+  }
+
+  function heart(ctx, x, y, r, full) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + r);
+    ctx.bezierCurveTo(x - r * 2, y - r * 0.2, x - r, y - r * 1.5, x, y - r * 0.45);
+    ctx.bezierCurveTo(x + r, y - r * 1.5, x + r * 2, y - r * 0.2, x, y + r);
+    ctx.fillStyle = full ? '#e0506e' : 'rgba(255, 246, 230, 0.55)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = full ? '#a82f4a' : 'rgba(90, 60, 35, 0.55)';
+    ctx.stroke();
   }
 
   function draw() {
@@ -141,9 +154,11 @@ export function createMemory(parent, at) {
     card(400, 92, prevKey ? `${Number(prevKey.slice(5, 7))}月${Number(prevKey.slice(8))}日` : 'まえの休日', prevKey ? list(data.days[prevKey].plays) : [], '#d8f0ff', 0.025);
     // ベスト
     ctx.fillStyle = '#3b2a1a';
-    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.font = 'bold 20px system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`キャッチボールのベスト ${data.best.rally ?? 0} かい`, W - 26, 26);
+    ctx.fillText(`キャッチボールのベスト ${data.best.rally ?? 0} かい`, W - 26, hearts ? 58 : 26);
+    // 仲の良さ（点は出さない）
+    if (hearts) for (let i = 0; i < 5; i++) heart(ctx, W - 42 - (4 - i) * 42, 34, 17, i < hearts());
     ctx.textAlign = 'left';
     // つぎは？：きょうまだしていない遊びを 3 つ（日によって並びを回す）
     const next = suggestNext(t.plays);

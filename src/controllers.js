@@ -82,11 +82,15 @@ function buildPointer() {
     new THREE.SphereGeometry(0.012, 12, 8),
     new THREE.MeshBasicMaterial({ color: 0x8ef0ff }),
   );
+  // 板（onTop）の上でも隠れないよう、板（renderOrder 6）のあとに描く
+  dot.material.transparent = true;
+  dot.renderOrder = line.renderOrder = 7;
   dot.name = 'pointerDot';
   dot.frustumCulled = false;
   group.add(dot);
 
-  group.userData.setLength = (distance, hit) => {
+  group.userData.setLength = (distance, hit, onTop = false) => {
+    line.material.depthTest = dot.material.depthTest = !onTop;
     line.scale.z = distance;
     dot.position.z = -distance;
     dot.visible = hit;
@@ -199,7 +203,9 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
     raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
     raycaster.far = 8;
-    const hit = raycaster.intersectObjects(world.interactables, true)[0];
+    const hits = raycaster.intersectObjects(world.interactables, true);
+    // VR のメニューは、手前に車体やハンドルがあっても先に当てる
+    const hit = hits.find((h) => h.object.userData.onTop) ?? hits[0];
     if (!hit) return null;
     // ラケットは部品（子のメッシュ）に当たるので、つかめる親までさかのぼる
     let object = hit.object;
@@ -219,6 +225,12 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     }
     const controller = event.target;
     const hit = pick(controller);
+    const menu = Boolean(hit?.object.userData.onSelectHit);      // VR のメニューなどの板は、いつでも押せる
+    // ビリヤードの自分の番：右のトリガーで力をためて突く（壁の向こうの物をつかまない）
+    if (!menu && world.billiardGame?.triggerStart(controller)) return;
+    // テニス：ラケットを持っていないほうの手で、サーブのトス。手もとの球を指しているときは、ふつうにつかむ
+    const racketInOther = controllers.some((c) => c !== controller && c.userData.held?.userData.racket);
+    if (!menu && racketInOther && !(hit?.object.userData.tennis && hit.distance < 0.6) && world.serveToss?.()) return;
     if (!hit) return;
 
     const object = hit.object;
@@ -267,6 +279,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     sinceRelease = 0;
     // 相手へ寄せるのはキャッチボールの球だけ
     if (object === world.ball) world.catchGame?.assistThrow(object.position, object.userData.velocity, 0.5);
+    if (object.userData.tennis && controllers.some((c) => c !== controller && c.userData.held?.userData.racket)) world.handToss?.(object);
     // ブーメランの曲がる向き：右手なら左へ、左手なら右へ。手首をはっきり倒していたら（30° より）、倒した向き
     // （コントローラーの右の軸が上を向く = 手の甲の上が左へ倒れる → 左）
     if (object.userData.boomerang) {
@@ -315,6 +328,8 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
     grip.add(buildControllerMesh());
     bob.add(grip);
   }
+
+  world.controllers = controllers;
 
   // --- 移動・旋回 ---------------------------------------------------------
   const forward = new THREE.Vector3();
@@ -700,7 +715,7 @@ export function createPlayer(renderer, camera, scene, world, { bobScale = 1, mut
         controller.userData.hovered = hovered;
       }
 
-      pointer.userData.setLength(hit ? hit.distance : 5, Boolean(hit));
+      pointer.userData.setLength(hit ? hit.distance : 5, Boolean(hit), Boolean(hovered?.userData.onTop));
     }
   }
 

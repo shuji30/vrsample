@@ -55,13 +55,14 @@ export function toWorld(u, v) {
 /**
  * 行き先の札。x, z は立つ所、look は着いたときに見る向き。
  * travel があるものは看板と同じ行き来（world.js の travel）で行く（地図の外の飛行場）。
- * 札の位置（地図の上）は、立つ所からずらしたいときだけ lx, lz で
+ * 札の位置（地図の上）は、立つ所からずらしたいときだけ lx, lz で。
+ * play は VR のメニューの「あそびへ行く」での名前（label と違うときだけ。false なら一覧に出さない）
  */
 export const PLACES = [
   // 家と庭
   { key: 'home', label: '家', x: 1.38, z: 0.35, look: { x: 1, z: 0 }, lx: 0, lz: 1.5 },
   { key: 'billiard', label: 'ビリヤード', x: 4.0, z: 0.45, look: { x: 1, z: 0 }, lx: 6.5, lz: 5.5 },
-  { key: 'garden', label: '庭', x: 0.5, z: -5.5, look: { x: 0, z: -1 }, lz: -8 },
+  { key: 'garden', label: '庭', play: '庭・キャッチボール', x: 0.5, z: -5.5, look: { x: 0, z: -1 }, lz: -8 },
   { key: 'tennis', label: 'テニス', x: 3.0, z: -14.6, look: { x: -1, z: 0 }, lx: 0, lz: -22 },
   // 公園
   { key: 'kart', label: 'カート', x: 11.71, z: -9.34, look: { x: -0.44, z: 0.9 }, lx: 16, lz: -20 },
@@ -76,8 +77,8 @@ export const PLACES = [
   { key: 'coaster', label: 'コースター', x: 10.7, z: 9.2, look: { x: 0, z: 1 }, lx: 10, lz: 12.5 },
   { key: 'gt3', label: 'GTレース', x: 14.5, z: 1.2, look: { x: 0, z: -1 }, lz: -0.6 },
   { key: 'f40', label: 'カブリオレ', x: 21.6, z: 1.6, look: { x: 0, z: 1 }, lz: 3.4 },
-  { key: 'stairs', label: '崖の階段', x: -18.8, z: -37.8, look: { x: 0, z: -1 } },
-  { key: 'airfield', label: '✈ 飛行場へ', travel: 'airfield', x: -3.0, z: 5.5, lx: 30, lz: 35 },
+  { key: 'stairs', label: '崖の階段', play: false, x: -18.8, z: -37.8, look: { x: 0, z: -1 } },
+  { key: 'airfield', label: '✈ 飛行場へ', play: 'セスナ（飛行場）', travel: 'airfield', x: -3.0, z: 5.5, lx: 30, lz: 35 },
   // 崖の下の砂浜
   { key: 'beach', label: '砂浜', x: -18.6, z: -80.2, look: { x: 0, z: -1 }, lx: -22, lz: -77 },
   { key: 'volley', label: 'ビーチバレー', x: -14.5, z: -82.3, look: { x: 1, z: 0 }, lx: -11, lz: -84 },

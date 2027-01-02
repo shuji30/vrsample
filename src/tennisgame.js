@@ -100,6 +100,7 @@ export function createTennisGame({ character, balls, racket, playerRacket, camer
   let ball = balls[0];
   let data = ball.userData;
   function focusOn(next) {
+    if (next !== ball) dropBall();      // 持っている球は離してから（離さないと、その球が宙に残った）
     if (next === ball) return;
     ball = next;
     data = next.userData;
@@ -439,7 +440,11 @@ export function createTennisGame({ character, balls, racket, playerRacket, camer
    * 相手のコートの内側へ少し寄せる
    */
   function onRacketHit(hit) {
-    if (!balls.includes(hit.ball) || state === 'off') return;
+    if (!balls.includes(hit.ball)) return;
+    const serving = hit.ball.userData.serve;
+    endServe(hit.ball);
+    if (serving && hit.racket !== racket && hit.racketSpeed > 0.8) { aimServe(hit); if (state !== 'off') { focusOn(hit.ball); beginShot('player'); } return; }
+    if (state === 'off') return;
     focusOn(hit.ball);
     if (hit.racket !== racket) {
       assistPlayerShot(hit.by);
@@ -491,6 +496,37 @@ export function createTennisGame({ character, balls, racket, playerRacket, camer
     data.velocity.copy(shot.velocity);
     data.spin.copy(shot.spin);
     lastShot = { target: out, landing: shot.landing, error: 'out' };
+  }
+
+  // --- VR のサーブ ------------------------------------------------------------------
+  /**
+   * トスした球：落ちるのをゆっくりにして（重力 0.22 倍）、当たりを広げ、当たれば相手のコートに入るように打ち出す。
+   * 当たる・地面に着く・手に取る・4 秒たつと、ふつうの球に戻る
+   */
+  const SERVE_GRAVITY = 0.22;
+  function startServe(b) { b.userData.serve = 4; b.userData.gravity = SERVE_GRAVITY; }
+  function endServe(b) { b.userData.serve = 0; b.userData.gravity = 1; }
+  function tickServe(dt) {
+    for (const b of balls) {
+      const d = b.userData;
+      if (!d.serve) continue;
+      d.serve = Math.max(0, d.serve - dt);
+      if (!d.serve || d.held || d.inBasket || b.position.y < 0.3) endServe(b);
+    }
+  }
+  /** サーブの狙い：左右は振った向き、深さと速さは振りの速さで決める。かならず相手のコートの線の内側へ */
+  function aimServe(hit) {
+    const b = hit.ball;
+    const v = b.userData.velocity;
+    const power = clamp((hit.racketSpeed - 1.5) / 7, 0, 1);
+    const z = NET.z - 2.2 - power * (NET.z - 2.2 - (BASELINE + 1.3));
+    const lean = clamp(v.x / Math.max(1.5, Math.abs(v.z)), -0.35, 0.35);
+    const x = clamp(b.position.x * 0.4 + lean * (b.position.z - z), C.x - HALF_WIDTH + 0.6, C.x + HALF_WIDTH - 0.6);
+    const shot = solveShot(b.position, new THREE.Vector3(x, 0, z), b.userData, { flight: 1.3 - power * 0.4, topspin: 30 });
+    v.copy(shot.velocity);
+    b.userData.spin.copy(shot.spin);
+    stats.serves = (stats.serves ?? 0) + 1;
+    lastShot = { target: new THREE.Vector3(x, 0, z), landing: shot.landing };
   }
 
   /**
@@ -921,6 +957,8 @@ export function createTennisGame({ character, balls, racket, playerRacket, camer
     },
     get plan() { return plan; },
     get lastShot() { return lastShot; },
+    startServe,
+    tickServe,
     /** 検証用：いま飛んでいる球をどう打つつもりか */
     debugPlan: () => { readPlayer(); return planHit(); },
     stats,

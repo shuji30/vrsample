@@ -1,4 +1,5 @@
 import { createVrMenu } from './vrmenu.js';
+import { createSettings } from './settings.js';
 import { createGuide } from './guide.js';
 import { createMapImage, createMapScreen } from './map.js';
 import * as THREE from 'three';
@@ -495,6 +496,8 @@ const talkEye = new THREE.Vector3();
   let mapScreen = null;
   // 最初のコマに要るシェーダーを先に用意する（描くときに作ると、「はじめる」を押せるようになった直後に数秒固まる）
   await prepareView((k) => report(`景色を用意しています… ${Math.round(k * 100)}%`));
+  /** 乗っているあいだ BGM を下げる物：レース（カート・ポケバイ・GT3）・海（クルーザー・ジェットスキー・ダイビング）・ドライブ（カブリオレ） */
+  const quietBgm = new Set([world.karts.player, world.bike, world.gt3, world.cruiser, world.jetski, world.diver, world.f40]);
   renderer.setAnimationLoop((timestamp) => {
     try {
       timer.update(timestamp);
@@ -520,8 +523,9 @@ const talkEye = new THREE.Vector3();
       guide?.update(dt);
       vrMenu?.update(dt);
       mapScreen?.update(dt);
-      // 女の子がしゃべっているあいだは BGM を下げる
-      music.update(dt, { ducked: Boolean(world.voice?.speaking || world.carousel?.musicPlaying) });
+      // 女の子がしゃべっているあいだと、レース・海・ドライブのあいだは BGM を下げ、メリーゴーランドの曲が鳴っているあいだは止める
+      music.update(dt, { ducked: Boolean(world.voice?.speaking), paused: Boolean(world.carousel?.musicPlaying), behind: kartDrive.driving && quietBgm.has(kartDrive.vehicle), theme: world.theme });
+      mixer.duckRide(Boolean(world.voice?.speaking));   // せりふが聞き取れるように、エンジンと風も少し下げる
       debugPanel.update(elapsed);
       updatePerf(elapsed);
       updateDiag(elapsed);
@@ -801,7 +805,15 @@ const talkEye = new THREE.Vector3();
     map: { image: mapImage, marks: mapMarks, onPick: mapPick },
   });
   scene.add(vrMenu.panel);
-  Object.assign(window.__vrsample, { mixer, contextAction, updateActionHint, world, player, desktop, touch, debugPanel, music, kartDrive, resetView, guide, vrMenu, mapScreen, mapImage });
+  // 開始画面の「⚙ 設定」。中身は VR のメニューと同じ設定
+  const settings = createSettings({ levels: vrMenu.levels, setLevel: vrMenu.setLevel, silent: () => vrMenu.silent, setSilent: vrMenu.setSilent, theme: () => world.theme, setTheme: (key) => world.requestTheme(key) });
+  const settingsButton = document.getElementById('settings-open');
+  if (settingsButton) {
+    settingsButton.disabled = false;
+    settingsButton.addEventListener('click', () => settings.open());
+  }
+  renderer.xr.addEventListener('sessionstart', () => settings.close());
+  Object.assign(window.__vrsample, { mixer, contextAction, updateActionHint, world, player, desktop, touch, debugPanel, music, kartDrive, resetView, guide, vrMenu, settings, mapScreen, mapImage });
 
   // 女の子の声の状態を開始画面に出す。日本語の声が無い端末では、入れ方を案内する
   const voiceStatusEl = document.getElementById('voice-status');

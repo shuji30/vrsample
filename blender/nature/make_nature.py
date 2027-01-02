@@ -17,7 +17,8 @@ OUT = os.path.join(ROOT, 'models', 'nature.glb')
 TEX = os.path.join(HERE, 'textures')
 os.makedirs(TEX, exist_ok=True)
 rng = np.random.default_rng(20261230)
-SIZE = 512          # 1 区画の画素
+SIZE = 1024         # 1 区画の画素
+K = SIZE / 512      # 線の太さなどは 512 のときの画素で書いてある
 CELLS = {'broadA': (0, 0), 'broadB': (1, 0), 'conifer': (0, 1), 'flower': (1, 1)}   # 列, 行（下から）
 
 
@@ -59,33 +60,62 @@ def stroke(img, x0, y0, x1, y1, w0, w1, color):
         box[..., 3] = np.maximum(box[..., 3], a)
 
 
-GREENS = np.array([[0.20, 0.36, 0.10], [0.25, 0.42, 0.12], [0.30, 0.48, 0.15], [0.36, 0.53, 0.18], [0.23, 0.38, 0.14]])
+# 本物の葉は、思うより暗く、くすんでいる（蛍光の黄緑にしない）。若い葉だけ黄みが強い
+GREENS = np.array([[0.19, 0.27, 0.12], [0.23, 0.32, 0.14], [0.27, 0.36, 0.17], [0.34, 0.41, 0.19], [0.20, 0.29, 0.16]])
 
 
-def broad_cell(seed, leaf_len, n):
-    """小枝に葉が茂った、丸いかたまり"""
+def dim(img, x, y, r, k):
+    """(x, y) のまわりを丸く暗くする：上に重なる葉の落とす影"""
+    x0, x1, y0, y1 = max(0, int(x - r)), min(SIZE, int(x + r)), max(0, int(y - r)), min(SIZE, int(y + r))
+    if x0 >= x1 or y0 >= y1:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    d = np.clip(1 - np.hypot(xx - x, yy - y) / r, 0, 1)
+    img[y0:y1, x0:x1, :3] *= (1 - k * d)[..., None]
+
+
+def broad_cell(seed, leaf_len, twigs):
+    """葉のついた小枝の集まり：奥に暗い葉、手前に明るい葉。ふちは小枝の先が出て、すきまがあく"""
     r = np.random.default_rng(seed)
     img = np.zeros((SIZE, SIZE, 4), np.float32)
-    img[..., :3] = GREENS[1]
+    img[..., :3] = GREENS[0] * 0.7
     c = SIZE / 2
-    tips = []
-    for k in range(13):
-        a = k / 13 * math.tau + r.uniform(-0.2, 0.2)
-        rr = SIZE * r.uniform(0.26, 0.40)
-        tips.append((c + math.cos(a) * rr, c + math.sin(a) * rr))
-        stroke(img, c, c, *tips[-1], 3.2, 1.2, (0.23, 0.17, 0.11))
-    order = []
-    for _ in range(n):
-        a, q = r.uniform(0, math.tau), math.sqrt(r.uniform(0, 1))
-        # ふちに切れ込みのある輪郭
-        lim = SIZE * (0.40 + 0.055 * math.sin(a * 5 + seed) + 0.03 * math.sin(a * 9 + 1.3 * seed))
-        order.append((q, a, lim))
-    order.sort(key=lambda o: -o[0])
-    for i, (q, a, lim) in enumerate(order):
-        x, y = c + math.cos(a) * q * lim, c + math.sin(a) * q * lim
-        depth = i / n
-        col = GREENS[r.integers(len(GREENS))] * (0.62 + 0.55 * depth) * r.uniform(0.88, 1.12)
-        leaf(img, x, y, leaf_len * r.uniform(0.75, 1.2), leaf_len * r.uniform(0.42, 0.56), a + r.uniform(-0.9, 0.9), col)
+    # 奥：暗い葉をぎっしり
+    for _ in range(int(900 * (40 / leaf_len) ** 1.3)):
+        a, q = r.uniform(0, math.tau), math.sqrt(r.uniform(0, 1)) * SIZE * (0.33 + 0.05 * math.sin(3 * r.uniform(0, 1) + seed))
+        leaf(img, c + math.cos(a) * q, c + math.sin(a) * q, leaf_len * r.uniform(0.7, 1.0), leaf_len * r.uniform(0.36, 0.48), r.uniform(0, math.tau), GREENS[r.integers(5)] * r.uniform(0.40, 0.58))
+    # 手前：小枝ごとに、軸と、互いちがいの葉
+    for k in range(twigs):
+        depth = k / twigs
+        a = k * 2.39996 + r.uniform(-0.3, 0.3)
+        start = SIZE * r.uniform(0.0, 0.24) * (1 - 0.3 * depth)
+        length = SIZE * r.uniform(0.17, 0.30)
+        x, y = c + math.cos(a) * start, c + math.sin(a) * start
+        turn = a + r.uniform(-0.5, 0.5)
+        bend = r.uniform(-0.05, 0.05)
+        young = r.random() < 0.18
+        tone = GREENS[3 if young else r.integers(5)] * (0.66 + 0.42 * depth) * r.uniform(0.9, 1.1)
+        step = leaf_len * 0.34
+        n = max(4, int(length / step))
+        spots = []
+        for i in range(n):
+            nx, ny = x + math.cos(turn) * step, y + math.sin(turn) * step
+            if max(abs(nx - c), abs(ny - c)) > SIZE * 0.5 - leaf_len * 0.9:
+                break
+            stroke(img, x, y, nx, ny, 1.5 * K * (1 - 0.6 * i / n), 1.5 * K * (1 - 0.6 * (i + 1) / n), np.array([0.25, 0.21, 0.14]) * (0.7 + 0.4 * depth))
+            x, y = nx, ny
+            turn += bend
+            spots.append((x, y, turn, i))
+        for x, y, t, i in spots:
+            side = 1 if i % 2 else -1
+            size = leaf_len * r.uniform(0.8, 1.12) * (1 - 0.3 * i / n)
+            aa = t + side * r.uniform(0.65, 1.1)
+            dim(img, x + math.cos(aa) * size * 0.5 + 3, y + math.sin(aa) * size * 0.5 - 5, size * 0.62, 0.34)
+            col = tone * r.uniform(0.84, 1.16) * np.array([r.uniform(0.93, 1.1), 1, r.uniform(0.9, 1.1)])
+            leaf(img, x, y, size, size * r.uniform(0.36, 0.48), aa, col, vein=0.16)
+        if spots:
+            x, y, t, _ = spots[-1]
+            leaf(img, x, y, leaf_len * 0.8, leaf_len * 0.34, t, tone * 1.12, vein=0.16)
     return img
 
 
@@ -93,27 +123,27 @@ def conifer_cell():
     """横へ伸びる針葉樹の枝：軸から小枝が出て、針の葉が並ぶ。左の端が付け根"""
     r = np.random.default_rng(5)
     img = np.zeros((SIZE, SIZE, 4), np.float32)
-    img[..., :3] = (0.12, 0.24, 0.11)
+    img[..., :3] = (0.09, 0.15, 0.09)
     c = SIZE / 2
     for layer in range(2):
         for k in range(26):
             t = (k + 0.5) / 26
-            x0 = 14 + t * (SIZE - 60)
-            reach = SIZE * 0.42 * (1 - t) ** 0.75 * (0.72 + 0.28 * min(1, t * 6)) + 20
+            x0 = 14 * K + t * (SIZE - 60 * K)
+            reach = SIZE * 0.42 * (1 - t) ** 0.75 * (0.72 + 0.28 * min(1, t * 6)) + 20 * K
             for side in (-1, 1):
                 a = side * (0.98 - 0.35 * t) + r.uniform(-0.12, 0.12)
                 length = reach * r.uniform(0.82, 1.08)
                 x1, y1 = x0 + math.cos(a) * length, c + math.sin(a) * length
-                stroke(img, x0, c, x1, y1, 2.0, 0.9, (0.20, 0.15, 0.09))
-                m = int(length / 5)
+                stroke(img, x0, c, x1, y1, 1.6 * K, 0.7 * K, (0.20, 0.15, 0.09))
+                m = int(length / (3.4 * K))
                 for j in range(m):
                     u = (j + r.uniform(0, 1)) / m
                     px, py = x0 + (x1 - x0) * u, c + (y1 - c) * u
                     shade = 0.6 + 0.45 * u + 0.12 * layer
-                    col = np.array([0.15, 0.32, 0.14]) * shade * r.uniform(0.85, 1.2) + np.array([0.05, 0.06, 0.0]) * (u > 0.75)
+                    col = np.array([0.14, 0.235, 0.135]) * shade * r.uniform(0.85, 1.2) + np.array([0.05, 0.06, 0.0]) * (u > 0.75)
                     for s2 in (-1, 1):
-                        leaf(img, px, py, r.uniform(17, 25), 5.2, a + s2 * r.uniform(0.45, 0.8), col, vein=0.05)
-    stroke(img, 0, c, SIZE - 40, c, 4.2, 1.5, (0.24, 0.17, 0.10))
+                        leaf(img, px, py, r.uniform(13, 19) * K, 2.9 * K, a + s2 * r.uniform(0.45, 0.8), col, vein=0.05)
+    stroke(img, 0, c, SIZE - 40 * K, c, 3.6 * K, 1.2 * K, (0.24, 0.17, 0.10))
     return img
 
 
@@ -127,33 +157,34 @@ def flower_cell():
         x0 = SIZE * r.uniform(0.34, 0.66)
         x1 = SIZE * 0.5 + (x0 - SIZE * 0.5) * r.uniform(1.8, 2.7)
         y1 = SIZE * r.uniform(0.50, 0.90) * (1 - 0.35 * abs(x1 / SIZE - 0.5))
-        stroke(img, x0, 0, x1, y1, 2.4, 1.4, GREENS[0] * 0.95)
-        for _ in range(7):
-            u = r.uniform(0.05, 0.85)
-            leaf(img, x0 + (x1 - x0) * u, y1 * u, r.uniform(34, 62), r.uniform(12, 19), math.pi / 2 + r.uniform(-1.2, 1.2), GREENS[r.integers(5)] * r.uniform(0.8, 1.15))
+        stroke(img, x0, 0, x1, y1, 1.7 * K, 1.0 * K, GREENS[1])
+        for _ in range(12):
+            u = r.uniform(0.03, 0.85)
+            leaf(img, x0 + (x1 - x0) * u, y1 * u, r.uniform(26, 48) * K, r.uniform(7, 12) * K, math.pi / 2 + r.uniform(-1.2, 1.2), GREENS[r.integers(5)] * r.uniform(0.8, 1.15))
         heads.append((x1, y1))
     # 花びらは白で描き、色は個体ごとに掛ける（instanceColor は葉にも掛かるので、弱い色にする）
     for x, y in sorted(heads, key=lambda h: -h[1]):
-        size = r.uniform(17, 25)
+        size = r.uniform(13, 20) * K
         spin = r.uniform(0, 1)
-        for k in range(6):
-            leaf(img, x, y, size, size * 0.85, spin + k * math.tau / 6, np.array([0.97, 0.90, 0.93]) * r.uniform(0.9, 1.0), vein=-0.06)
+        for k in range(9):
+            leaf(img, x, y, size, size * 0.5, spin + k * math.tau / 9, np.array([0.97, 0.90, 0.93]) * r.uniform(0.9, 1.0), vein=-0.06)
         stroke(img, x, y, x + 0.1, y, size * 0.26, size * 0.26, (0.95, 0.74, 0.20))
     return img
 
 
 def make_texture():
     atlas = np.zeros((SIZE * 2, SIZE * 2, 4), np.float32)
-    for name, cell in (('broadA', broad_cell(3, 62, 330)), ('broadB', broad_cell(8, 46, 520)), ('conifer', conifer_cell()), ('flower', flower_cell())):
+    for name, cell in (('broadA', broad_cell(3, 74, 64)), ('broadB', broad_cell(8, 56, 90)), ('conifer', conifer_cell()), ('flower', flower_cell())):
         cx, cy = CELLS[name]
         # 隣の区画と、ぼかした縮小版で混ざらないよう、ふちは透明に
         cell[:3, :, 3] = 0 if name != 'flower' else cell[:3, :, 3]
         cell[-3:, :, 3] = 0
         cell[:, -3:, 3] = 0
-        # 樹冠の芯に使う、透けない緑の小さな面（区画の右上のすみ）
-        if name in ('broadA', 'conifer'):
-            cell[-44:-4, -44:-4, :3] = (0.10, 0.17, 0.07) if name == 'broadA' else (0.07, 0.13, 0.06)
-            cell[-44:-4, -44:-4, 3] = 1
+        # 樹冠の芯に使う、透けない暗い緑の小さな面。葉の板に写らないよう、花の区画の下のすみ（花の板はここを使わない）に置く
+        if name == 'flower':
+            q = int(36 * K)
+            cell[:q, :q, :3], cell[:q, :q, 3] = (0.07, 0.10, 0.05), 1
+            cell[:q, -q:, :3], cell[:q, -q:, 3] = (0.045, 0.075, 0.045), 1
         atlas[cy * SIZE:(cy + 1) * SIZE, cx * SIZE:(cx + 1) * SIZE] = cell
     image = bpy.data.images.new('nature_leaves', SIZE * 2, SIZE * 2, alpha=True)
     image.pixels.foreach_set(atlas.ravel())
@@ -203,6 +234,13 @@ def cell_uv(cell, u, v):
     return ((cx + u) / 2, (cy + v) / 2)
 
 
+CORE = {'broadA': (0.032, 0.032), 'conifer': (0.968, 0.032)}   # 芯の色の面（花の区画の中の位置）
+
+
+def core_uv(kind):
+    return cell_uv('flower', *CORE[kind])
+
+
 def unit(v):
     v = np.asarray(v, float)
     return v / max(np.linalg.norm(v), 1e-9)
@@ -246,7 +284,7 @@ def tube(m, points, radii, sides=7, color=(0.30, 0.24, 0.18)):
 
 def blob(m, center, radii, color, cell='broadA'):
     """樹冠の芯：すきまの向こうが透けないようにする、暗いかたまり"""
-    rows, cols = 5, 8
+    rows, cols = 4, 7
     verts, normals = [], []
     for j in range(rows + 1):
         t = j / rows * math.pi
@@ -256,7 +294,7 @@ def blob(m, center, radii, color, cell='broadA'):
             verts.append(np.asarray(center) + o * np.asarray(radii) * (1 + 0.12 * math.sin(a * 3 + j)))
             normals.append(o + (0, 0, 0.5))
     faces = [(j * cols + i, (j + 1) * cols + i, (j + 1) * cols + (i + 1) % cols, j * cols + (i + 1) % cols) for j in range(rows) for i in range(cols)]
-    m.add(verts, faces, [cell_uv(cell, 0.953, 0.953)] * len(verts), normals, [color] * len(verts))
+    m.add(verts, faces, [core_uv(cell)] * len(verts), normals, [color] * len(verts))
 
 
 def canopy(m, blobs, per, size, cells, low, high, middle, core=0.62):
@@ -275,7 +313,7 @@ def canopy(m, blobs, per, size, cells, low, high, middle, core=0.62):
             n = unit(o + rng.normal(0, 0.42, 3) + (0, 0, 0.25))
             t = min(1, max(0, (p[2] - low) / (high - low)))
             outward = np.linalg.norm((p - middle)[:2])
-            shade = (0.62 + 0.42 * t + 0.1 * min(1, outward)) * rng.uniform(0.9, 1.1)
+            shade = (0.46 + 0.50 * t + 0.12 * min(1, outward) + 0.10 * o[2]) * rng.uniform(0.9, 1.1)
             soft = unit(o * 0.7 + unit(p - middle) * 0.6 + (0, 0, 0.45))
             s = size * rng.uniform(0.82, 1.2)
             card(m, p, n, unit(rng.normal(0, 1, 3)), s, s, cells[k % len(cells)], soft, (shade * 1.02, shade, shade * 0.94))
@@ -292,9 +330,9 @@ def broadleaf(name, height, spread, count, per, size, cells, leaf_mat, bark_mat)
     for k in range(count):
         a = k * 2.39996 + rng.uniform(-0.25, 0.25)
         level = (k + 0.5) / count
-        rr = spread * (0.62 + 0.38 * math.sin(level * math.pi)) * rng.uniform(0.75, 1.0)
+        rr = spread * (0.62 + 0.38 * math.sin(level * math.pi)) * rng.uniform(0.72, 1.14)
         c = np.array([lean[0] + math.cos(a) * rr, lean[1] + math.sin(a) * rr, height * (0.47 + 0.33 * level)])
-        blobs.append((c, height * rng.uniform(0.125, 0.165)))
+        blobs.append((c, height * rng.uniform(0.095, 0.165)))
         start = np.array([lean[0], lean[1], fork * rng.uniform(0.8, 1.05)])
         mid = start + (c - start) * 0.5 + (0, 0, height * 0.03)
         tube(wood, [start, mid, c], [height * 0.013, height * 0.008, height * 0.003], 5)
@@ -309,7 +347,7 @@ def conifer(name, height, radius, rows, leaf_mat, bark_mat, droop):
     # 芯：細い円すい
     cols = 8
     verts = [(math.cos(i / cols * math.tau) * radius * 0.42, math.sin(i / cols * math.tau) * radius * 0.42, height * 0.17) for i in range(cols)] + [(0, 0, height * 0.93)]
-    leaves.add(verts, [(i, (i + 1) % cols, cols) for i in range(cols)], [cell_uv('conifer', 0.953, 0.953)] * (cols + 1), [(*v[:2], radius * 0.4) for v in verts[:-1]] + [(0, 0, 1)], [(0.8, 0.85, 0.8)] * (cols + 1))
+    leaves.add(verts, [(i, (i + 1) % cols, cols) for i in range(cols)], [core_uv('conifer')] * (cols + 1), [(*v[:2], radius * 0.4) for v in verts[:-1]] + [(0, 0, 1)], [(0.8, 0.85, 0.8)] * (cols + 1))
     for j in range(rows):
         t = j / (rows - 1)
         z = height * (0.14 + 0.80 * t)
@@ -351,8 +389,8 @@ def flowers(leaf_mat):
         n = np.array([math.cos(a), math.sin(a), 0.0])
         s = 0.52
         x = np.cross((0, 0, 1), n)
-        pts = [x * i * s * 0.5 + np.array([0, 0, j * s]) - n * 0.05 * abs(i) for j in (0, 1) for i in (-1, 1)]
-        m.add(pts, [(0, 1, 3, 2)], [cell_uv('flower', u, v) for v in (0.005, 0.98) for u in (0, 1)], [(0, 0, 1)] * 4, [(0.72,) * 3] * 2 + [(1.0,) * 3] * 2)
+        pts = [x * i * s * 0.41 + np.array([0, 0, j * s]) - n * 0.05 * abs(i) for j in (0, 1) for i in (-1, 1)]
+        m.add(pts, [(0, 1, 3, 2)], [cell_uv('flower', u, v) for v in (0.005, 0.98) for u in (0.09, 0.91)], [(0, 0, 1)] * 4, [(0.72,) * 3] * 2 + [(1.0,) * 3] * 2)
     m.build('Flower_leaf', leaf_mat)
 
 
@@ -483,14 +521,14 @@ def material(name, textured):
 
 LEAF, BARK, STONE = material('NatureLeaf', True), material('NatureBark', False), material('NatureStone', False)
 
-broadleaf('BroadA', 6.6, 1.35, 8, 30, 1.25, ('broadA', 'broadB'), LEAF, BARK)
-broadleaf('BroadB', 7.4, 1.15, 9, 28, 1.15, ('broadB', 'broadA'), LEAF, BARK)
-broadleaf('RoundFar', 6.0, 1.25, 5, 13, 1.75, ('broadB',), LEAF, BARK)
+broadleaf('BroadA', 6.6, 1.5, 10, 32, 1.02, ('broadA', 'broadB'), LEAF, BARK)
+broadleaf('BroadB', 7.4, 1.3, 11, 30, 0.98, ('broadB', 'broadA'), LEAF, BARK)
+broadleaf('RoundFar', 6.0, 1.4, 6, 17, 1.4, ('broadB',), LEAF, BARK)
 conifer('ConiferA', 8.0, 1.75, 10, LEAF, BARK, 0.42)
 conifer('ConiferB', 9.0, 1.45, 12, LEAF, BARK, 0.26)
 conifer('ConiferC', 6.5, 2.0, 8, LEAF, BARK, 0.52)
-hedge('Hedge', [((-0.55, 0.05, 0.55), 0.62), ((0.5, -0.08, 0.6), 0.64), ((0.0, 0.0, 0.85), 0.52)], 17, 0.72, ('broadB',), LEAF)
-hedge('Shrub', [((0, 0, 0.32), 0.42), ((0.28, 0.1, 0.24), 0.3)], 15, 0.5, ('broadB', 'broadA'), LEAF)
+hedge('Hedge', [((-0.55, 0.05, 0.55), 0.62), ((0.5, -0.08, 0.6), 0.64), ((0.0, 0.0, 0.85), 0.52)], 27, 0.56, ('broadB',), LEAF)
+hedge('Shrub', [((-0.04, 0, 0.30), 0.36), ((0.30, 0.12, 0.22), 0.27), ((-0.16, -0.27, 0.19), 0.24)], 19, 0.37, ('broadB', 'broadA'), LEAF)
 flowers(LEAF)
 for i, (seed, squash) in enumerate([(11, (1, 0.8, 0.62)), (23, (0.85, 1, 0.8)), (37, (1.15, 0.75, 0.5)), (41, (0.8, 0.8, 1.05)), (59, (1, 0.95, 0.42))]):
     rock(f'Rock{i + 1}', seed, squash, STONE)
@@ -511,6 +549,6 @@ if os.environ.get('PREVIEW'):
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'nature.blend'), compress=True)
 for ob in bpy.context.collection.objects:
     ob.location = (0, 0, 0)
-bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_yup=True, export_image_format='WEBP', export_image_quality=88,
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_yup=True, export_image_format='WEBP', export_image_quality=82,
                           export_animations=False, export_cameras=False, export_lights=False, export_vertex_color='ACTIVE', export_all_vertex_colors=True)
 print('書き出し', OUT, os.path.getsize(OUT) // 1024, 'KB')

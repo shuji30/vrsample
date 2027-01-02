@@ -425,7 +425,7 @@ export function createCessna({ onTravel = () => {} } = {}) {
     if (x > C.minX && x < C.maxX && z > C.minZ && z < C.maxZ && y < 29) return 'coaster';
     const P = PLATEAU;
     if (x > P.minX && x < P.maxX && z > P.minZ && z < P.maxZ && y < 7) return 'hill';
-    if (Math.hypot(x - 150, z + 230) < 12 && y < SEA_LEVEL + 22) return 'lighthouse';
+    if (Math.hypot(x - 150, z + 230) < 12 && y < SEA_LEVEL + 26) return 'lighthouse';
     for (const [ix, iz, r, h] of [[-260, -520, 70, 36], [340, -760, 110, 55], [-60, -900, 50, 22]]) {
       const d = Math.hypot((x - ix) / 1.35, (z - iz) / (1.35 * 0.7));
       if (d < r && y < SEA_LEVEL + h * (1 - d / r) - 2) return 'island';

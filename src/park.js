@@ -1412,7 +1412,7 @@ export function createPark(scene, tex) {
       // 葉と花の板は、つやのない材質に替える。見上げると、浅い角度の照り返しで葉が白く光ってしまった
       if (o.name !== 'SaruBark') {
         const m = o.material;
-        o.material = lightFoliage(new THREE.MeshLambertMaterial({ map: m.map, alphaTest: m.alphaTest || 0.5, side: THREE.DoubleSide }), { ambient: 0.7, through: 0.7 });
+        o.material = lightFoliage(new THREE.MeshLambertMaterial({ map: m.map, color: o.name === 'SaruLeaves' ? 0xc4b0b8 : 0xffffff, alphaTest: m.alphaTest || 0.5, side: THREE.DoubleSide }), { ambient: 0.7, through: o.name === 'SaruLeaves' ? 0.35 : 0.7 });   // 葉は、蛍光の黄緑にならないよう、くすませて透ける光も弱く
         m.dispose();
       }
     });

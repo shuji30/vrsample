@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { audioContext, bus } from './mixer.js';
+import { audioContext, spatial } from './mixer.js';
 import { loadAnimal } from './animalmodel.js';
 import { prepare } from './shaderprep.js';
 
@@ -57,7 +57,8 @@ function createHoofSound() {
     return context;
   }
   return {
-    play(volume) {
+    /** position は、ついた蹄の位置（ワールド）。左右の脚が、その向きから聞こえる */
+    play(volume, position) {
       if (volume <= 0 || !ensure()) return;
       if (context.state === 'suspended') context.resume().catch(() => {});
       const src = context.createBufferSource();
@@ -69,7 +70,7 @@ function createHoofSound() {
       filter.Q.value = 1.2;
       const gain = context.createGain();
       gain.gain.value = volume;
-      src.connect(filter).connect(gain).connect(bus('sfx'));
+      src.connect(filter).connect(gain).connect(spatial(position).node);
       src.start();
     },
   };
@@ -563,6 +564,9 @@ export function createHorse({ paddock, park, gate = null, onGait = null, ground 
     animate(dt, true);
   }
 
+  // 蹄のつく所（左前・右前・左後・右後。+Z が前、+X が左）
+  const HOOVES = [[0.22, 0.75], [-0.22, 0.75], [0.22, -0.75], [-0.22, -0.75]];
+  const hoofAt = new THREE.Vector3();
   function animate(dt, riding) {
     const moving = state.speed > 0.05;
     state.amount += ((moving ? 1 : 0) - state.amount) * Math.min(1, dt * 5);
@@ -578,7 +582,7 @@ export function createHorse({ paddock, park, gate = null, onGait = null, ground 
     state.bob = pose.bob;
     // 蹄が地面についた瞬間に鳴らす（乗っているか、引いているあいだだけ）
     pose.strikes.forEach((ph, i) => {
-      if (moving && ridden && ph < lastStrikes[i] - 0.5) hoof.play(0.05 + 0.035 * shown);
+      if (moving && ridden && ph < lastStrikes[i] - 0.5) hoof.play(0.11 + 0.075 * shown, group.localToWorld(hoofAt.set(HOOVES[i][0], 0, HOOVES[i][1])));
       lastStrikes[i] = ph;
     });
     group.updateMatrixWorld(true);

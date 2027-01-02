@@ -561,6 +561,12 @@ export function createFishing({ scene, onEvent = null } = {}) {
       return out.copy(girlBobber.visible ? girlBobber.position : girl.bobberAt);
     },
     get riding() { return riding; },
+    /** 音のために（playsound.js）：浮き・竿先・女の子の竿の段階と、リールを巻いているか */
+    bobber,
+    girlBobber,
+    tip,
+    girl,
+    get reeling() { return riding && state.phase === 'hooked' && throttleHeld; },
     get speed() { return 0; },
   };
 }

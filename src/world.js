@@ -33,7 +33,8 @@ import { girlPersonality } from './girlpersonality.js';
 import { feelingFor, moodFor } from './emotions.js';
 import { createRacketPhysics, createRacket, createTennisBall, createBallBasket, NET, hitsNet, surfaceBounce, addMagnus, spinBounce } from './tennis.js';
 import { createTennisGame, HER_RACKET_SPOT } from './tennisgame.js';
-import { createImpactSound } from './audio.js';
+import { createDistantEngine, createImpactSound } from './audio.js';
+import { createPlaySounds } from './playsound.js';
 import { createKartRace } from './kartrace.js';
 import { createBike } from './bike.js';
 import { BIKE_TRACK, bikeGridSlot } from './biketrack.js';
@@ -83,7 +84,7 @@ import { createCessnaGame } from './cessnagame.js';
 import { AIRFIELD_ZONE, BEACH, COASTER_ZONE, SEA_LEVEL, airfieldFlat, golfFlat, hillHeight, circuitFlat } from './hill.js';
 import { createRoad } from './road.js';
 import { F40_PARK, GARAGE, nearRoad } from './roaddata.js';
-import { setListener } from './mixer.js';
+import { setListener, setSpace } from './mixer.js';
 import { createF40Game } from './f40game.js';
 import { createTalk } from './talk.js';
 
@@ -591,8 +592,8 @@ export function createWorld(renderer, scene, {
   const seagulls = createSeagulls({ sound: Boolean(camera) });
   scene.add(seagulls.group);
   const gullEar = new THREE.Vector3();
-  const whaleEar = new THREE.Vector3();
   const seaEye = new THREE.Vector3();
+  const whaleEar = new THREE.Vector3();
   // トビウオ：船で沖を走っていると、前や横から群れで飛び出して滑空する。女の子が乗っていたら声をあげる
   const flyingFish = createFlyingFish({ blocked: (x, z) => seaBlocked(x, z) || road.pierBlocked(x, z), pier: { x: PIER.x, z: PIER.headZ } });
   scene.add(flyingFish.group);
@@ -1253,6 +1254,30 @@ export function createWorld(renderer, scene, {
     // 大きさは距離で決め、左右の振り分けは音のまとめ役（PannerNode）が向きから決める
     impact.play(kind, strength * falloff, position);
   }
+  // 女の子の車のエンジン音。走らせているあいだだけ、車のいる所から鳴らす（サーキットは広いので、GT3 は遠くまで届く）
+  const herKartSound = createDistantEngine('kart', { reach: 6, far: 70 });
+  const herGT3Sound = createDistantEngine('gt3', { reach: 12, far: 180 });
+  function updateHerEngines() {
+    if (!camera) return;
+    camera.getWorldPosition(hearing);
+    const racing = Boolean(gt3Race?.active);
+    if (racing) {
+      const { rpm, throttle, gear } = gt3Race.herEngine;
+      const p = gt3Race.herCar.root.position;
+      herGT3Sound.update(p, hearing.distanceTo(p), rpm, throttle, gear);
+    } else herGT3Sound.stop();
+    if (!racing && kartGame?.driving) {
+      const { rpm, throttle } = kartGame.engine;
+      const p = karts.her.group.position;
+      herKartSound.update(p, hearing.distanceTo(p), rpm, throttle);
+    } else herKartSound.stop();
+  }
+  // 庭の遊びと、女の子の足音（playsound.js。状態の変わり目を見て鳴らす）
+  const playSounds = createPlaySounds({
+    fishing, golf, ball: furniture.ball, catchStats: () => catchGame?.stats, seesaw, buranko, ferris, character, surfaceAt,
+    riding: () => ({ buranko: Boolean(burankoGame?.wanted) }),
+    mutedSteps: new URLSearchParams(globalThis.location?.search ?? '').has('mute'),
+  });
   const rackets = grabbables.filter((prop) => prop.userData.racket);
   const racketHits = [];
   const racketPhysics = createRacketPhysics({
@@ -1345,7 +1370,9 @@ export function createWorld(renderer, scene, {
     updateBelowCliff();
     if (ambience && camera) {
       camera.getWorldPosition(ambienceEye);
-      ambience.update(dt, { theme: themeKey, inside: Boolean(lighting?.inside), eye: ambienceEye, cliffZ: PLATEAU.minZ });
+      const place = { inside: Boolean(lighting?.inside), underwater: diver.active };
+      setSpace(place);   // 家の中は響かせ、水の中は外の音をこもらせる
+      ambience.update(dt, { theme: themeKey, ...place, eye: ambienceEye, cliffZ: PLATEAU.minZ });
     }
     checkStairsGate(dt);
     // 暗くした幕を、少し待ってから明ける
@@ -1407,7 +1434,7 @@ export function createWorld(renderer, scene, {
     if (!carouselRidden) carousel.idle(dt);
     if (camera) carousel.listen(camera.getWorldPosition(hearing));
     // 砂浜（ボール・波・貝がら）
-    beach.update(dt, { listener: camera ? camera.getWorldPosition(hearing) : null, playerHere: Boolean(beachGame?.wanted) });
+    beach.update(dt, { listener: camera ? camera.getWorldPosition(hearing) : null, playerHere: Boolean(beachGame?.wanted), underwater: diver.active });
     // 観覧車：乗っていないときは、無人のままゆっくり回り続ける
     if (!ferrisRidden) ferris.idle(dt);
     // ジェットコースター：乗っていないときは駅に止めておく
@@ -1470,6 +1497,8 @@ export function createWorld(renderer, scene, {
     hideGirlIfInside();
     tennisGame?.afterPose();
     updateListener();
+    updateHerEngines();
+    if (camera) playSounds.update(dt, camera);
     nature?.update(dt);
     grass.update(dt, camera?.getWorldPosition(_grassEye));
     voice?.update(dt);
@@ -1535,6 +1564,7 @@ export function createWorld(renderer, scene, {
             spinBounce(data.velocity, data.spin, data, restitution);
             if (bounce > 0.8) soundAt(prop.position, 'bounce', Math.min(1, bounce / 5));
           } else {
+            if (-data.velocity.y > 1.2) playSounds.thud(prop.position, -data.velocity.y);
             data.velocity.y = bounce;
             // 弾んだときだけの摩擦。水平成分を落とし、そのぶんを回転へまわす
             const before = Math.hypot(data.velocity.x, data.velocity.z);
@@ -1818,6 +1848,8 @@ export function createWorld(renderer, scene, {
       } else if (v === cruiser) {
         cruiserRidden = true;
         cruiser.board();
+        // 砂浜へ来る前（まだ丘の上で立ち上がるところ）なら、来るまで待つ
+        cruiser.girlComing = beachGame?.state === 'waitStand';
         if (cruiserGame) cruiserGame.playerRiding = true;
       } else if (v === coaster) {
         coasterRidden = true;
@@ -1883,8 +1915,8 @@ export function createWorld(renderer, scene, {
           if (midway) jetskiGame.dropAtPier();
         }
       } else if (v === cruiser) {
-        // 桟橋のそばで止まっていればそのまま降りる。沖にいれば暗くして桟橋へ（女の子も）
-        const midway = !cruiser.atDock;
+        // 桟橋のそばで、つないである向きに止まっていればそのまま降りる。沖や逆向きなら暗くして桟橋へ（女の子も）
+        const midway = !cruiser.atDock || !cruiser.alongside;
         if (midway) blackout();
         cruiserRidden = false;
         cruiser.leave();
@@ -1973,6 +2005,9 @@ export function createWorld(renderer, scene, {
     circuit,
     gt3,
     gt3Race,
+    /** 女の子の車のエンジン音（検証用） */
+    herEngines: { kart: herKartSound, gt3: herGT3Sound },
+    playSounds,
     corgi,
     stable,
     bike,
@@ -1987,6 +2022,8 @@ export function createWorld(renderer, scene, {
     voice,
     update,
     setTheme: (key) => applyTheme(key),
+    /** 時間帯を替える操作（開始画面の設定）。用意ができていなければ、できてから替わる */
+    requestTheme,
     /** 時間帯を順に替える（昼 → 夕方 → 夜 → 昼）。替えた先を返す */
     cycleTheme() {
       const keys = Object.keys(THEMES);

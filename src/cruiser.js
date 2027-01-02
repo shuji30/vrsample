@@ -60,7 +60,7 @@ const DECK = 1.0;        // 甲板の高さ（喫水線から）
 export function routeCurve() {
   const pts = [
     [DOCK.x, DOCK.z], [34.5, -118.6], [37, -125], [37, -140], [37, -172], [60, -215], [110, -245], [145, -262],
-    [135, -300], [80, -345], [10, -400], [-100, -455], [-180, -625], [-300, -660], [-430, -560], [-420, -440],
+    [135, -300], [80, -345], [0, -440], [-95, -495], [-180, -625], [-300, -660], [-430, -560], [-420, -440],
     [-300, -370], [-170, -290], [-80, -190], [-40, -124], [4, -116.3], [18, -116],
   ].map(([x, z]) => new THREE.Vector3(x, 0, z));
   return new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5);
@@ -482,7 +482,7 @@ export function createCruiser({ blocked = () => false, tex = null } = {}) {
       if (phase !== 'docked') { phase = 'docked'; toDock(); }
       placeModel(dt);
     },
-    board() { riding = true; toDock(); phase = 'boarding'; wait = 0; },
+    board() { riding = true; toDock(); phase = 'boarding'; wait = 0; girlSeated = girlComing = false; },
     leave() { riding = false; phase = 'docked'; toDock(); },
     /** 目（操縦席の右。傾きは入れない。上下は、VR では 4cm まで） */
     eye(out = new THREE.Vector3()) {

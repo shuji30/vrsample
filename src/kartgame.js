@@ -37,6 +37,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
   let playerDriving = false;
   let unwanted = 0;
   let driving = false;           // 女の子がカートを走らせている
+  let throttle = 0;              // いま踏んでいるアクセル（エンジン音に使う）
   const seat = new THREE.Vector3();
   const side = new THREE.Vector3();
   const leftHand = new THREE.Vector3();
@@ -248,6 +249,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
       }
       case 'drive': {
         const input = raceInput();
+        throttle = input.throttle;
         kart.update(dt, input, clamp);
         collide();
         seatPoint(seat);
@@ -260,6 +262,7 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
       }
       case 'stopKart': {
         // 止まってから降りる
+        throttle = 0;
         kart.update(dt, { throttle: 0, brake: 1, steer: 0 }, clamp);
         seatPoint(seat);
         body.position.copy(seat);
@@ -316,6 +319,11 @@ export function createKartGame({ character, kart, playerKart, clamp, voice = nul
     get active() { return state !== 'off'; },
     get state() { return state; },
     get driving() { return driving; },
+    /** エンジン音のための回転とアクセル（0〜1）。回転の決め方は、プレイヤーのカート（kartdrive.js）と同じ */
+    get engine() {
+      const top = KART.maxSpeed * kart.state.perf.top * kart.state.boost;
+      return { rpm: Math.min(1, (Math.abs(kart.speed) / top) * 0.85 + throttle * 0.15), throttle };
+    },
     ai,
   };
 }

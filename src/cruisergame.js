@@ -63,6 +63,7 @@ export function createCruiserGame({ character, cruiser, beach = null, voice = nu
     if (state !== 'off') return;
     state = 'waitStand';
     unwanted = 0;
+    cruiser.girlComing = true;   // 立ち上がるのを待つあいだも、船を待たせる
   }
 
   function beginWalk() {
@@ -238,7 +239,7 @@ export function createCruiserGame({ character, cruiser, beach = null, voice = nu
   function update(dt) {
     if (!body.loaded) return;
     unwanted = playerRiding ? 0 : unwanted + dt;
-    if (state === 'waitStand' && unwanted > 1) { finish(); return; }
+    if (state === 'waitStand' && (unwanted > 1 || cruiser.phase === 'cruising')) { finish(); return; }
     // プレイヤーが降りた・待たずに船が出た：浜へ戻る
     if (state === 'toBoat' && (unwanted > 1 || cruiser.phase === 'cruising')) { goBack(); return; }
     // 戻る途中でまた乗った：もう一度船へ
@@ -375,7 +376,8 @@ export function createCruiserGame({ character, cruiser, beach = null, voice = nu
     onBump,
     set onFinish(fn) { onFinish = fn; },
     set playerRiding(v) { playerRiding = Boolean(v); },
-    get wanted() { return playerRiding; },
+    /** 船が待っているあいだだけ（出たあとも真だと、向かうのとやめるのを毎フレーム繰り返す） */
+    get wanted() { return playerRiding && cruiser.phase === 'boarding'; },
     get active() { return state !== 'off'; },
     get state() { return state; },
     get seated() { return state === 'ride'; },

@@ -5,8 +5,9 @@ import { BIKE } from './bike.js';
 import { BIKE_TRACK } from './biketrack.js';
 import { createWheelInput, FULL_DEGREES } from './wheel.js';
 import { createWheelFFB } from './wheelffb.js';
-import { createFfbBridge } from './ffbbridge.js';
+import { BRIDGE_ZIP, createFfbBridge } from './ffbbridge.js';
 import { createEngineSound, createSignalSound, createTireSound } from './audio.js';
+import { createRoadSound } from './roadsound.js';
 import { ROOM, ANNEX } from './room.js';
 
 /**
@@ -59,6 +60,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   const ffb = createWheelFFB({ bridge });
   const engine = createEngineSound();
   const tires = createTireSound();
+  const road = createRoadSound();
   const signal = createSignalSound();
   const keys = new Set();
   let driving = false;
@@ -112,7 +114,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     desktop.dropAll();
     player.setDriving(true);
     desktop.setDriving(true);
-    if (!vehicle.silent) engine.start();   // シーソーなど、エンジンの無い乗り物は鳴らさない
+    if (!vehicle.silent) engine.start(vehicle.engine ?? vehicle.kind ?? 'kart');   // シーソーなど、エンジンの無い乗り物は鳴らさない
+    if (!vehicle.silent) road.start(vehicle.engine ?? vehicle.kind ?? 'kart');
     if (vehicle.squeal) tires.start();
     if (renderer.xr.isPresenting) calibrateHead();
     world.onKartEnter?.(vehicle);
@@ -149,7 +152,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
   let reconnecting = null;
   function reconnectWheel({ beep = false } = {}) {
     if (reconnecting) return reconnecting;
-    // デバイスブリッジ：切れていればすぐつなぎ直し、つながっていれば FFB の機器を開き直す（エフェクトを作り直す）
+    // デバイスブリッジ：切れていればすぐつなぎ直す（つながっていれば触らない。FFB の機器を開き直すと、ブリッジが固まることがある）
     bridgeTry();
     // 入力（wheel.js）を先に開き直し、FFB はそのあとで始め直す（同じ機器のことがあるので、順番に）
     // H（beep）は、入力が届いていても必ず開き直す。乗ったときは、届いていない機器だけ
@@ -219,6 +222,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     desktop.setDriving(false);
     engine.stop();
     tires.stop();
+    road.stop();
     ffb.release();
     vehicle.side(tmp);
     if (renderer.xr.isPresenting) {
@@ -291,9 +295,10 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
       if (bridge.disabled) return '<b>デバイスブリッジ</b>：使わない（?bridge=off）<br>';
       if (!st.connected) {
         return '<b>デバイスブリッジ</b>：<span style="color:#ffb0a0">未接続</span>　'
-          + '<small>PC で <a href="https://github.com/shuji30/vrgame2/tree/main/ffb-bridge" target="_blank" rel="noopener" style="color:#9cf">ffb-bridge</a>'
-          + '（vrgame2 のデバイスブリッジ）を起動すると、どの FFB ハンコンにも力を出せ、Gamepad API に見えない機器も読めます</small> '
-          + '<button data-bridge-retry>つなぎ直す</button><br>';
+          + '<small>PC で <a href="' + BRIDGE_ZIP + '" download style="color:#9cf">⬇ ffb-bridge（Windows・ZIP）</a>'
+          + 'をダウンロードし、展開して start.bat を起動すると、どの FFB ハンコンにも力を出せ、Gamepad API に見えない機器も読めます</small> '
+          + '<button data-bridge-retry>つなぎ直す</button><br>'
+          + (st.error ? `<small style="color:#ffb0a0">${esc(st.error)}</small><br>` : '');
       }
       const haptic = st.devices.filter((d) => d.haptic);
       const options = haptic.map((d) => `<option ${d.name === st.selected ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
@@ -303,7 +308,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
           ? `FFB を出す機器：<select data-bridge-dev>${options}</select> `
             + '<button data-bridge-test="left">左へ</button><button data-bridge-test="right">右へ</button>'
             + '<button data-bridge-test="rumble">振動</button><button data-bridge-test="center">センター</button><br>'
-            + '<small>ブリッジで FFB を出しているあいだは、下の WebHID の FFB は使いません。強さと向きは下の設定が効きます（ブリッジの最大出力は --max）</small><br>'
+            + (st.max === null ? '' : `最大出力 <input data-bridge-max type="range" min="10" max="100" step="5" value="${Math.round(st.max * 100)}"> <b data-bridge-maxval>${Math.round(st.max * 100)}%</b>（既定 80%）<br>`)
+            + '<small>ブリッジで FFB を出しているあいだは、下の WebHID の FFB は使いません。強さと向きは下の設定も効きます</small><br>'
           : `<span style="color:#ffb0a0">FFB を出せる機器がありません</span>${st.error ? `（${esc(st.error)}）` : ''}<br>`);
     };
     const draw = () => {
@@ -321,7 +327,7 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     // ブリッジの状態が変わったら描き直す（画面を閉じたら外す）
     const unwatch = bridge.onStatus(() => { if (panel.isConnected) draw(); else unwatch(); });
     slot.addEventListener('click', async (event) => {
-      if (event.target.hasAttribute?.('data-bridge-retry')) { bridge.connectNow(); setTimeout(draw, 800); }
+      if (event.target.hasAttribute?.('data-bridge-retry')) { bridge.connectNow({ force: true }); setTimeout(draw, 800); }
       if (event.target.dataset?.bridgeTest) {
         // 「向きを逆にする」のときは、テストの左右も入れ替える（走行中の力と同じ向きの決め方にする。前はブリッジへ
         // 名前をそのまま送っていたので、逆にしても「左へ」「右へ」だけ逆のままだった）
@@ -337,7 +343,11 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
         dump.select();
       }
     });
+    slot.addEventListener('input', (event) => {
+      if (event.target.hasAttribute('data-bridge-max')) slot.querySelector('[data-bridge-maxval]').textContent = `${event.target.value}%`;
+    });
     slot.addEventListener('change', (event) => {
+      if (event.target.hasAttribute('data-bridge-max')) bridge.setMax(Number(event.target.value) / 100);
       if (event.target.hasAttribute('data-bridge-dev')) bridge.select(event.target.value);
       if (event.target.hasAttribute('data-str')) ffb.strength = event.target.value;
       if (event.target.hasAttribute('data-inv')) ffb.invert = event.target.checked;
@@ -647,8 +657,10 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     wasOnCurb = onCurb;
     // GT3 はエンジンの回転数をそのまま（ギアで上下する）
     const rpm = vehicle.rpm01 ?? Math.min(1, Math.abs(vehicle.speed) / spec.maxSpeed * 0.85 + input.throttle * 0.15);
-    engine.update(rpm, input.throttle);
+    engine.update(rpm, vehicle.throttle01 ?? input.throttle, vehicle.engineGear ?? null);
     if (vehicle.squeal) tires.update(vehicle.squeal());
+    // ぶつかった強さ：壁（state.hit）と、ほかの車（readHit の shock）の大きいほう
+    road.update({ speed: vehicle.speed, onCurb, curb: vehicle.state.curb ?? 0, onGrass: vehicle.state.onGrass, hit: Math.max(vehicle.state.hit ?? 0, hit?.shock ?? 0), turn: vehicle.turnRate ?? 0 });
     ffb.update(dt, {
       angle: input.kind === 'wheel' ? input.angle : input.steer * wheel.fullDegrees,
       fullDegrees: wheel.fullDegrees,
@@ -679,6 +691,8 @@ export function createKartDrive({ renderer, camera, player, desktop, world, kart
     get view() { return view; },
     /** いま乗っている（最後に乗った）乗り物 */
     get vehicle() { return vehicle; },
+    /** 風・縁石・芝・ぶつかった音（検証用） */
+    get roadSound() { return road; },
     get input() { return lastInput; },
     walkInput,
     reconnectWheel,

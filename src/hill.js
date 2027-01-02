@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { roadCorridor, nearRoad } from './roaddata.js';
 import { CIRCUIT_ZONE, CIRCUIT_ZONES } from './circuit.js';
+import { createLighthouse, createYachts } from './seascape.js';
 import { waveCalm, waveHeight, waveUniforms, waveVertex } from './waves.js';
 
 /**
@@ -638,52 +639,21 @@ void main() {
     group.add(island);
     islands.push({ mesh: island, x, z, r, h });
   }
-  const lighthouse = new THREE.Group();
-  const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xc83a32, roughness: 0.6 });
-  const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, 16, 12), white);
-  tower.position.y = 8;
-  lighthouse.add(tower);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.1, 2.2, 12), redMat);
-  band.position.y = 9;
-  lighthouse.add(band);
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff4c0, emissive: 0xffe08a, emissiveIntensity: 0.4 });
-  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 2, 12), lampMat);
-  lamp.position.y = 17;
-  lighthouse.add(lamp);
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(1.8, 2, 12), redMat);
-  cap.position.y = 19;
-  lighthouse.add(cap);
-  const rockBase = new THREE.Mesh(new THREE.DodecahedronGeometry(9, 0), new THREE.MeshStandardMaterial({ color: 0x6e6a62, roughness: 1, flatShading: true }));
-  rockBase.scale.y = 0.5;
-  lighthouse.add(rockBase);
-  lighthouse.position.set(150, SEA_LEVEL + 1, -230);
-  group.add(lighthouse);
-  const boats = [];
-  const sailMat = new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.7, side: THREE.DoubleSide });
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x2c3e66, roughness: 0.6 });
-  for (const [x, z, s] of [[-120, -300, 1], [60, -420, 1.3]]) {
-    const boat = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 5), hullMat);
-    hull.position.y = 0.3;
-    boat.add(hull);
-    const sail = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.8, -1.8), new THREE.Vector3(0, 7, 0.2), new THREE.Vector3(0, 0.8, 1.8)]), sailMat);
-    sail.geometry.computeVertexNormals();
-    boat.add(sail);
-    boat.scale.setScalar(s * 1.6);
-    boat.position.set(x, SEA_LEVEL, z);
-    boat.rotation.y = 0.9;
-    group.add(boat);
-    boats.push({ boat, x, z, calm: seaCalm(x, z), phase: Math.random() * 6 });
-  }
+  // 灯台・ヨット（seascape.js）。灯台の入口と石段は、船の道の側（-Z）を向く
+  const lighthouse = createLighthouse({ seaLevel: SEA_LEVEL });
+  lighthouse.group.position.set(150, SEA_LEVEL, -230);
+  group.add(lighthouse.group);
+  const yachts = createYachts({ seaLevel: SEA_LEVEL, calm: seaCalm });
+  group.add(yachts.group);
 
   let time = 0;
   return {
     group,
     sea,
     groundMaterial: ground,
-    far: { spots, broad, old: [leaves, crowns, trunks], islands },
-    lighthouseLamp: lampMat,
+    far: { spots, broad, old: [leaves, crowns, trunks], islands, seaLevel: SEA_LEVEL },
+    lighthouseLamp: lighthouse.lampMaterial,
+    yachts,
     /** eye：見ている人の位置（波打たせる網目を、そのまわりに置く） */
     update(dt, eye = null) {
       time += dt;
@@ -697,13 +667,10 @@ void main() {
       normalMap.offset.set(time * 0.012, time * 0.007);
       seaWave.value.set(-time * 0.009, time * 0.011);
       waveUniforms.seaTime.value = time;
-      for (const b of boats) {
-        b.boat.position.x = b.x + Math.sin(time * 0.02 + b.phase) * 40;
-        b.boat.position.y = SEA_LEVEL + waveHeight(b.boat.position.x, b.z, b.calm) * 0.8;
-        b.boat.rotation.z = Math.sin(time * 0.8 + b.phase) * 0.05;
-      }
+      yachts.update(dt);
+      lighthouse.update(dt);
     },
-    /** 夜は灯台が光る */
-    setNight(on) { lampMat.emissiveIntensity = on ? 2.5 : 0.4; },
+    /** 夜は灯台が光り、光の帯が回る */
+    setNight(on) { lighthouse.setNight(on); yachts.setNight(on); },
   };
 }

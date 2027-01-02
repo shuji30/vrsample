@@ -106,6 +106,9 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   let lastPos = 0;
   let stillFor = 0;
   let lastLapSaid = false;
+  // エンジン音のための、仮のギアとアクセル（女の子の車は速さの表で走らせていて、ギアを持たない）
+  let herGear = 1;
+  let herThrottle = 0;
   const f = { p: new THREE.Vector3(), t: new THREE.Vector3(), n: new THREE.Vector3() };
   const seat = new THREE.Vector3();
   const lh = new THREE.Vector3();
@@ -140,7 +143,8 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
   function placeHer(s, lat) {
     herS = s;
     herLat = lat;
-    herV = herSide = herTwist = herTwistV = 0;
+    herV = herSide = herTwist = herTwistV = herThrottle = 0;
+    herGear = 1;
     herPrevS = s;
     poseHer(0);
   }
@@ -231,6 +235,14 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     character.watch(gaze);
   }
 
+  /** そのギアでの回転数（プレイヤーの GT3 と同じギア比） */
+  const herRpm = (gear) => (herV / GT3.wheelRadius) * CARS.gt3.ratios[gear - 1] * CARS.gt3.finalDrive * (60 / (Math.PI * 2));
+  /** 回しきる手前で上げ、下のギアでも余裕があれば下げる */
+  function shiftHer() {
+    while (herGear < CARS.gt3.ratios.length && herRpm(herGear) > CARS.gt3.redline * 0.93) herGear++;
+    while (herGear > 1 && herRpm(herGear - 1) < CARS.gt3.redline * 0.76) herGear--;
+  }
+
   /** 女の子の車を 1 フレーム進める */
   function driveHer(dt, go) {
     const ps = playerCar.state.s;
@@ -255,7 +267,11 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     herLat += THREE.MathUtils.clamp(lineLat - herLat, -2.2 * style.pass * dt, 2.2 * style.pass * dt) * calm;
     const pull = slopePull(herS);
     const acc = Math.max(0, car.accel(herV) * (style.accel + (1 - style.accel) * push) + pull);
-    herV += THREE.MathUtils.clamp(want - herV, -Math.max(1, car.brake(herV) - pull) * dt, acc * calm * dt);
+    const dv = THREE.MathUtils.clamp(want - herV, -Math.max(1, car.brake(herV) - pull) * dt, acc * calm * dt);
+    herV += dv;
+    // 速さを保つだけなら軽く踏み、出せる加速いっぱいなら全開。ブレーキのあいだは離す
+    herThrottle = !go || dv < -0.5 * dt ? 0 : THREE.MathUtils.clamp(0.25 + (0.75 * dv) / Math.max(1e-4, acc * dt), 0, 1);
+    shiftHer();
     recover(dt);
     herS = (herS + herV * dt) % CIRCUIT_LENGTH;
     poseHer(THREE.MathUtils.clamp(-k * 18 - herTwist * 2, -1, 1));
@@ -444,6 +460,12 @@ export function createGT3Race({ scene, character, playerCar, circuit, voice = nu
     get herCar() { return her; },
     get herS() { return herS; },
     get herSpeed() { return herV; },
+    /** エンジン音のための回転とアクセル（0〜1）。走り出しは、半クラッチのぶん回転を上げる（gt3.js と同じ） */
+    get herEngine() {
+      const { idle, redline } = CARS.gt3;
+      const launch = herGear === 1 ? idle + herThrottle * 3800 * Math.max(0, 1 - herV / 12) : idle;
+      return { rpm: THREE.MathUtils.clamp((Math.max(herRpm(herGear), launch) - idle) / (redline - idle), 0, 1), throttle: herThrottle, gear: herGear };
+    },
     /** 当たって乱れたぶん（検証用） */
     get herUpset() { return { lat: herLat, side: herSide, twist: herTwist }; },
     get laps() { return { player: playerLap, her: herLap }; },

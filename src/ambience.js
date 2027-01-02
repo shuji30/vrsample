@@ -1,5 +1,8 @@
 import { audioContext, bus } from './mixer.js';
 
+/** 水の中の低い音の大きさ */
+const DEEP = 0.16;
+
 /**
  * 環境音（ROADMAP 6）。屋外の風・丘の上の遠い波・昼の小鳥・夕方のひぐらし・夜の虫。家の中ではこもって小さく。
  *
@@ -11,6 +14,7 @@ import { audioContext, bus } from './mixer.js';
  *   小鳥（昼） … 数秒おきに、高い音のさえずり（さっと上がって下がる短い音を 2〜5 回）。左右のどこかから
  *   ひぐらし（夕方）… 10〜20 秒おきに「カナカナカナ…」（高い音を小刻みに揺らしながら、だんだん下がる）
  *   虫（夜）   … コオロギ：4.3kHz の音を、細かく刻んで鳴らしつづける
+ *   水の中     … もぐっているあいだだけ。低い「ゴーッ」が、ゆっくり寄せて返す。上の音は小さくし、まとめ役（mixer.js）がこもらせる
  */
 export function createAmbience() {
   let ctx = null;
@@ -19,6 +23,7 @@ export function createAmbience() {
   let wind = null;
   let waves = null;
   let crickets = null;
+  let deep = null;
   let noise = null;
 
   function noiseBuffer(c, seconds = 4) {
@@ -37,7 +42,7 @@ export function createAmbience() {
     return buf;
   }
 
-  function loopNoise(type, freq, q) {
+  function loopNoise(type, freq, q, to = master) {
     const src = ctx.createBufferSource();
     src.buffer = noise;
     src.loop = true;
@@ -48,7 +53,7 @@ export function createAmbience() {
     filter.Q.value = q;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(master);
+    src.connect(filter).connect(gain).connect(to);
     src.start();
     return { filter, gain };
   }
@@ -68,6 +73,7 @@ export function createAmbience() {
     master.connect(out).connect(target);
     wind = loopNoise('bandpass', 600, 0.6);
     waves = loopNoise('lowpass', 280, 0.7);
+    deep = loopNoise('lowpass', 200, 0.7, target);
     // コオロギ：サイン波を、速い刻み（約 30 回 / 秒）と、ひと鳴き（0.3 秒）の 2 段で切る
     const osc = ctx.createOscillator();
     osc.frequency.value = 4300;
@@ -138,16 +144,20 @@ export function createAmbience() {
     /**
      * 毎フレーム
      * @param {number} dt
-     * @param {{ theme: string, inside: boolean, eye: {x:number,y:number,z:number}, cliffZ: number }} state
+     * @param {{ theme: string, inside: boolean, underwater?: boolean, eye: {x:number,y:number,z:number}, cliffZ: number }} state
      */
-    update(dt, { theme, inside: isInside, eye, cliffZ }) {
+    update(dt, { theme, inside: isInside, underwater = false, eye, cliffZ }) {
       if (!ensure()) return;
       clock += dt;
       const now = ctx.currentTime;
       // 家の中：こもらせて（800Hz より上を落とす）小さく
       inside += ((isInside ? 1 : 0) - inside) * Math.min(1, dt * 3);
       out.frequency.setTargetAtTime(18000 - inside * 17200, now, 0.15);
-      master.gain.setTargetAtTime(0.9 - inside * 0.65, now, 0.15);
+      master.gain.setTargetAtTime((0.9 - inside * 0.65) * (underwater ? 0.3 : 1), now, 0.15);
+      // 水の中：周期の違う 2 つの揺れで、同じくり返しに聞こえないように
+      const surge = 0.65 + 0.22 * Math.sin(clock * 0.8) + 0.13 * Math.sin(clock * 0.31 + 2);
+      deep.gain.gain.setTargetAtTime(underwater ? DEEP * surge : 0, now, underwater ? 0.5 : 0.1);
+      deep.filter.frequency.setTargetAtTime(150 + surge * 110, now, 0.5);
 
       const beach = eye.y < -8;
       // 風：突風（2 つの周期を重ねる）
@@ -174,6 +184,6 @@ export function createAmbience() {
     },
     /** 検証用 */
     get ready() { return Boolean(ctx); },
-    get levels() { return ctx ? { master: master.gain.value, wind: wind.gain.gain.value, waves: waves.gain.gain.value, crickets: crickets.level.gain.value, lowpass: out.frequency.value } : null; },
+    get levels() { return ctx ? { master: master.gain.value, wind: wind.gain.gain.value, waves: waves.gain.gain.value, crickets: crickets.level.gain.value, deep: deep.gain.gain.value, lowpass: out.frequency.value } : null; },
   };
 }

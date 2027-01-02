@@ -110,6 +110,57 @@ canvas { display: block; }
 #start:hover { filter: brightness(1.08); }
 #start:disabled { background: #3a4766; color: #a8b6d6; box-shadow: none; cursor: default; letter-spacing: 0.05em; }
 
+/* 「はじめる」の下の「⚙ 設定」と、設定の画面（settings.js） */
+#settings-open {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(142, 240, 255, 0.5);
+  border-radius: 10px;
+  background: rgba(142, 240, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#settings-open:hover { background: rgba(142, 240, 255, 0.22); }
+#settings-open:disabled { opacity: 0.5; cursor: default; }
+#settings-screen {
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 16px 20px;
+  overflow-y: auto;
+  border: 1px solid rgba(143, 220, 255, 0.35);
+  border-radius: 14px;
+  background: #101830;
+  color: #e8ecf8;
+  font-size: 15px;
+  line-height: 1.5;
+}
+#settings-screen::backdrop { background: rgba(6, 10, 22, 0.45); }
+#settings-screen .head { display: flex; align-items: center; justify-content: space-between; }
+#settings-screen h2 { margin: 0; font-size: 20px; color: #bfe8ff; }
+#settings-screen h3 { margin: 14px 0 2px; font-size: 13px; font-weight: normal; color: #8fa3cc; }
+#settings-screen .close {
+  width: 36px; height: 36px; border: none; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 20px; cursor: pointer;
+}
+#settings-screen .row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; }
+#settings-screen .row .name { flex: 1 0 auto; }
+#settings-screen label.row { flex-wrap: nowrap; }
+#settings-screen label.row .name { flex: 0 0 64px; }
+#settings-screen input[type="range"] { flex: 1; min-width: 0; height: 32px; accent-color: #5fc8ff; cursor: pointer; }
+#settings-screen output { flex: 0 0 48px; text-align: right; font-variant-numeric: tabular-nums; }
+#settings-screen .choices { display: flex; gap: 6px; }
+#settings-screen .choices label { position: relative; cursor: pointer; }
+#settings-screen .choices input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#settings-screen .choices span { display: block; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; white-space: nowrap; }
+#settings-screen .choices input:checked + span { border-color: #5fc8ff; background: #2f6fb0; color: #fff; }
+#settings-screen .choices input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
+#settings-screen .note { margin: 8px 0 0; font-size: 12px; color: #9fb0d2; }
+#settings-screen .reload { margin-left: 4px; padding: 4px 10px; border: 1px solid rgba(142, 240, 255, 0.5); border-radius: 6px; background: rgba(142, 240, 255, 0.15); color: #e8ecf8; font: inherit; cursor: pointer; }
+
 /* 説明は開け閉めできる欄にしまう */
 #overlay details {
   margin: 10px 0 0;
@@ -185,8 +236,10 @@ canvas { display: block; }
 /* VRM のライセンス表記（作者名）。モデルが無いときは空のまま */
 #credit:empty { display: none; }
 
-/* VR セッション中はオーバーレイを隠す */
-body.xr-presenting #overlay { opacity: 0; pointer-events: none; }
+/* VR セッション中は、開始画面とハンコンの設定の画面を消す。透明にするだけだと、VR に入って PC の画面の更新が止まったとき、
+   薄くなる途中の暗い板（backdrop-filter つき）が残ることがあるので、すぐに外す */
+body.xr-presenting #overlay,
+body.xr-presenting #wheel-panel { display: none !important; }
 
 /* 説明を閉じる × と、開き直す「？ 説明」 */
 #overlay-close {

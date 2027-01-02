@@ -416,6 +416,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     gear: 1, rpm: spec.idle, auto: savedAuto(), s: 0, atCircuit: false, reverse: false,
     curb: 0,       // 縁石に乗っている側（1 = 左、-1 = 右、0 = 乗っていないか両方）
     onCurb: false,
+    hit: 0,        // このコマで壁に当たった速さ（m/s。ぶつかった音に使う）
   };
   let shiftCut = 0;
   let hold = 0;          // AT：どれくらい踏み込んで走っているか（0〜1）
@@ -496,6 +497,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     const brake = locked ? 1 : pedal.brake;
     const handbrake = locked ? 0 : input.handbrake ?? 0;
     let v = state.speed;
+    state.hit = 0;
     // シフト
     // AT / MT の切り替え（選んだほうを覚えておき、次に乗ったときもそのまま）
     if (input.toggleAuto) {
@@ -615,6 +617,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
       let wz = cy * v - sy * dyn.state.vy;
       const into = (wx * f.n.x + wz * f.n.z) * side;
       if (into > 0) {
+        state.hit = into;
         wx -= f.n.x * side * into * 1.2;
         wz -= f.n.z * side * into * 1.2;
         const rub = Math.max(0.3, 1 - into * 0.025);
@@ -632,7 +635,7 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     }
     state.speed = v;
     // 前後の端（行き止まり。高速道路のガレージの奥の壁など）
-    if (T.constrain?.(group.position, after)) v *= 0.3;
+    if (T.constrain?.(group.position, after)) { state.hit = Math.max(state.hit, Math.abs(v)); v *= 0.3; }
     state.speed = dyn.state.vx = v;
     // 進む向き（滑っているときは、車の向きとずれる）。追いかける視点はこちらを向く
     state.travelYaw = state.yaw + (!state.reverse && Math.hypot(v, dyn.state.vy) > 4 ? Math.atan2(dyn.state.vy, v) : 0);
@@ -877,6 +880,8 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     steering: model.steering,
     model,
     kind: 'gt3',
+    /** エンジン音の種類（engines.js）：'gt3' か 'cabriolet' */
+    engine: style,
     /** ハンコンをいっぱいまで回す角度（中央から片側、度） */
     wheelDegrees: spec.steer.turn,
     place,
@@ -925,6 +930,9 @@ export function createGT3({ park, color = 0x2a5ad8, number = '7', track = null, 
     squeal: () => tireSqueal(spec, dyn.state, surface.grass),
     /** エンジンの音の高さ（0〜1） */
     get rpm01() { return THREE.MathUtils.clamp((state.rpm - spec.idle) / (spec.redline - spec.idle), 0, 1); },
+    /** エンジン音のための、実際に効いているアクセル（0〜1。スタートの合図のあいだは 0）とギア */
+    get throttle01() { return locked ? 0 : pedal.throttle; },
+    get engineGear() { return state.gear; },
     setAuto(v) { state.auto = Boolean(v); },
     set locked(v) { locked = Boolean(v); },
     get locked() { return locked; },

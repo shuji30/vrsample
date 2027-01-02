@@ -3924,6 +3924,9 @@ export function createCharacter(scene, { url = CHARACTER.url, camera = null, wan
     get loaded() { return Boolean(vrm); },
     get position() { return group.position; },
     get yaw() { return yaw; },
+    /** 足音のために（playsound.js）：歩きの位相（π で 1 歩）と、歩いている度合い（座っている・泳いでいるあいだは 0） */
+    get walkPhase() { return phase; },
+    get gait() { return sitAmount > 0.3 || swimAmount > 0.1 ? 0 : gait; },
     /** 頭のボーンの高さ（身長の目安） */
     get headHeight() { return headRestY; },
     get wearsSkirt() { return wearsSkirt; },

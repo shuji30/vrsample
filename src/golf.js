@@ -322,6 +322,9 @@ export function createGolf() {
   const tmp = new THREE.Vector3();
 
   const hole = () => holes[current];
+  /** このフレームで鳴った音（playsound.js が takeSounds で受け取る）。受け取られないときも、ためこまない */
+  let sounds = [];
+  function sound(b, kind, strength) { if (sounds.length < 16) sounds.push({ i: balls.indexOf(b), kind, strength: Math.min(1, strength) }); }
   const laneH = (x, z) => hole().h(x, z);
   function gradient(x, z) {
     const e = 0.02;
@@ -369,7 +372,7 @@ export function createGolf() {
       b.x = cx + nx * r;
       b.z = cz + nz * r;
       const vn = b.vx * nx + b.vz * nz;
-      if (vn < 0) { b.vx -= (1 + REST) * vn * nx; b.vz -= (1 + REST) * vn * nz; }
+      if (vn < 0) { sound(b, 'rail', -vn / 3); b.vx -= (1 + REST) * vn * nx; b.vz -= (1 + REST) * vn * nz; }
     }
     for (const [px, pz] of hole().posts ?? []) {
       let nx = b.x - px;
@@ -381,7 +384,7 @@ export function createGolf() {
       b.x = px + nx * m;
       b.z = pz + nz * m;
       const vn = b.vx * nx + b.vz * nz;
-      if (vn < 0) { b.vx -= (1 + REST) * vn * nx; b.vz -= (1 + REST) * vn * nz; }
+      if (vn < 0) { sound(b, 'rail', -vn / 3); b.vx -= (1 + REST) * vn * nx; b.vz -= (1 + REST) * vn * nz; }
     }
   }
 
@@ -407,12 +410,13 @@ export function createGolf() {
       const dc = Math.hypot(b.x - cx, b.z - cz);
       if (dc < GOLF.cupR - 0.012) {
         const s = Math.hypot(b.vx, b.vz);
-        if (s < 1.3) { b.inCup = true; b.moving = false; b.vx = b.vz = 0; b.x = cx; b.z = cz; b.sink = 0; return 'cup'; }
+        if (s < 1.3) { sound(b, 'cup', 0.6 + s * 0.3); b.inCup = true; b.moving = false; b.vx = b.vz = 0; b.x = cx; b.z = cz; b.sink = 0; return 'cup'; }
         // 速すぎ：縁で跳ねて弱まる
         b.vx *= 0.7; b.vz *= 0.7;
         const ax = (b.x - cx) / Math.max(dc, 1e-4);
         const az = (b.z - cz) / Math.max(dc, 1e-4);
         b.vx += ax * 0.15; b.vz += az * 0.15;
+        if (event !== 'lip') sound(b, 'lip', s / 4);
         event = 'lip';
       }
     }
@@ -530,7 +534,10 @@ export function createGolf() {
       b.vz = vz * k;
       b.moving = true;
       b.strokes++;
+      sound(b, 'putt', Math.min(sp, 5) / 4);
     },
+    /** 前に受け取ってからの音 [{ i 球, kind 'putt' | 'rail' | 'cup' | 'lip', strength 0〜1 }] */
+    takeSounds() { const s = sounds; if (s.length) sounds = []; return s; },
     /** 1 フレーム進める。球ごとの出来事（'cup' / 'stop' / 'lip'）を返す */
     update(dt) {
       millAngle += dt * 1.6;

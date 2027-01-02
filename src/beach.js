@@ -756,7 +756,7 @@ export function createBeach(tex) {
   const handPos = new THREE.Vector3();
   const handVel = new THREE.Vector3();
   let hands = null;
-  function update(dt, { listener = null, playerHere = false } = {}) {
+  function update(dt, { listener = null, playerHere = false, underwater = false } = {}) {
     clock += dt;
     foamUniforms.uEdge.value = swashZ(clock);
     foamUniforms.uTime.value = clock;
@@ -783,7 +783,7 @@ export function createBeach(tex) {
     if (listener && ensureAudio() && waveGain) {
       const k = 0.5 + 0.5 * Math.sin((clock / WAVE_PERIOD) * Math.PI * 2 + 0.6);
       const dz = Math.max(0, listener.z - BEACH.shoreZ);
-      const near = playerHere ? THREE.MathUtils.clamp(8 / (dz + 4), 0.25, 1) : 0;
+      const near = playerHere ? THREE.MathUtils.clamp(8 / (dz + 4), 0.25, 1) * (underwater ? 0.15 : 1) : 0;   // もぐると、岸の波は遠くなる
       waveGain.gain.setTargetAtTime(near * (0.08 + 0.22 * k), ctx.currentTime, 0.3);
       waveFilter.frequency.setTargetAtTime(400 + 900 * k, ctx.currentTime, 0.3);
     }

@@ -71,13 +71,14 @@ function createWaltz() {
   const BASS = [53, 60, 60, 53, 60, 60, 48, 55, 55, 48, 55, 55, 46, 53, 53, 48, 55, 55, 53, 60, 60, 53, 57, 60];
   const freq = (m) => 440 * 2 ** ((m - 69) / 12);
   const EIGHTH = 0.2;     // 1 拍 0.4 秒（150 拍/分の 3 拍子）
+  const LEVEL = 0.425;    // 効果音のバス（0.85）で 0.5 だったときと同じ大きさ
   function ensure() {
     if (ctx) return ctx;
     ctx = audioContext();
     if (!ctx) return null;
     master = ctx.createGain();
     master.gain.value = 0;
-    master.connect(bus('sfx'));
+    master.connect(bus('music'));   // 曲なので音楽のバスへ（BGM の音量の設定が効く）
     return ctx;
   }
   function note(m, at, length, type, level) {
@@ -116,7 +117,7 @@ function createWaltz() {
       playing = true;
       nextTime = ctx.currentTime + 0.1;
       master.gain.cancelScheduledValues(ctx.currentTime);
-      master.gain.setTargetAtTime(0.5, ctx.currentTime, 0.4);
+      master.gain.setTargetAtTime(LEVEL, ctx.currentTime, 0.4);
       schedule();
       timer = setInterval(schedule, 120);
     },
@@ -127,7 +128,7 @@ function createWaltz() {
       master.gain.setTargetAtTime(0, ctx.currentTime, 0.5);
     },
     /** 聞く人との距離で音量を変える（0〜1） */
-    set level(v) { if (ctx && playing) master.gain.setTargetAtTime(0.5 * v, ctx.currentTime, 0.2); },
+    set level(v) { if (ctx && playing) master.gain.setTargetAtTime(LEVEL * v, ctx.currentTime, 0.2); },
     get playing() { return playing; },
   };
 }

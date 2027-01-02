@@ -25,16 +25,16 @@ function tuftGeometry() {
   const pos = [];
   const col = [];
   // 色は芝の地面に合わせる（明るい黄緑にすると、芝の上に別の草が生えたように浮く）
-  const base = new THREE.Color(0x3f5426);
-  const tip = new THREE.Color(0x67823a);
+  const base = new THREE.Color(0x35461f);
+  const tip = new THREE.Color(0x5d7236);
   const c = new THREE.Color();
-  const BLADES = 8;
+  const BLADES = 9;
   for (let i = 0; i < BLADES; i++) {
     const a = (i / BLADES) * Math.PI * 2 + i * 0.9;
-    const lean = 0.2 + (i % 3) * 0.16;           // 外への倒れ
-    const h = 0.7 + ((i * 37) % 5) * 0.075;      // 葉ごとの高さ
-    const w = 0.085;
-    const r0 = 0.04 + (i % 4) * 0.07;            // 根もとを束の中でばらつかせる
+    const lean = 0.16 + (i % 4) * 0.17;           // 外への倒れ
+    const h = 0.55 + ((i * 37) % 5) * 0.11;      // 葉ごとの高さ
+    const w = 0.05;
+    const r0 = 0.05 + (i % 5) * 0.11;            // 根もとを束の中でばらつかせる
     const dx = Math.cos(a);
     const dz = Math.sin(a);
     // 葉 1 本＝三角 1 枚（根もとの 2 点と先）。幅の向きは、倒れる向きと直角
@@ -136,14 +136,21 @@ export function createGrass(renderer, scene, { lawnMaterial, slopeMaterial = nul
   // --- 束を置く（毎回同じ場所になるよう、決まった乱数で） ---
   let seed = 20261120;
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const grid = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const soft = (x, z) => { const i = Math.floor(x); const j = Math.floor(z); const s = (t) => t * t * (3 - 2 * t); const u = s(x - i); const v = s(z - j); return (grid(i, j) * (1 - u) + grid(i + 1, j) * u) * (1 - v) + (grid(i, j + 1) * (1 - u) + grid(i + 1, j + 1) * u) * v; };
+  /** 草の茂り（0〜1）。1.6m と 0.45m のむら */
+  const clump = (x, z) => { const n = soft(x / 1.6, z / 1.6) * 0.6 + soft(x / 0.45 + 31, z / 0.45) * 0.4; return Math.max(0, Math.min(1, (n - 0.38) * 3)); };
   const spots = [];
   let lawnHits = 0;
-  for (let tries = 0; tries < count * 8 && spots.length < count; tries++) {
+  for (let tries = 0; tries < count * 14 && spots.length < count; tries++) {
     const x = bounds.minX + rand() * W;
     const z = bounds.minZ + rand() * D;
     const out = margin ? outside(x, z) / margin : 0;
-    const s = (0.05 + rand() * 0.055) * (1 + out * 1.1);               // 束の高さ（m）。刈った芝より少し伸びた草。斜面では、刈られずに少し高い
+    const s = (0.035 + rand() ** 2 * 0.06 + clump(x, z) * 0.025) * (1 + out * 1.1);               // 束の高さ（m）。刈った芝より少し伸びた草。斜面では、刈られずに少し高い
     if (rand() < out * 0.92) continue;
+    // 等間隔の点々にならないよう、濃い所と薄い所のむらをつける（茂みは少し背も高い）
+    const thick = clump(x, z);
+    if (rand() > 0.12 + thick * 1.1) continue;
     if (out > 0 && height(x, z) < -15) continue;    // 崖のすそ（岩と砂）には生やさない
     const yaw = rand() * Math.PI * 2;
     const shade = 0.82 + rand() * 0.36;

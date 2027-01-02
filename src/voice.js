@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { audioContext, bus } from './mixer.js';
+import { audioContext, bus, busLevel } from './mixer.js';
 
 /**
  * 女の子の声。
@@ -844,7 +844,8 @@ export function createVoice({ character, scene, camera, muted = false, onLine = 
         const mood = /…|ごめん|あーん|まけた|おとしちゃった/.test(text) ? -1 : /！/.test(text) ? 1 : 0;
         u.pitch = clampNumber((tuning.pitch + mood * 0.06) * tone, 0.5, 2);
         u.rate = clampNumber(tuning.rate + mood * 0.04, 0.5, 2);
-        u.volume = 1;
+        // ブラウザの音声合成は音のまとめ役（mixer.js）を通らないので、声の音量の設定をここで効かせる
+        u.volume = busLevel('voice');
         synth.speak(u);
       } catch {
         // 音声合成が使えなくても、吹き出しと口の動きは続ける

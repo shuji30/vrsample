@@ -1,4 +1,5 @@
 import { audioContext, bus, spatial, resume } from './mixer.js';
+import { ENGINES, createEngineVoice, engineNoise } from './engines.js';
 
 /**
  * 足音の合成。
@@ -20,6 +21,8 @@ export function createFootsteps({ muted = false, volume = 0.5 } = {}) {
   let context = null;
   let noiseBuffer = null;
   let master = null;
+  /** いま鳴らす 1 歩の出口。位置のある足音（女の子）は、その向きの PannerNode へ */
+  let out = null;
 
   /** AudioContext はユーザー操作のあとでないと鳴らないので、最初の 1 歩で作る。 */
   function ensureContext() {
@@ -57,7 +60,7 @@ export function createFootsteps({ muted = false, volume = 0.5 } = {}) {
     envelope.gain.linearRampToValueAtTime(gain, start + attack);
     envelope.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
 
-    source.connect(filter).connect(envelope).connect(master);
+    source.connect(filter).connect(envelope).connect(out);
     source.start(start, Math.random() * (NOISE_SECONDS - 0.2));
     source.stop(start + attack + decay + 0.02);
   }
@@ -75,7 +78,7 @@ export function createFootsteps({ muted = false, volume = 0.5 } = {}) {
     envelope.gain.linearRampToValueAtTime(gain, now + 0.005);
     envelope.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
-    oscillator.connect(envelope).connect(master);
+    oscillator.connect(envelope).connect(out);
     oscillator.start(now);
     oscillator.stop(now + decay + 0.02);
   }
@@ -96,12 +99,25 @@ export function createFootsteps({ muted = false, volume = 0.5 } = {}) {
    *   grass：打撃はごく弱く、高めのノイズを 2 発（草を踏んで、戻る）
    *   sand：打撃なし。立ち上がりの遅いこもったノイズ（沈む）と、細かい粒の音
    *   stone（舗装）：硬く短い打撃と、「カッ」
+   * @param {number} [intensity] 0〜1
+   * @param {{ position: {x,y,z}, level: number, behind: number } | null} [place] ほかの人の足音。鳴る所・距離での大きさ（0〜1）・
+   *   聞く人の後ろにいる度合い（0〜1。後ろほどこもらせる）
    */
-  function step(intensity = 1) {
+  function step(intensity = 1, place = null) {
     if (muted || !ensureContext()) return;
     // VR の最中は画面の操作のイベントが無いので、止められたあとはここで再開を試みる
     resume();
     if (context.state !== 'running') return;
+
+    out = master;
+    if (place) {
+      out = context.createGain();
+      out.gain.value = volume * place.level;
+      const shade = context.createBiquadFilter();
+      shade.type = 'lowpass';
+      shade.frequency.value = 9000 * (0.11 ** place.behind);
+      out.connect(shade).connect(spatial(place.position).node);
+    }
 
     foot = -foot;
     steps++;
@@ -241,6 +257,11 @@ export function createImpactSound({ muted = false, volume = 0.6 } = {}) {
       out = context.createGain();
       out.gain.value = volume;
       out.connect(sp.node);
+    } else if (kind === 'regIn' || kind === 'bubbles') {
+      // 自分の息は耳もとの音。水の中でも、外の音のようにはこもらせない
+      out = context.createGain();
+      out.gain.value = volume;
+      out.connect(bus('near'));
     }
     const now = context.currentTime;
     const s = Math.min(1, strength);
@@ -341,60 +362,75 @@ export function createImpactSound({ muted = false, volume = 0.6 } = {}) {
   };
 }
 
-/**
- * カートのエンジン音。のこぎり波と矩形波を少しずらして重ね、ローパスで丸める。
- * 回転（rpm 0..1）で高さとこもり具合、アクセルで大きさを変える。
- */
-export function createEngineSound({ volume = 0.5 } = {}) {
-  let context = null;
-  let nodes = null;
+/** エンジン音の雑音。AudioContext は 1 つだけなので、1 度作ったら使い回す */
+let engineHiss = null;
+export const sharedEngineNoise = (context) => (engineHiss ??= engineNoise(context));
 
-  function ensure() {
-    if (context) return context;
-    context = audioContext();
-    return context;
+/** 乗り物のエンジン音。音色は乗り物ごとの表（engines.js の ENGINES）で決まる */
+export function createEngineSound() {
+  let voice = null;
+
+  return {
+    /** @param {string} kind ENGINES の名前。知らない名前なら 'kart' */
+    start(kind = 'kart') {
+      const context = audioContext();
+      if (voice || !context) return;
+      voice = createEngineVoice(context, bus('ride'), ENGINES[kind] ?? ENGINES.kart, sharedEngineNoise(context));
+    },
+    /** @param {number} rpm 0..1  @param {number} throttle 0..1  @param {number | null} gear ギアのある車だけ（変速の音） */
+    update(rpm, throttle, gear = null) { voice?.update(rpm, throttle, { gear }); },
+    stop() {
+      voice?.stop();
+      voice = null;
+    },
+  };
+}
+
+/**
+ * ほかの車（女の子のカートと GT3）のエンジン音。車のいる向きから聞こえ、離れるほど小さくなる。
+ * 音色はプレイヤーの乗り物と同じ表で、回転だけ少し低くする（同じ高さだと、2 台の音が溶けてうなり、聞き分けられない）。
+ * 距離の計算は自分で持つ（spatial の distance は、両耳へ回す 30% に効かず、遠くで消えない）
+ * @param {string} kind ENGINES の名前
+ * @param {object} options
+ * @param {number} options.reach この距離で半分の大きさになる（m）
+ * @param {number} options.far これより遠いと鳴らさない（m）。手前 3 割から、なめらかに消す
+ */
+export function createDistantEngine(kind, { reach, far }) {
+  const spec = { ...ENGINES[kind], rpm: ENGINES[kind].rpm.map((rpm) => rpm * 0.94) };
+  let voice = null;
+  let gain = null;
+  let place = null;
+
+  function stop() {
+    voice?.stop();
+    voice = gain = place = null;
   }
 
   return {
-    start() {
-      if (nodes || !ensure()) return;
-      if (context.state === 'suspended') context.resume().catch(() => {});
-      const master = context.createGain();
-      master.gain.value = 0;
-      master.connect(bus('sfx'));
-      const filter = context.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 600;
-      filter.connect(master);
-      const a = context.createOscillator();
-      a.type = 'sawtooth';
-      const b = context.createOscillator();
-      b.type = 'square';
-      const bGain = context.createGain();
-      bGain.gain.value = 0.35;
-      a.connect(filter);
-      b.connect(bGain).connect(filter);
-      a.start();
-      b.start();
-      nodes = { master, filter, a, b };
+    /**
+     * 毎フレーム呼ぶ。近ければ鳴らし、遠ければ止める
+     * @param {{x,y,z}} position 車の位置  @param {number} distance 聞く人からの距離（m）
+     * @param {number} rpm 0..1  @param {number} throttle 0..1  @param {number | null} gear ギアのある車だけ（変速の音）
+     */
+    update(position, distance, rpm, throttle, gear = null) {
+      // 止めるのは、鳴らし始めるより少し遠く（境目で、点いたり消えたりしないように）
+      if (distance > far * (voice ? 1.05 : 1)) { stop(); return; }
+      const context = audioContext();
+      if (!context) return;
+      const level = Math.min(1, Math.max(0, (far - distance) / (far * 0.3))) / (1 + distance / reach);
+      if (!voice) {
+        place = spatial(position, { to: 'ride' });
+        gain = context.createGain();
+        gain.gain.value = level;
+        gain.connect(place.node);
+        voice = createEngineVoice(context, gain, spec, sharedEngineNoise(context));
+      }
+      place.move(position);
+      gain.gain.setTargetAtTime(level, context.currentTime, 0.05);
+      voice.update(rpm, throttle, { gear });
     },
-    /** @param {number} rpm 0..1  @param {number} throttle 0..1 */
-    update(rpm, throttle) {
-      if (!nodes) return;
-      const now = context.currentTime;
-      const f = 38 + rpm * 110;
-      nodes.a.frequency.setTargetAtTime(f, now, 0.05);
-      nodes.b.frequency.setTargetAtTime(f * 1.51, now, 0.05);
-      nodes.filter.frequency.setTargetAtTime(500 + rpm * 1600 + throttle * 400, now, 0.05);
-      nodes.master.gain.setTargetAtTime(volume * (0.05 + throttle * 0.06 + rpm * 0.04), now, 0.08);
-    },
-    stop() {
-      if (!nodes) return;
-      const n = nodes;
-      nodes = null;
-      n.master.gain.setTargetAtTime(0, context.currentTime, 0.1);
-      setTimeout(() => { try { n.a.stop(); n.b.stop(); n.master.disconnect(); } catch { /* 止まっている */ } }, 600);
-    },
+    stop,
+    get playing() { return Boolean(voice); },
   };
 }
 
@@ -411,7 +447,7 @@ export function createTireSound({ volume = 0.5 } = {}) {
   function voice(ratio) {
     const out = context.createGain();
     out.gain.value = 0;
-    out.connect(bus('sfx'));
+    out.connect(bus('ride'));
     // 鳴き：高さをノイズで細かく揺らす（揺らさないと、笛の音に聞こえる）
     const cry = context.createOscillator();
     cry.type = 'sawtooth';

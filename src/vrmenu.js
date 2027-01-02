@@ -9,7 +9,8 @@ import { drawMap, pickMap } from './map.js';
  * VR に入ると開始画面（DOM）は見えないので、音量や時間帯を変えるには、いちど VR を出るしかなかった。
  * 左手の Y ボタンで、目の前に板を出す。右手のレーザーで項目を指してトリガーで選ぶ（会話の札と同じ）。
  *
- *   BGM の音量・声の音量 … 板の左の「－」・右の「＋」。このブラウザに覚える（PC でも効く）
+ *   BGM・声・効果音・環境音の音量 … 板の左の「－」・右の「＋」。このブラウザに覚える（PC でも効く）
+ *   すべての音を消す   … 4 つの音量はそのままで、全部を消す・戻す
  *   時間帯           … 昼 → 夕方 → 夜
  *   マップ           … 丘の地図（map.js）。場所の札か地面を指してトリガーで、そこへ移る
  *   操作のしかた      … VR の操作の一覧に切り替える（もう一度選ぶと戻る）
@@ -18,10 +19,11 @@ import { drawMap, pickMap } from './map.js';
  */
 
 const LEVELS_KEY = 'vrsample.levels';
+const SILENT_KEY = 'vrsample.silent';
 const W = 512;
-const H = 680;
+const H = 756;
 const ROW0 = 70;
-const ROW_H = 50;
+const ROW_H = 46;
 
 const HELP = [
   '歩く：左スティック　向き：右スティック',
@@ -33,13 +35,14 @@ const HELP = [
   '遊びの場所：家のソファーの上の壁の地図',
 ];
 
-/** 覚えている音量（0〜1）。無ければ既定 */
+/** 覚えている音量（0〜1）。覚えていない種類は既定（前の版で覚えた BGM と声は、そのまま使う） */
 export function loadLevels() {
+  const levels = { music: 1, voice: 1, sfx: 1, ambience: 1 };
   try {
     const v = JSON.parse(localStorage.getItem(LEVELS_KEY) ?? 'null');
-    if (v && typeof v.music === 'number' && typeof v.voice === 'number') return v;
+    for (const name of Object.keys(levels)) if (Number.isFinite(v?.[name])) levels[name] = Math.min(1, Math.max(0, v[name]));
   } catch { /* 覚えていない */ }
-  return { music: 1, voice: 1 };
+  return levels;
 }
 
 /**
@@ -53,11 +56,28 @@ export function loadLevels() {
 export function createVrMenu({ renderer, camera, interactables, theme, cycleTheme, setSeated = null, map = null }) {
   const levels = loadLevels();
   const apply = () => {
-    mixer.setBusLevel('music', levels.music);
-    mixer.setBusLevel('voice', levels.voice);
+    for (const [name, level] of Object.entries(levels)) mixer.setBusLevel(name, level);
   };
   apply();
   const save = () => { try { localStorage.setItem(LEVELS_KEY, JSON.stringify(levels)); } catch { /* 覚えられなくてもよい */ } };
+
+  // 全部の音を消す。?sound=off・?sound=on は、覚えた設定より先に使う（覚え直しはしない）
+  const asked = new URLSearchParams(window.location.search).get('sound');
+  let remembered = false;
+  try { remembered = localStorage.getItem(SILENT_KEY) === '1'; } catch { /* 覚えていない */ }
+  mixer.setSilent(asked ? asked === 'off' : remembered);
+  /** 全部の音を消す・戻す。このブラウザに覚える */
+  function setSilent(on) {
+    mixer.setSilent(on);
+    try { localStorage.setItem(SILENT_KEY, on ? '1' : '0'); } catch { /* 覚えられなくてもよい */ }
+  }
+
+  /** 音量を変えて覚える（10% きざみ）。開始画面の設定（settings.js）からも使う */
+  function setLevel(name, level) {
+    levels[name] = Math.round(Math.min(1, Math.max(0, level)) * 10) / 10;
+    apply();
+    save();
+  }
 
   const canvas = document.createElement('canvas');
   // 地図の小さな字も読めるように、板の絵は 2 倍の細かさで描く（座標は W × H のまま）
@@ -83,6 +103,9 @@ export function createVrMenu({ renderer, camera, interactables, theme, cycleThem
   const rows = () => [
     { label: 'BGM の音量', value: `${Math.round(levels.music * 100)}%`, step: 'music' },
     { label: '声の音量', value: `${Math.round(levels.voice * 100)}%`, step: 'voice' },
+    { label: '効果音の音量', value: `${Math.round(levels.sfx * 100)}%`, step: 'sfx' },
+    { label: '環境音の音量', value: `${Math.round(levels.ambience * 100)}%`, step: 'ambience' },
+    { label: 'すべての音を消す', value: mixer.isSilent() ? '入' : '切', act: () => setSilent(!mixer.isSilent()) },
     { label: '時間帯', value: THEME_NAME[theme()] ?? theme(), act: () => cycleTheme() },
     { label: '旋回', value: comfort.turn === 'smooth' ? 'なめらか' : '30° ずつ', act: () => { comfort.turn = comfort.turn === 'smooth' ? 'snap' : 'smooth'; saveComfort(); } },
     { label: '視野しぼり（酔い止め）', value: comfort.vignette ? '入' : '切', act: () => { comfort.vignette = !comfort.vignette; saveComfort(); } },
@@ -205,9 +228,7 @@ export function createVrMenu({ renderer, camera, interactables, theme, cycleThem
       // 左半分（－の側）で下げる、右の端（＋）で上げる。10% きざみ
       const delta = px > W - 95 ? 0.1 : px > W - 235 && px < W - 165 ? -0.1 : 0;
       if (!delta) return;
-      levels[row.step] = Math.round(Math.min(1, Math.max(0, levels[row.step] + delta)) * 10) / 10;
-      apply();
-      save();
+      setLevel(row.step, levels[row.step] + delta);
     } else {
       row.act?.();
     }
@@ -238,21 +259,21 @@ export function createVrMenu({ renderer, camera, interactables, theme, cycleThem
 
   let yWas = false;
   let redrawIn = 0;
-  // 音の入れ物（AudioContext）は、最初の操作のあとで作られる。できたときに覚えた音量を入れ直す
-  let applied = false;
   return {
     panel,
     get open() { return panel.visible; },
     toggle() { if (panel.visible) close(); else open(); },
     press,
     levels,
+    setLevel,
+    get silent() { return mixer.isSilent(); },
+    setSilent,
     /** 毎フレーム：左手の Y ボタンで開け閉め。VR を出たら閉じる。地図のページは自分と女の子の印を描き直す */
     update(dt = 0) {
       if (panel.visible && page === 'map') {
         redrawIn -= dt;
         if (redrawIn <= 0) { redrawIn = 0.25; draw(); }
       }
-      if (!applied && mixer.mixerState().created) { apply(); applied = true; }
       const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null;
       if (!session) { if (panel.visible) close(); yWas = false; return; }
       let y = false;

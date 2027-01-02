@@ -9,13 +9,14 @@
  * 決まり（表の上から順に、同じフレームの中で見る。先に始まった遊びが、あとの遊びを止める）
  *   - wanted で、まだ active でなく、blockedBy の遊びがどれも active でなければ始める
  *   - beachPlay：砂浜の遊び（beach）がビーチバレーの最中（state === 'play'）か、砂浜にいないとき
+ *   - beachWalk：beachPlay に加えて、砂浜へ歩いてくる途中（state === 'toPlayer'）でも始める（船は、待っているあいだに出てしまうため）
  *   - テニスの最中なら、まずテニスを片づける（ラケットを戻す）。始めるのは、片づけ終わった次のフレーム
  *   - 始めるときは、キャッチボールを休ませる
  */
 
 const PARK = ['kart', 'bike', 'seesaw', 'buranko', 'fishing', 'horse', 'carousel'];
 
-/** [名前, 止める遊び, { beachPlay, noTennisStop }] */
+/** [名前, 止める遊び, { beachPlay, beachWalk, noTennisStop }] */
 export const PLAY_RULES = [
   ['kart', []],
   ['bike', ['kart']],
@@ -31,9 +32,9 @@ export const PLAY_RULES = [
   ['beach', []],
   // 座って話す：砂浜ならビーチバレーの最中でも（ボールは置いて）
   ['seat', [...PARK, 'ferris'], { beachPlay: true }],
-  ['cruiser', ['seat', ...PARK, 'ferris', 'coaster', 'golf'], { beachPlay: true }],
+  ['cruiser', ['seat', ...PARK, 'ferris', 'coaster', 'golf'], { beachPlay: true, beachWalk: true }],
   ['dive', ['jetski', 'cruiser', 'seat', ...PARK, 'ferris', 'coaster', 'golf'], { beachPlay: true }],
-  ['jetski', ['cruiser', 'seat', ...PARK, 'ferris', 'coaster', 'golf'], { beachPlay: true }],
+  ['jetski', ['cruiser', 'seat', ...PARK, 'ferris', 'coaster', 'golf'], { beachPlay: true, beachWalk: true }],
   ['ferris', ['beach', ...PARK]],
   ['billiard', ['seat', 'golf', 'beach', 'kart', 'bike']],
   ['golf', ['beach', ...PARK, 'ferris', 'coaster']],
@@ -57,7 +58,7 @@ export function startWantedPlays(games) {
     const game = games[name];
     if (!game || !game.wanted || game.active) continue;
     if (blockedBy.some(active)) continue;
-    if (opts.beachPlay && games.beach?.active && games.beach.state !== 'play') continue;
+    if (opts.beachPlay && games.beach?.active && games.beach.state !== 'play' && !(opts.beachWalk && games.beach.state === 'toPlayer')) continue;
     if (!opts.noTennisStop && tennis?.active) { tennis.stop(); continue; }
     games.catch?.suspend();
     game.start();

@@ -284,7 +284,8 @@ export function createJetskiGame({ character, jetski, beach = null, voice = null
     onBump,
     set onFinish(fn) { onFinish = fn; },
     set playerRiding(v) { playerRiding = Boolean(v); },
-    get wanted() { return playerRiding; },
+    /** 待っているか、桟橋にいるあいだだけ（出たあとも真だと、向かうのとやめるのを毎フレーム繰り返す） */
+    get wanted() { return playerRiding && (jetski.hold || jetski.atDock); },
     get active() { return state !== 'off'; },
     get state() { return state; },
     get seated() { return state === 'ride'; },

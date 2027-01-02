@@ -489,7 +489,7 @@ function createCoasterSound() {
         f.frequency.value = 700;
         windGain = ctx.createGain();
         windGain.gain.value = 0;
-        wind.connect(f).connect(windGain).connect(bus('sfx'));
+        wind.connect(f).connect(windGain).connect(bus('ride'));
         wind.start();
       }
       windGain.gain.value = Math.min(0.35, (speed / 22) ** 2 * 0.35);

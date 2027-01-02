@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VERSION } from './version.js';
 import { lightFoliage } from './foliage.js';
 import { prepare } from './shaderprep.js';
+import { dressIsland, islandMaterial } from './seascape.js';
 
 /**
  * Blender で作った自然（models/nature.glb。作り方は blender/nature/）を、コードで作った木・生け垣・島と入れ替える。
@@ -14,7 +15,7 @@ const windTime = { value: 0 };
 
 /** 葉の素材。板の裏も表と同じ丸い法線で照らし、風で揺らす */
 function leafMaterial(map, wind, { petals = false } = {}) {
-  const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.38, side: THREE.DoubleSide, vertexColors: true });
+  const material = new THREE.MeshLambertMaterial({ map, color: new THREE.Color().setScalar(petals ? 1 : 1.4), alphaTest: 0.38, side: THREE.DoubleSide, vertexColors: true });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = windTime;
     shader.vertexShader = shader.vertexShader
@@ -34,7 +35,7 @@ function leafMaterial(map, wind, { petals = false } = {}) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   };
   material.customProgramCacheKey = () => `natureLeaf${wind}${petals}`;
-  return lightFoliage(material, { ambient: 0.7, through: 0.3 });
+  return lightFoliage(material, { ambient: 0.6, through: 0.2 });
 }
 
 /** 丸くぼけた影の絵 */
@@ -80,10 +81,9 @@ export async function plantNature(parent, { backdrop, far, groves = [], height, 
   map.anisotropy = 4;
   const treeLeaf = leafMaterial(map, 0.006);
   const lowLeaf = leafMaterial(map, 0.02);
-  const bark = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const bark = new THREE.MeshLambertMaterial({ color: 0x9ea2a4, vertexColors: true });
   const petals = leafMaterial(map, 0.02, { petals: true });
   const stone = new THREE.MeshStandardMaterial({ color: 0xcfc6b8, vertexColors: true, roughness: 0.95 });
-  const land = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   for (const o of Object.values(parts)) o.material.dispose();
 
   const group = new THREE.Group();
@@ -172,6 +172,7 @@ export async function plantNature(parent, { backdrop, far, groves = [], height, 
   }
 
   // --- 島 --------------------------------------------------------------------------------
+  const land = islandMaterial(far.seaLevel);
   far.islands.forEach(({ mesh, x, z, r, h }, i) => {
     const island = new THREE.Mesh(parts[`Island${(i % 3) + 1}`].geometry, land);
     island.name = 'island';
@@ -179,7 +180,17 @@ export async function plantNature(parent, { backdrop, far, groves = [], height, 
     // 横に長い島にする。高さはこれまでと同じくらい
     island.scale.set(r * 1.7, h * 2.0, r * 1.15);
     island.rotation.y = i * 0.7;
+    island.updateMatrixWorld(true);
     group.add(island);
+    // 森・岸の岩（seascape.js）。西の島の、船の道の側の海には、鳥居を立てる
+    const k = quality >= 1 ? 1 : 0.5;
+    const dress = dressIsland(island, { seaLevel: far.seaLevel, seed: 311 + i * 97, crowns: Math.round([1400, 2200, 700][i % 3] * k), rocks: Math.round([110, 130, 70][i % 3] * k), torii: i === 0 ? 0.25 : null });
+    group.add(dress.group);
+    for (const kind of ['RoundFar', 'ConiferA']) {
+      const items = dress.trees.filter((_, n) => (n % 3 === 0) === (kind === 'ConiferA')).map(([tx, ty, tz], n) => { const t = 0.75 + vary(n) * 0.5; return [tx, ty - 0.2, tz, t, t, n * 2.4, 0, tint(n)]; });
+      scatter(`${kind}_leaf`, treeLeaf, items);
+      scatter(`${kind}_bark`, bark, items);
+    }
   });
 
   // --- 遠くの木の足もとの影（影の地図は、いる所のまわり 22m しか届かない） ------------------------------
